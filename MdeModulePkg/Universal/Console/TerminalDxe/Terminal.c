@@ -79,6 +79,7 @@ TERMINAL_DEV  mTerminalDevTemplate = {
   },
   NULL, // TerminalConsoleModeData
   0,    // SerialInTimeOut
+  0,    // TimerInterval
 
   NULL, // RawFifo
   NULL, // UnicodeFiFo
@@ -123,6 +124,26 @@ TERMINAL_CONSOLE_MODE_DATA  mTerminalConsoleModeData[] = {
   // New modes can be added here.
   //
 };
+
+// Look up table for the number of half bits for each parity type defined in EFI_PARITY_TYPE.
+static CONST UINT8  mParityHalfBits[] = {
+  0, // DefaultParity (unspecified)
+  0, // NoParity
+  2, // EvenParity
+  2, // OddParity
+  2, // MarkParity
+  2  // SpaceParity
+};
+STATIC_ASSERT (ARRAY_SIZE (mParityHalfBits) == (SpaceParity + 1), "EFI_PARITY_TYPE size mismatch");
+
+// Look up table for the number of half bits for each stop bits type defined in EFI_STOP_BITS_TYPE.
+static CONST UINT8  mStopHalfBits[] = {
+  0, // DefaultStopBits (unspecified)
+  2, // OneStopBit
+  3, // OneFiveStopBits
+  4  // TwoStopBits
+};
+STATIC_ASSERT (ARRAY_SIZE (mStopHalfBits) == (TwoStopBits + 1), "EFI_STOP_BITS_TYPE size mismatch");
 
 /**
   Convert the GUID representation of terminal type to enum type.
@@ -271,6 +292,49 @@ TerminalDriverBindingSupported (
 }
 
 /**
+  Calculate the time to fill half the serial receive FIFO. KEYBOARD_TIMER_INTERVAL
+  is returned if the mode is invalid, or the frame size is undetermined, or the
+  calulated interval exceeds KEYBOARD_TIMER_INTERVAL.
+
+  @param[in] Mode  Current serial I/O mode, or NULL if unavailable.
+
+  @return Polling interval in 100 ns units.
+**/
+UINT64
+CalculateTimerIntervalIn100ns (
+  IN CONST EFI_SERIAL_IO_MODE  *Mode OPTIONAL
+  )
+{
+  UINT64  FrameHalfBits;
+  UINT64  TimeIn100ns;
+  UINT64  Remainder;
+
+  if ((Mode == NULL) || (Mode->BaudRate == 0) || (Mode->ReceiveFifoDepth == 0) || (Mode->DataBits == 0)) {
+    return KEYBOARD_TIMER_INTERVAL;
+  }
+
+  // Validate parity and stop bits
+  if ((Mode->Parity == DefaultParity) || (Mode->Parity >= ARRAY_SIZE (mParityHalfBits)) ||
+      (Mode->StopBits == DefaultStopBits) || (Mode->StopBits >= ARRAY_SIZE (mStopHalfBits)))
+  {
+    return KEYBOARD_TIMER_INTERVAL;
+  }
+
+  FrameHalfBits = 2 * (1 + Mode->DataBits) + mParityHalfBits[Mode->Parity] + mStopHalfBits[Mode->StopBits];
+  // 10,000,000 ticks/second divided by two for half-bits and two for half the FIFO.
+  TimeIn100ns = DivU64x64Remainder (
+                  MultU64x32 (MultU64x32 (FrameHalfBits, Mode->ReceiveFifoDepth), 2500000),
+                  Mode->BaudRate,
+                  &Remainder
+                  );
+  if (Remainder != 0) {
+    TimeIn100ns++;
+  }
+
+  return MIN (TimeIn100ns, KEYBOARD_TIMER_INTERVAL);
+}
+
+/**
   Free notify functions list.
 
   @param  ListHead               The list head
@@ -379,6 +443,7 @@ StartTerminalStateMachine (
   )
 {
   EFI_STATUS  Status;
+  UINT64      TimerInterval;
 
   Status = gBS->CreateEvent (
                   EVT_TIMER | EVT_NOTIFY_SIGNAL,
@@ -387,14 +452,9 @@ StartTerminalStateMachine (
                   TerminalDevice,
                   &TerminalDevice->TimerEvent
                   );
-  ASSERT_EFI_ERROR (Status);
-
-  Status = gBS->SetTimer (
-                  TerminalDevice->TimerEvent,
-                  TimerPeriodic,
-                  KEYBOARD_TIMER_INTERVAL
-                  );
-  ASSERT_EFI_ERROR (Status);
+  if (EFI_ERROR (Status)) {
+    return;
+  }
 
   Status = gBS->CreateEvent (
                   EVT_TIMER,
@@ -403,7 +463,27 @@ StartTerminalStateMachine (
                   NULL,
                   &TerminalDevice->TwoSecondTimeOut
                   );
-  ASSERT_EFI_ERROR (Status);
+  if (EFI_ERROR (Status)) {
+    gBS->CloseEvent (TerminalDevice->TimerEvent);
+    return;
+  }
+
+  // Arm the timer with the calculated interval after both events are created.
+  TimerInterval = CalculateTimerIntervalIn100ns (
+                    TerminalDevice->SerialIo == NULL ? NULL : TerminalDevice->SerialIo->Mode
+                    );
+  Status = gBS->SetTimer (
+                  TerminalDevice->TimerEvent,
+                  TimerPeriodic,
+                  TimerInterval
+                  );
+  if (EFI_ERROR (Status)) {
+    gBS->CloseEvent (TerminalDevice->TimerEvent);
+    gBS->CloseEvent (TerminalDevice->TwoSecondTimeOut);
+    return;
+  }
+
+  TerminalDevice->TimerIntervalIn100ns = TimerInterval;
 }
 
 /**

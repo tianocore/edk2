@@ -91,7 +91,7 @@
 # [Event]
 # # Relative timer event set by UnicodeToEfiKey(), used to be one 2 seconds input timeout.
 # EVENT_TYPE_RELATIVE_TIMER                   ## CONSUMES
-# # Period timer event to invoke TerminalConInTimerHandler(), period value is KEYBOARD_TIMER_INTERVAL and used to poll the key from serial
+# # Period timer event to invoke TerminalConInTimerHandler(), period value is bound to KEYBOARD_TIMER_INTERVAL for polling the key from serial
 # EVENT_TYPE_PERIODIC_TIMER                   ## CONSUMES
 
 [UserExtensions.TianoCore."ExtraFiles"]

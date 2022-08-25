@@ -584,6 +584,7 @@ TerminalConInTimerHandler (
   EFI_SERIAL_IO_MODE      *Mode;
   EFI_SERIAL_IO_PROTOCOL  *SerialIo;
   UINTN                   SerialInTimeOut;
+  UINT64                  TimerInterval;
 
   TerminalDevice = (TERMINAL_DEV *)Context;
 
@@ -621,6 +622,19 @@ TerminalConInTimerHandler (
       TerminalDevice->SerialInTimeOut = 0;
     } else {
       TerminalDevice->SerialInTimeOut = SerialInTimeOut;
+    }
+  }
+
+  TimerInterval = CalculateTimerIntervalIn100ns (SerialIo->Mode);
+  if (TimerInterval != TerminalDevice->TimerIntervalIn100ns) {
+    Status = gBS->SetTimer (
+                    TerminalDevice->TimerEvent,
+                    TimerPeriodic,
+                    TimerInterval
+                    );
+
+    if (!EFI_ERROR (Status)) {
+      TerminalDevice->TimerIntervalIn100ns = TimerInterval;
     }
   }
 

@@ -99,6 +99,7 @@ typedef struct {
   EFI_SIMPLE_TEXT_OUTPUT_MODE        SimpleTextOutputMode;
   TERMINAL_CONSOLE_MODE_DATA         *TerminalConsoleModeData;
   UINTN                              SerialInTimeOut;
+  UINT64                             TimerIntervalIn100ns;
   RAW_DATA_FIFO                      *RawFiFo;
   UNICODE_FIFO                       *UnicodeFiFo;
   EFI_KEY_FIFO                       *EfiKeyFiFo;
@@ -1453,4 +1454,18 @@ EFIAPI
 KeyNotifyProcessHandler (
   IN  EFI_EVENT  Event,
   IN  VOID       *Context
+  );
+
+/**
+  Calculate the time to fill half the serial receive FIFO. KEYBOARD_TIMER_INTERVAL
+  is returned if the mode is invalid, or the frame size is undetermined, or the
+  calulated interval exceeds KEYBOARD_TIMER_INTERVAL.
+
+  @param[in] Mode  Current serial I/O mode, or NULL if unavailable.
+
+  @return Polling interval in 100 ns units.
+**/
+UINT64
+CalculateTimerIntervalIn100ns (
+  IN CONST EFI_SERIAL_IO_MODE  *Mode OPTIONAL
   );
