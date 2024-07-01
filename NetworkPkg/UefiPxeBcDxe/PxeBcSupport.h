@@ -159,7 +159,7 @@ PxeBcConfigUdp6Write (
 /**
   This function is to configure a UDPv4 instance for UdpWrite.
 
-  @param[in]       Udp4                 Pointer to EFI_UDP4_PROTOCOL.
+  @param[in]       Private              The PXE private data for the IPv4 operation.
   @param[in]       Session              Pointer to the UDP4 session data.
   @param[in]       TimeoutEvent         The event for timeout.
   @param[in]       Gateway              Pointer to the gateway address.
@@ -176,7 +176,7 @@ PxeBcConfigUdp6Write (
 **/
 EFI_STATUS
 PxeBcUdp4Write (
-  IN EFI_UDP4_PROTOCOL      *Udp4,
+  IN PXEBC_PRIVATE_DATA     *Private,
   IN EFI_UDP4_SESSION_DATA  *Session,
   IN EFI_EVENT              TimeoutEvent,
   IN EFI_IPv4_ADDRESS       *Gateway      OPTIONAL,
@@ -189,7 +189,7 @@ PxeBcUdp4Write (
 /**
   This function is to configure a UDPv6 instance for UdpWrite.
 
-  @param[in]       Udp6                 Pointer to EFI_UDP6_PROTOCOL.
+  @param[in]       Private              The PXE private data for the IPv6 operation.
   @param[in]       Session              Pointer to the UDP6 session data.
   @param[in]       TimeoutEvent         The event for timeout.
   @param[in]       HeaderSize           An optional field which may be set to the length of a header
@@ -205,7 +205,7 @@ PxeBcUdp4Write (
 **/
 EFI_STATUS
 PxeBcUdp6Write (
-  IN EFI_UDP6_PROTOCOL      *Udp6,
+  IN PXEBC_PRIVATE_DATA     *Private,
   IN EFI_UDP6_SESSION_DATA  *Session,
   IN EFI_EVENT              TimeoutEvent,
   IN UINTN                  *HeaderSize   OPTIONAL,
@@ -315,7 +315,7 @@ PxeBcFilterBySrcPort (
 /**
   This function is to receive packet with Udp4Read.
 
-  @param[in]       Udp4                 Pointer to EFI_UDP4_PROTOCOL.
+  @param[in]       Private              The PXE private data for the IPv4 operation.
   @param[in]       Token                Pointer to EFI_UDP4_COMPLETION_TOKEN.
   @param[in]       Mode                 Pointer to EFI_PXE_BASE_CODE_MODE.
   @param[in]       TimeoutEvent         The event for timeout.
@@ -333,7 +333,7 @@ PxeBcFilterBySrcPort (
 **/
 EFI_STATUS
 PxeBcUdp4Read (
-  IN     EFI_UDP4_PROTOCOL           *Udp4,
+  IN     PXEBC_PRIVATE_DATA          *Private,
   IN     EFI_UDP4_COMPLETION_TOKEN   *Token,
   IN     EFI_PXE_BASE_CODE_MODE      *Mode,
   IN     EFI_EVENT                   TimeoutEvent,
@@ -349,7 +349,7 @@ PxeBcUdp4Read (
 /**
   This function is to receive packet with Udp6Read.
 
-  @param[in]       Udp6                 Pointer to EFI_UDP6_PROTOCOL.
+  @param[in]       Private              The PXE private data for the IPv6 operation.
   @param[in]       Token                Pointer to EFI_UDP6_COMPLETION_TOKEN.
   @param[in]       Mode                 Pointer to EFI_PXE_BASE_CODE_MODE.
   @param[in]       TimeoutEvent         The event for timeout.
@@ -367,7 +367,7 @@ PxeBcUdp4Read (
 **/
 EFI_STATUS
 PxeBcUdp6Read (
-  IN     EFI_UDP6_PROTOCOL           *Udp6,
+  IN     PXEBC_PRIVATE_DATA          *Private,
   IN     EFI_UDP6_COMPLETION_TOKEN   *Token,
   IN     EFI_PXE_BASE_CODE_MODE      *Mode,
   IN     EFI_EVENT                   TimeoutEvent,

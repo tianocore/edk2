@@ -1595,7 +1595,7 @@ PxeBcCheckRouteTable (
   TimeOutEvt     = NULL;
   ZeroMem (GatewayAddr, sizeof (EFI_IPv6_ADDRESS));
 
-  while (TRUE) {
+  while (!Private->Ip6Disconnected) {
     Status = Ip6->GetModeData (Ip6, &Ip6ModeData, NULL, NULL);
     if (EFI_ERROR (Status)) {
       goto ON_EXIT;
@@ -1663,7 +1663,7 @@ PxeBcCheckRouteTable (
       goto ON_EXIT;
     }
 
-    while (EFI_ERROR (gBS->CheckEvent (TimeOutEvt))) {
+    while (!Private->Ip6Disconnected && EFI_ERROR (gBS->CheckEvent (TimeOutEvt))) {
       Ip6->Poll (Ip6);
     }
   }
@@ -1673,7 +1673,9 @@ ON_EXIT:
     gBS->CloseEvent (TimeOutEvt);
   }
 
-  if (GatewayIsFound) {
+  if (Private->Ip6Disconnected) {
+    Status = EFI_DEVICE_ERROR;
+  } else if (GatewayIsFound) {
     Status = EFI_SUCCESS;
   } else if (RetryCount == TimeOutInSecond) {
     Status = EFI_TIMEOUT;
@@ -1709,6 +1711,11 @@ PxeBcRegisterIp6Address (
   BOOLEAN                        NoGateway;
   EFI_IPv6_ADDRESS               *Ip6Addr;
   UINTN                          Index;
+  EFI_TPL                        OldTpl;
+
+  if (Private->Ip6Disconnected) {
+    return EFI_DEVICE_ERROR;
+  }
 
   MappedEvt = NULL;
   Ip6Addr   = NULL;
@@ -1729,6 +1736,10 @@ PxeBcRegisterIp6Address (
   // Retrieve the gateway address from IP6 route table.
   //
   Status = PxeBcCheckRouteTable (Private, PXEBC_IP6_ROUTE_TABLE_TIMEOUT, &GatewayAddr);
+  if (Private->Ip6Disconnected) {
+    return EFI_DEVICE_ERROR;
+  }
+
   if (EFI_ERROR (Status)) {
     NoGateway = TRUE;
   }
@@ -1744,6 +1755,10 @@ PxeBcRegisterIp6Address (
                      sizeof (EFI_IP6_CONFIG_POLICY),
                      &Policy
                      );
+  if (Private->Ip6Disconnected) {
+    return EFI_DEVICE_ERROR;
+  }
+
   if (EFI_ERROR (Status)) {
     //
     // There is no need to recover later.
@@ -1766,12 +1781,28 @@ PxeBcRegisterIp6Address (
     goto ON_EXIT;
   }
 
-  Private->IsAddressOk = FALSE;
-  Status               = Ip6Cfg->RegisterDataNotify (
-                                   Ip6Cfg,
-                                   Ip6ConfigDataTypeManualAddress,
-                                   MappedEvt
-                                   );
+  //
+  // Publish the event before a pending stop can run at TPL_CALLBACK.
+  //
+  OldTpl = gBS->RaiseTPL (TPL_CALLBACK);
+  if (!Private->Ip6Disconnected) {
+    Private->IsAddressOk = FALSE;
+    Status               = Ip6Cfg->RegisterDataNotify (
+                                     Ip6Cfg,
+                                     Ip6ConfigDataTypeManualAddress,
+                                     MappedEvt
+                                     );
+    if (!EFI_ERROR (Status)) {
+      Private->Ip6AddressNotifyEvent = MappedEvt;
+    }
+  }
+
+  gBS->RestoreTPL (OldTpl);
+  if (Private->Ip6Disconnected) {
+    Status = EFI_DEVICE_ERROR;
+    goto ON_EXIT;
+  }
+
   if (EFI_ERROR (Status)) {
     goto ON_EXIT;
   }
@@ -1782,14 +1813,22 @@ PxeBcRegisterIp6Address (
                      sizeof (EFI_IP6_CONFIG_MANUAL_ADDRESS),
                      &CfgAddr
                      );
-  if (EFI_ERROR (Status) && (Status != EFI_NOT_READY)) {
+  if (Private->Ip6Disconnected) {
+    Status = EFI_DEVICE_ERROR;
+    goto ON_EXIT;
+  } else if (EFI_ERROR (Status) && (Status != EFI_NOT_READY)) {
     goto ON_EXIT;
   } else if (Status == EFI_NOT_READY) {
     //
     // Poll the network until the asynchronous process is finished.
     //
-    while (!Private->IsAddressOk) {
+    while (!Private->IsAddressOk && !Private->Ip6Disconnected) {
       Ip6->Poll (Ip6);
+    }
+
+    if (Private->Ip6Disconnected) {
+      Status = EFI_DEVICE_ERROR;
+      goto ON_EXIT;
     }
 
     //
@@ -1802,14 +1841,15 @@ PxeBcRegisterIp6Address (
                          &DataSize,
                          NULL
                          );
-    if ((Status != EFI_BUFFER_TOO_SMALL) || (DataSize == 0)) {
+    if (Private->Ip6Disconnected || (Status != EFI_BUFFER_TOO_SMALL) || (DataSize == 0)) {
       Status = EFI_DEVICE_ERROR;
       goto ON_EXIT;
     }
 
     Ip6Addr = AllocatePool (DataSize);
     if (Ip6Addr == NULL) {
-      return EFI_OUT_OF_RESOURCES;
+      Status = EFI_OUT_OF_RESOURCES;
+      goto ON_EXIT;
     }
 
     Status = Ip6Cfg->GetData (
@@ -1818,7 +1858,7 @@ PxeBcRegisterIp6Address (
                        &DataSize,
                        (VOID *)Ip6Addr
                        );
-    if (EFI_ERROR (Status)) {
+    if (Private->Ip6Disconnected || EFI_ERROR (Status)) {
       Status = EFI_DEVICE_ERROR;
       goto ON_EXIT;
     }
@@ -1852,11 +1892,15 @@ PxeBcRegisterIp6Address (
 
 ON_EXIT:
   if (MappedEvt != NULL) {
-    Ip6Cfg->UnregisterDataNotify (
-              Ip6Cfg,
-              Ip6ConfigDataTypeManualAddress,
-              MappedEvt
-              );
+    if (Private->Ip6AddressNotifyEvent == MappedEvt) {
+      Private->Ip6AddressNotifyEvent = NULL;
+      Ip6Cfg->UnregisterDataNotify (
+                Ip6Cfg,
+                Ip6ConfigDataTypeManualAddress,
+                MappedEvt
+                );
+    }
+
     gBS->CloseEvent (MappedEvt);
   }
 
@@ -1944,12 +1988,20 @@ PxeBcSetIp6Address (
   CopyMem (&Private->PxeBc.Mode->StationIp.v6, &Private->StationIp.v6, sizeof (EFI_IPv6_ADDRESS));
 
   Status = PxeBcRegisterIp6Address (Private, &Private->StationIp.v6);
+  if (Private->Ip6Disconnected) {
+    return EFI_DEVICE_ERROR;
+  }
+
   if (EFI_ERROR (Status)) {
     Dhcp6->Stop (Dhcp6);
     return Status;
   }
 
   Status = PxeBcFlushStationIp (Private, &Private->StationIp, NULL);
+  if (Private->Ip6Disconnected) {
+    return EFI_DEVICE_ERROR;
+  }
+
   if (EFI_ERROR (Status)) {
     PxeBcUnregisterIp6Address (Private);
     Dhcp6->Stop (Dhcp6);
@@ -2286,6 +2338,11 @@ PxeBcDhcp6Discover (
   // Start Udp6Read instance
   //
   Status = Private->Udp6Read->Configure (Private->Udp6Read, &Private->Udp6CfgData);
+  if (Private->Ip6Disconnected) {
+    Status = EFI_DEVICE_ERROR;
+    goto ON_ERROR;
+  }
+
   if (EFI_ERROR (Status)) {
     goto ON_ERROR;
   }
@@ -2302,6 +2359,11 @@ PxeBcDhcp6Discover (
                     &ReadSize,
                     (VOID *)&Reply->Dhcp6
                     );
+  if (Private->Ip6Disconnected) {
+    Status = EFI_DEVICE_ERROR;
+    goto ON_ERROR;
+  }
+
   //
   // Stop Udp6Read instance
   //
@@ -2356,6 +2418,10 @@ PxeBcDhcp6Sarr (
   MaximumRetransmissionCount    = PcdGet32 (PcdPxeDhcp6SolicitMaximumRetransmissionCount);
   MaximumRetransmissionDuration = PcdGet32 (PcdPxeDhcp6SolicitMaximumRetransmissionDuration);
 
+  if (Private->Ip6Disconnected) {
+    return EFI_DEVICE_ERROR;
+  }
+
   //
   // The EFI_DHCP6_PROTOCOL requires at least one retransmission limit.
   //
@@ -2402,6 +2468,10 @@ PxeBcDhcp6Sarr (
   //
   Status = Dhcp6->Configure (Dhcp6, &Config);
   FreePool (Retransmit);
+  if (Private->Ip6Disconnected) {
+    return EFI_DEVICE_ERROR;
+  }
+
   if (EFI_ERROR (Status)) {
     return Status;
   }
@@ -2419,12 +2489,19 @@ PxeBcDhcp6Sarr (
   // Start DHCPv6 S.A.R.R. process to acquire IPv6 address.
   //
   Status = Dhcp6->Start (Dhcp6);
+  if (Private->Ip6Disconnected) {
+    return EFI_DEVICE_ERROR;
+  }
+
   if (Status == EFI_NO_MAPPING) {
     //
     // IP6 Linklocal address is not available for use, so stop current Dhcp process
     // and wait for duplicate address detection to finish.
     //
     Dhcp6->Stop (Dhcp6);
+    if (Private->Ip6Disconnected) {
+      return EFI_DEVICE_ERROR;
+    }
 
     //
     // Get Duplicate Address Detection Transmits count.
@@ -2436,33 +2513,35 @@ PxeBcDhcp6Sarr (
                          &DataSize,
                          &DadXmits
                          );
+    if (Private->Ip6Disconnected) {
+      return EFI_DEVICE_ERROR;
+    }
+
     if (EFI_ERROR (Status)) {
       Dhcp6->Configure (Dhcp6, NULL);
       return Status;
     }
 
     Status = gBS->CreateEvent (EVT_TIMER, TPL_CALLBACK, NULL, NULL, &Timer);
-    if (EFI_ERROR (Status)) {
-      Dhcp6->Configure (Dhcp6, NULL);
-      return Status;
-    }
+    if (!EFI_ERROR (Status)) {
+      GetMappingTimeOut = TICKS_PER_SECOND * DadXmits.DupAddrDetectTransmits + PXEBC_DAD_ADDITIONAL_DELAY;
+      Status            = gBS->SetTimer (Timer, TimerRelative, GetMappingTimeOut);
+      if (!EFI_ERROR (Status)) {
+        do {
+          TimerStatus = gBS->CheckEvent (Timer);
+        } while ((TimerStatus == EFI_NOT_READY) && !Private->Ip6Disconnected);
 
-    GetMappingTimeOut = TICKS_PER_SECOND * DadXmits.DupAddrDetectTransmits + PXEBC_DAD_ADDITIONAL_DELAY;
-    Status            = gBS->SetTimer (Timer, TimerRelative, GetMappingTimeOut);
-    if (EFI_ERROR (Status)) {
-      gBS->CloseEvent (Timer);
-      Dhcp6->Configure (Dhcp6, NULL);
-      return Status;
-    }
-
-    do {
-      TimerStatus = gBS->CheckEvent (Timer);
-      if (!EFI_ERROR (TimerStatus)) {
-        Status = Dhcp6->Start (Dhcp6);
+        if (!Private->Ip6Disconnected) {
+          Status = EFI_ERROR (TimerStatus) ? TimerStatus : Dhcp6->Start (Dhcp6);
+        }
       }
-    } while (TimerStatus == EFI_NOT_READY);
 
-    gBS->CloseEvent (Timer);
+      gBS->CloseEvent (Timer);
+    }
+  }
+
+  if (Private->Ip6Disconnected) {
+    return EFI_DEVICE_ERROR;
   }
 
   if (EFI_ERROR (Status)) {
@@ -2504,6 +2583,10 @@ PxeBcDhcp6Sarr (
   // Check the selected offer whether BINL retry is needed.
   //
   Status = PxeBcHandleDhcp6Offer (Private);
+  if (Private->Ip6Disconnected) {
+    return EFI_DEVICE_ERROR;
+  }
+
   if (EFI_ERROR (Status)) {
     Dhcp6->Stop (Dhcp6);
     return Status;

@@ -614,7 +614,7 @@ PxeBcConfigUdp6Write (
 /**
   This function is to configure a UDPv4 instance for UdpWrite.
 
-  @param[in]       Udp4                 The pointer to EFI_UDP4_PROTOCOL.
+  @param[in]       Private              The PXE private data for the IPv4 operation.
   @param[in]       Session              The pointer to the UDP4 session data.
   @param[in]       TimeoutEvent         The event for timeout.
   @param[in]       Gateway              The pointer to the gateway address.
@@ -631,7 +631,7 @@ PxeBcConfigUdp6Write (
 **/
 EFI_STATUS
 PxeBcUdp4Write (
-  IN EFI_UDP4_PROTOCOL      *Udp4,
+  IN PXEBC_PRIVATE_DATA     *Private,
   IN EFI_UDP4_SESSION_DATA  *Session,
   IN EFI_EVENT              TimeoutEvent,
   IN EFI_IPv4_ADDRESS       *Gateway      OPTIONAL,
@@ -648,7 +648,9 @@ PxeBcUdp4Write (
   UINT32                     DataLength;
   BOOLEAN                    IsDone;
   EFI_STATUS                 Status;
+  EFI_UDP4_PROTOCOL          *Udp4;
 
+  Udp4 = Private->Udp4Write;
   //
   // Arrange one fragment buffer for data, and another fragment buffer for header if has.
   //
@@ -699,14 +701,19 @@ PxeBcUdp4Write (
   //
   // Poll the UDPv6 read instance if no packet received and no timeout triggered.
   //
-  while (!IsDone &&
+  while (!Private->Ip4Disconnected &&
+         !IsDone &&
          Token.Status == EFI_NOT_READY &&
          EFI_ERROR (gBS->CheckEvent (TimeoutEvent)))
   {
     Udp4->Poll (Udp4);
   }
 
-  Status = (Token.Status == EFI_NOT_READY) ? EFI_TIMEOUT : Token.Status;
+  if (Private->Ip4Disconnected) {
+    Status = EFI_DEVICE_ERROR;
+  } else {
+    Status = (Token.Status == EFI_NOT_READY) ? EFI_TIMEOUT : Token.Status;
+  }
 
 ON_EXIT:
   if (Token.Event != NULL) {
@@ -721,7 +728,7 @@ ON_EXIT:
 /**
   This function is to configure a UDPv4 instance for UdpWrite.
 
-  @param[in]       Udp6                 The pointer to EFI_UDP6_PROTOCOL.
+  @param[in]       Private              The PXE private data for the IPv6 operation.
   @param[in]       Session              The pointer to the UDP6 session data.
   @param[in]       TimeoutEvent         The event for timeout.
   @param[in]       HeaderSize           An optional field which may be set to the length of a header
@@ -737,7 +744,7 @@ ON_EXIT:
 **/
 EFI_STATUS
 PxeBcUdp6Write (
-  IN EFI_UDP6_PROTOCOL      *Udp6,
+  IN PXEBC_PRIVATE_DATA     *Private,
   IN EFI_UDP6_SESSION_DATA  *Session,
   IN EFI_EVENT              TimeoutEvent,
   IN UINTN                  *HeaderSize   OPTIONAL,
@@ -753,7 +760,9 @@ PxeBcUdp6Write (
   UINT32                     DataLength;
   BOOLEAN                    IsDone;
   EFI_STATUS                 Status;
+  EFI_UDP6_PROTOCOL          *Udp6;
 
+  Udp6 = Private->Udp6Write;
   //
   // Arrange one fragment buffer for data, and another fragment buffer for header if has.
   //
@@ -800,14 +809,19 @@ PxeBcUdp6Write (
   //
   // Poll the UDPv6 read instance if no packet received and no timeout triggered.
   //
-  while (!IsDone &&
+  while (!Private->Ip6Disconnected &&
+         !IsDone &&
          Token.Status == EFI_NOT_READY &&
          EFI_ERROR (gBS->CheckEvent (TimeoutEvent)))
   {
     Udp6->Poll (Udp6);
   }
 
-  Status = (Token.Status == EFI_NOT_READY) ? EFI_TIMEOUT : Token.Status;
+  if (Private->Ip6Disconnected) {
+    Status = EFI_DEVICE_ERROR;
+  } else {
+    Status = (Token.Status == EFI_NOT_READY) ? EFI_TIMEOUT : Token.Status;
+  }
 
 ON_EXIT:
   if (Token.Event != NULL) {
@@ -1121,7 +1135,7 @@ PxeBcFilterBySrcPort (
 /**
   This function is to receive packet using Udp4Read.
 
-  @param[in]       Udp4                 The pointer to EFI_UDP4_PROTOCOL.
+  @param[in]       Private              The PXE private data for the IPv4 operation.
   @param[in]       Token                The pointer to EFI_UDP4_COMPLETION_TOKEN.
   @param[in]       Mode                 The pointer to EFI_PXE_BASE_CODE_MODE.
   @param[in]       TimeoutEvent         The event for timeout.
@@ -1139,7 +1153,7 @@ PxeBcFilterBySrcPort (
 **/
 EFI_STATUS
 PxeBcUdp4Read (
-  IN     EFI_UDP4_PROTOCOL           *Udp4,
+  IN     PXEBC_PRIVATE_DATA          *Private,
   IN     EFI_UDP4_COMPLETION_TOKEN   *Token,
   IN     EFI_PXE_BASE_CODE_MODE      *Mode,
   IN     EFI_EVENT                   TimeoutEvent,
@@ -1155,7 +1169,9 @@ PxeBcUdp4Read (
   EFI_UDP4_RECEIVE_DATA  *RxData;
   EFI_UDP4_SESSION_DATA  *Session;
   EFI_STATUS             Status;
+  EFI_UDP4_PROTOCOL      *Udp4;
 
+  Udp4          = Private->Udp4Read;
   Token->Status = EFI_NOT_READY;
   *IsDone       = FALSE;
 
@@ -1167,7 +1183,8 @@ PxeBcUdp4Read (
   //
   // Poll the UDPv6 read instance if no packet received and no timeout triggered.
   //
-  while (!(*IsDone) &&
+  while (!Private->Ip4Disconnected &&
+         !(*IsDone) &&
          Token->Status == EFI_NOT_READY &&
          EFI_ERROR (gBS->CheckEvent (TimeoutEvent)))
   {
@@ -1183,6 +1200,10 @@ PxeBcUdp4Read (
     {
       break;
     }
+  }
+
+  if (Private->Ip4Disconnected) {
+    return EFI_DEVICE_ERROR;
   }
 
   Status = (Token->Status == EFI_NOT_READY) ? EFI_TIMEOUT : Token->Status;
@@ -1226,7 +1247,7 @@ PxeBcUdp4Read (
 /**
   This function is to receive packets using Udp6Read.
 
-  @param[in]       Udp6                 The pointer to EFI_UDP6_PROTOCOL.
+  @param[in]       Private              The PXE private data for the IPv6 operation.
   @param[in]       Token                The pointer to EFI_UDP6_COMPLETION_TOKEN.
   @param[in]       Mode                 The pointer to EFI_PXE_BASE_CODE_MODE.
   @param[in]       TimeoutEvent         The event for timeout.
@@ -1244,7 +1265,7 @@ PxeBcUdp4Read (
 **/
 EFI_STATUS
 PxeBcUdp6Read (
-  IN     EFI_UDP6_PROTOCOL           *Udp6,
+  IN     PXEBC_PRIVATE_DATA          *Private,
   IN     EFI_UDP6_COMPLETION_TOKEN   *Token,
   IN     EFI_PXE_BASE_CODE_MODE      *Mode,
   IN     EFI_EVENT                   TimeoutEvent,
@@ -1260,7 +1281,9 @@ PxeBcUdp6Read (
   EFI_UDP6_RECEIVE_DATA  *RxData;
   EFI_UDP6_SESSION_DATA  *Session;
   EFI_STATUS             Status;
+  EFI_UDP6_PROTOCOL      *Udp6;
 
+  Udp6          = Private->Udp6Read;
   Token->Status = EFI_NOT_READY;
   *IsDone       = FALSE;
 
@@ -1272,7 +1295,8 @@ PxeBcUdp6Read (
   //
   // Poll the UDPv6 read instance if no packet received and no timeout triggered.
   //
-  while (!(*IsDone) &&
+  while (!Private->Ip6Disconnected &&
+         !(*IsDone) &&
          Token->Status == EFI_NOT_READY &&
          EFI_ERROR (gBS->CheckEvent (TimeoutEvent)))
   {
@@ -1288,6 +1312,10 @@ PxeBcUdp6Read (
     {
       break;
     }
+  }
+
+  if (Private->Ip6Disconnected) {
+    return EFI_DEVICE_ERROR;
   }
 
   Status = (Token->Status == EFI_NOT_READY) ? EFI_TIMEOUT : Token->Status;

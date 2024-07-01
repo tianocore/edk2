@@ -1501,6 +1501,12 @@ PxeBcStart (
     goto ON_ERROR;
   }
 
+  if (IpVersion == IP_VERSION_4) {
+    Private->Ip4Disconnected = FALSE;
+  } else {
+    Private->Ip6Disconnected = FALSE;
+  }
+
   return EFI_SUCCESS;
 
 ON_ERROR:
@@ -1557,6 +1563,7 @@ PxeBcStop (
   EFI_STATUS              Status;
   EFI_HANDLE              NicHandle;
   PXEBC_PRIVATE_PROTOCOL  *Id;
+  BOOLEAN                 *Disconnected;
 
   Private    = NULL;
   NicHandle  = NULL;
@@ -1623,12 +1630,18 @@ PxeBcStop (
     NicHandle  = Private->Controller;
   }
 
+  Disconnected  = (IpVersion == IP_VERSION_6) ? &Private->Ip6Disconnected : &Private->Ip4Disconnected;
+  *Disconnected = TRUE;
+
   //
-  // Stop functionality of PXE Base Code protocol
+  // Stop PXE only if it is using the stack being removed.
   //
-  Status = Private->PxeBc.Stop (&Private->PxeBc);
-  if ((Status != EFI_SUCCESS) && (Status != EFI_NOT_STARTED)) {
-    return Status;
+  if (Private->Mode.UsingIpv6 == (IpVersion == IP_VERSION_6)) {
+    Status = Private->PxeBc.Stop (&Private->PxeBc);
+    if ((Status != EFI_SUCCESS) && (Status != EFI_NOT_STARTED)) {
+      *Disconnected = FALSE;
+      return Status;
+    }
   }
 
   if ((Private->Ip4Nic != NULL) && (IpVersion == IP_VERSION_4)) {
@@ -1645,7 +1658,6 @@ PxeBcStop (
            &gEfiCallerIdGuid,
            &Private->Id
            );
-    FreePool (Private);
   }
 
   return EFI_SUCCESS;
