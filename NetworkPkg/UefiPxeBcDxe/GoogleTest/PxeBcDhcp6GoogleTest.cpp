@@ -123,11 +123,13 @@ class PxeBcDhcp6SarrTest : public ::testing::Test {
 protected:
   struct Dhcp6Child : EFI_DHCP6_PROTOCOL {
     PXEBC_PRIVATE_DATA    *Private;
-    EFI_STATUS            ModeStatus = EFI_SUCCESS;
-    EFI_DHCP6_STATE       IaState    = Dhcp6Bound;
-    BOOLEAN               HasIa      = FALSE;
-    BOOLEAN               Configured = FALSE;
-    BOOLEAN               Started    = FALSE;
+    EFI_STATUS            ModeStatus          = EFI_SUCCESS;
+    EFI_DHCP6_STATE       IaState             = Dhcp6Bound;
+    BOOLEAN               HasIa               = FALSE;
+    BOOLEAN               Configured          = FALSE;
+    BOOLEAN               Started             = FALSE;
+    BOOLEAN               DisconnectOnGetMode = FALSE;
+    BOOLEAN               DisconnectOnStop    = FALSE;
   };
 
   PXEBC_PRIVATE_DATA Private = { };
@@ -142,6 +144,7 @@ protected:
   {
     Dhcp6Child  *Child = static_cast<Dhcp6Child *> (This);
 
+    EXPECT_FALSE (Child->Private->Ip6Disconnected);
     if (Config == NULL) {
       if (Child->Started) {
         return EFI_ACCESS_DENIED;
@@ -178,7 +181,14 @@ protected:
     EFI_DHCP6_PROTOCOL  *This
     )
   {
-    static_cast<Dhcp6Child *> (This)->Started = FALSE;
+    Dhcp6Child  *Child = static_cast<Dhcp6Child *> (This);
+
+    EXPECT_FALSE (Child->Private->Ip6Disconnected);
+    Child->Started = FALSE;
+    if (Child->DisconnectOnStop) {
+      Child->Private->Ip6Disconnected = TRUE;
+    }
+
     return EFI_SUCCESS;
   }
 
@@ -200,6 +210,10 @@ protected:
 
       Mode->Ia->IaAddressCount = 1;
       Mode->Ia->State          = Child->IaState;
+    }
+
+    if (Child->DisconnectOnGetMode) {
+      Child->Private->Ip6Disconnected = TRUE;
     }
 
     return Child->ModeStatus;
@@ -256,6 +270,18 @@ TEST_F (PxeBcDhcp6SarrTest, RetriesAfterOfferError) {
   Dhcp6.HasIa = TRUE;
   ASSERT_EQ (PxeBcDhcp6Sarr (&Private, &Dhcp6), EFI_BUFFER_TOO_SMALL);
   ExpectSuccessfulRetry ();
+}
+
+TEST_F (PxeBcDhcp6SarrTest, SkipsCleanupAfterDisconnectDuringGetModeData) {
+  Dhcp6.ModeStatus          = EFI_OUT_OF_RESOURCES;
+  Dhcp6.DisconnectOnGetMode = TRUE;
+  EXPECT_EQ (PxeBcDhcp6Sarr (&Private, &Dhcp6), EFI_DEVICE_ERROR);
+}
+
+TEST_F (PxeBcDhcp6SarrTest, SkipsConfigureAfterDisconnectDuringStop) {
+  Dhcp6.ModeStatus       = EFI_OUT_OF_RESOURCES;
+  Dhcp6.DisconnectOnStop = TRUE;
+  EXPECT_EQ (PxeBcDhcp6Sarr (&Private, &Dhcp6), EFI_DEVICE_ERROR);
 }
 
 ///////////////////////////////////////////////////////////////////////////////

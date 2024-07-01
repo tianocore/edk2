@@ -57,6 +57,10 @@ EfiPxeBcStart (
   Private = PXEBC_PRIVATE_DATA_FROM_PXEBC (This);
   Mode    = Private->PxeBc.Mode;
 
+  if (PXEBC_IS_DISCONNECTED (Private, UseIpv6)) {
+    return EFI_DEVICE_ERROR;
+  }
+
   if (Mode->Started) {
     return EFI_ALREADY_STARTED;
   }
@@ -298,6 +302,8 @@ EfiPxeBcStop (
   EFI_PXE_BASE_CODE_MODE  *Mode;
   BOOLEAN                 Ipv6Supported;
   BOOLEAN                 Ipv6Available;
+  EFI_STATUS              Status;
+  EFI_EVENT               NotifyEvent;
 
   if (This == NULL) {
     return EFI_INVALID_PARAMETER;
@@ -313,6 +319,19 @@ EfiPxeBcStop (
   }
 
   if (Mode->UsingIpv6) {
+    NotifyEvent = Private->Ip6AddressNotifyEvent;
+    if (NotifyEvent != NULL) {
+      Private->Ip6AddressNotifyEvent = NULL;
+      Status                         = Private->Ip6Cfg->UnregisterDataNotify (
+                                                          Private->Ip6Cfg,
+                                                          Ip6ConfigDataTypeManualAddress,
+                                                          NotifyEvent
+                                                          );
+      if (EFI_ERROR (Status)) {
+        DEBUG ((DEBUG_WARN, "%a: failed to unregister IPv6 address notification: %r\n", __func__, Status));
+      }
+    }
+
     //
     // Configure all the instances for IPv6 as NULL.
     //
@@ -430,13 +449,19 @@ EfiPxeBcDhcp (
   EFI_PXE_BASE_CODE_MODE       *Mode;
   EFI_STATUS                   Status;
   EFI_PXE_BASE_CODE_IP_FILTER  IpFilter;
+  BOOLEAN                      UsingIpv6;
 
   if (This == NULL) {
     return EFI_INVALID_PARAMETER;
   }
 
-  Private                 = PXEBC_PRIVATE_DATA_FROM_PXEBC (This);
-  Mode                    = Private->PxeBc.Mode;
+  Private   = PXEBC_PRIVATE_DATA_FROM_PXEBC (This);
+  Mode      = Private->PxeBc.Mode;
+  UsingIpv6 = Mode->UsingIpv6;
+  if (PXEBC_IS_DISCONNECTED (Private, UsingIpv6)) {
+    return EFI_DEVICE_ERROR;
+  }
+
   Mode->IcmpErrorReceived = FALSE;
   Private->Function       = EFI_PXE_BASE_CODE_FUNCTION_DHCP;
   Private->IsOfferSorted  = SortOffers;
@@ -447,11 +472,14 @@ EfiPxeBcDhcp (
     return EFI_NOT_STARTED;
   }
 
-  if (Mode->UsingIpv6) {
+  if (UsingIpv6) {
     //
     // Stop Udp6Read instance
     //
     Private->Udp6Read->Configure (Private->Udp6Read, NULL);
+    if (Private->Ip6Disconnected) {
+      return EFI_DEVICE_ERROR;
+    }
 
     //
     // Start S.A.R.R. process to get a IPv6 address and other boot information.
@@ -462,6 +490,9 @@ EfiPxeBcDhcp (
     // Stop Udp4Read instance
     //
     Private->Udp4Read->Configure (Private->Udp4Read, NULL);
+    if (Private->Ip4Disconnected) {
+      return EFI_DEVICE_ERROR;
+    }
 
     //
     // Start D.O.R.A. process to get a IPv4 address and other boot information.
@@ -469,10 +500,14 @@ EfiPxeBcDhcp (
     Status = PxeBcDhcp4Dora (Private, Private->Dhcp4);
   }
 
+  if (PXEBC_IS_DISCONNECTED (Private, UsingIpv6)) {
+    return EFI_DEVICE_ERROR;
+  }
+
   //
   // Reconfigure the UDP instance with the default configuration.
   //
-  if (Mode->UsingIpv6) {
+  if (UsingIpv6) {
     Private->Udp6Read->Configure (Private->Udp6Read, &Private->Udp6CfgData);
   } else {
     Private->Udp4Read->Configure (Private->Udp4Read, &Private->Udp4CfgData);
@@ -552,13 +587,19 @@ EfiPxeBcDiscover (
   EFI_STATUS                       Status;
   EFI_PXE_BASE_CODE_IP_FILTER      IpFilter;
   EFI_PXE_BASE_CODE_DISCOVER_INFO  *NewCreatedInfo;
+  BOOLEAN                          UsingIpv6;
 
   if (This == NULL) {
     return EFI_INVALID_PARAMETER;
   }
 
-  Private                 = PXEBC_PRIVATE_DATA_FROM_PXEBC (This);
-  Mode                    = Private->PxeBc.Mode;
+  Private   = PXEBC_PRIVATE_DATA_FROM_PXEBC (This);
+  Mode      = Private->PxeBc.Mode;
+  UsingIpv6 = Mode->UsingIpv6;
+  if (PXEBC_IS_DISCONNECTED (Private, UsingIpv6)) {
+    return EFI_DEVICE_ERROR;
+  }
+
   Mode->IcmpErrorReceived = FALSE;
   BootSvrEntry            = NULL;
   SrvList                 = NULL;
@@ -592,6 +633,10 @@ EfiPxeBcDiscover (
   //
   // There are 3 methods to get the information for discover.
   //
+  if (PXEBC_IS_DISCONNECTED (Private, UsingIpv6)) {
+    return EFI_DEVICE_ERROR;
+  }
+
   ZeroMem (&DefaultInfo, sizeof (EFI_PXE_BASE_CODE_DISCOVER_INFO));
   if (*Layer != EFI_PXE_BASE_CODE_BOOT_LAYER_INITIAL) {
     //
@@ -692,7 +737,7 @@ EfiPxeBcDiscover (
     //
     // Do discover by unicast.
     //
-    for (Index = 0; Index < Info->IpCnt; Index++) {
+    for (Index = 0; (Index < Info->IpCnt) && !PXEBC_IS_DISCONNECTED (Private, UsingIpv6); Index++) {
       if (BootSvrEntry == NULL) {
         CopyMem (&Private->ServerIp, &SrvList[Index].IpAddr, sizeof (EFI_IP_ADDRESS));
       } else {
@@ -713,7 +758,7 @@ EfiPxeBcDiscover (
     }
   }
 
-  if (!EFI_ERROR (Status)) {
+  if (!PXEBC_IS_DISCONNECTED (Private, UsingIpv6) && !EFI_ERROR (Status)) {
     //
     // Parse the cached PXE reply packet, and store it into mode data if valid.
     //
@@ -748,7 +793,11 @@ ON_EXIT:
     FreePool (NewCreatedInfo);
   }
 
-  if (Mode->UsingIpv6) {
+  if (PXEBC_IS_DISCONNECTED (Private, UsingIpv6)) {
+    return EFI_DEVICE_ERROR;
+  }
+
+  if (UsingIpv6) {
     Private->Udp6Read->Configure (Private->Udp6Read, &Private->Udp6CfgData);
   } else {
     Private->Udp4Read->Configure (Private->Udp4Read, &Private->Udp4CfgData);
@@ -851,6 +900,7 @@ EfiPxeBcMtftp (
   EFI_STATUS                   Status;
   EFI_PXE_BASE_CODE_IP_FILTER  IpFilter;
   UINTN                        WindowSize;
+  BOOLEAN                      UsingIpv6;
 
   if ((This == NULL) ||
       (Filename == NULL) ||
@@ -871,10 +921,18 @@ EfiPxeBcMtftp (
     }
   }
 
-  Config  = NULL;
-  Status  = EFI_DEVICE_ERROR;
-  Private = PXEBC_PRIVATE_DATA_FROM_PXEBC (This);
-  Mode    = Private->PxeBc.Mode;
+  Config    = NULL;
+  Status    = EFI_DEVICE_ERROR;
+  Private   = PXEBC_PRIVATE_DATA_FROM_PXEBC (This);
+  Mode      = Private->PxeBc.Mode;
+  UsingIpv6 = Mode->UsingIpv6;
+  if (PXEBC_IS_DISCONNECTED (Private, UsingIpv6)) {
+    return EFI_DEVICE_ERROR;
+  }
+
+  if (!Mode->Started) {
+    return EFI_NOT_STARTED;
+  }
 
   //
   // Get PcdPxeTftpWindowSize.
@@ -922,6 +980,10 @@ EfiPxeBcMtftp (
     // Stop Udp4Read instance
     //
     Private->Udp4Read->Configure (Private->Udp4Read, NULL);
+  }
+
+  if (PXEBC_IS_DISCONNECTED (Private, UsingIpv6)) {
+    return EFI_DEVICE_ERROR;
   }
 
   Mode->TftpErrorReceived = FALSE;
@@ -1006,6 +1068,10 @@ EfiPxeBcMtftp (
       break;
   }
 
+  if (PXEBC_IS_DISCONNECTED (Private, UsingIpv6)) {
+    return EFI_DEVICE_ERROR;
+  }
+
   if (Status == EFI_ICMP_ERROR) {
     Mode->IcmpErrorReceived = TRUE;
   }
@@ -1013,7 +1079,7 @@ EfiPxeBcMtftp (
   //
   // Reconfigure the UDP instance with the default configuration.
   //
-  if (Mode->UsingIpv6) {
+  if (UsingIpv6) {
     Private->Udp6Read->Configure (Private->Udp6Read, &Private->Udp6CfgData);
   } else {
     Private->Udp4Read->Configure (Private->Udp4Read, &Private->Udp4CfgData);
@@ -1089,13 +1155,18 @@ EfiPxeBcUdpWrite (
   EFI_UDP6_SESSION_DATA   Udp6Session;
   EFI_STATUS              Status;
   BOOLEAN                 DoNotFragment;
+  BOOLEAN                 UsingIpv6;
 
   if ((This == NULL) || (DestIp == NULL) || (DestPort == NULL)) {
     return EFI_INVALID_PARAMETER;
   }
 
-  Private = PXEBC_PRIVATE_DATA_FROM_PXEBC (This);
-  Mode    = Private->PxeBc.Mode;
+  Private   = PXEBC_PRIVATE_DATA_FROM_PXEBC (This);
+  Mode      = Private->PxeBc.Mode;
+  UsingIpv6 = Mode->UsingIpv6;
+  if (PXEBC_IS_DISCONNECTED (Private, UsingIpv6)) {
+    return EFI_DEVICE_ERROR;
+  }
 
   if ((OpFlags & EFI_PXE_BASE_CODE_UDP_OPFLAGS_MAY_FRAGMENT) != 0) {
     DoNotFragment = FALSE;
@@ -1161,6 +1232,10 @@ EfiPxeBcUdpWrite (
                );
   }
 
+  if (PXEBC_IS_DISCONNECTED (Private, UsingIpv6)) {
+    return EFI_DEVICE_ERROR;
+  }
+
   if (EFI_ERROR (Status)) {
     Private->CurSrcPort = 0;
     return EFI_INVALID_PARAMETER;
@@ -1189,7 +1264,7 @@ EfiPxeBcUdpWrite (
     }
 
     Status = PxeBcUdp6Write (
-               Private->Udp6Write,
+               Private,
                &Udp6Session,
                Private->UdpTimeOutEvent,
                HeaderSize,
@@ -1216,7 +1291,7 @@ EfiPxeBcUdpWrite (
     // Override the gateway information if user specified.
     //
     Status = PxeBcUdp4Write (
-               Private->Udp4Write,
+               Private,
                &Udp4Session,
                Private->UdpTimeOutEvent,
                (EFI_IPv4_ADDRESS *)GatewayIp,
@@ -1227,12 +1302,16 @@ EfiPxeBcUdpWrite (
                );
   }
 
+  if (PXEBC_IS_DISCONNECTED (Private, UsingIpv6)) {
+    return EFI_DEVICE_ERROR;
+  }
+
   gBS->SetTimer (Private->UdpTimeOutEvent, TimerCancel, 0);
 
   //
   // Reset the UdpWrite instance.
   //
-  if (Mode->UsingIpv6) {
+  if (UsingIpv6) {
     Private->Udp6Write->Configure (Private->Udp6Write, NULL);
   } else {
     Private->Udp4Write->Configure (Private->Udp4Write, NULL);
@@ -1309,6 +1388,7 @@ EfiPxeBcUdpRead (
   UINT32                     FragmentLength;
   UINTN                      FragmentIndex;
   UINT8                      *FragmentBuffer;
+  BOOLEAN                    UsingIpv6;
 
   if (This == NULL) {
     return EFI_INVALID_PARAMETER;
@@ -1316,6 +1396,11 @@ EfiPxeBcUdpRead (
 
   Private   = PXEBC_PRIVATE_DATA_FROM_PXEBC (This);
   Mode      = Private->PxeBc.Mode;
+  UsingIpv6 = Mode->UsingIpv6;
+  if (PXEBC_IS_DISCONNECTED (Private, UsingIpv6)) {
+    return EFI_DEVICE_ERROR;
+  }
+
   IsDone    = FALSE;
   IsMatched = FALSE;
   Udp4Rx    = NULL;
@@ -1343,7 +1428,7 @@ EfiPxeBcUdpRead (
   ZeroMem (&Udp6Token, sizeof (EFI_UDP6_COMPLETION_TOKEN));
   ZeroMem (&Udp4Token, sizeof (EFI_UDP4_COMPLETION_TOKEN));
 
-  if (Mode->UsingIpv6) {
+  if (UsingIpv6) {
     Status = gBS->CreateEvent (
                     EVT_NOTIFY_SIGNAL,
                     TPL_NOTIFY,
@@ -1370,16 +1455,21 @@ EfiPxeBcUdpRead (
   //
   // Start a timer as timeout event for this blocking API.
   //
+  if (PXEBC_IS_DISCONNECTED (Private, UsingIpv6)) {
+    Status = EFI_DEVICE_ERROR;
+    goto ON_EXIT;
+  }
+
   gBS->SetTimer (Private->UdpTimeOutEvent, TimerRelative, PXEBC_UDP_TIMEOUT);
   Mode->IcmpErrorReceived = FALSE;
 
   //
   // Read packet by Udp4Read/Udp6Read until matched or timeout.
   //
-  while (!IsMatched && !EFI_ERROR (Status)) {
-    if (Mode->UsingIpv6) {
+  while (!IsMatched && !EFI_ERROR (Status) && !PXEBC_IS_DISCONNECTED (Private, UsingIpv6)) {
+    if (UsingIpv6) {
       Status = PxeBcUdp6Read (
-                 Private->Udp6Read,
+                 Private,
                  &Udp6Token,
                  Mode,
                  Private->UdpTimeOutEvent,
@@ -1393,7 +1483,7 @@ EfiPxeBcUdpRead (
                  );
     } else {
       Status = PxeBcUdp4Read (
-                 Private->Udp4Read,
+                 Private,
                  &Udp4Token,
                  Mode,
                  Private->UdpTimeOutEvent,
@@ -1406,6 +1496,11 @@ EfiPxeBcUdpRead (
                  SrcPort
                  );
     }
+  }
+
+  if (PXEBC_IS_DISCONNECTED (Private, UsingIpv6)) {
+    Status = EFI_DEVICE_ERROR;
+    goto ON_EXIT;
   }
 
   if ((Status == EFI_ICMP_ERROR) ||
@@ -1426,7 +1521,7 @@ EfiPxeBcUdpRead (
     //
     // Copy the received packet to user if matched by filter.
     //
-    if (Mode->UsingIpv6) {
+    if (UsingIpv6) {
       Udp6Rx = Udp6Token.Packet.RxData;
       ASSERT (Udp6Rx != NULL);
 
@@ -1541,11 +1636,18 @@ EfiPxeBcUdpRead (
     }
   }
 
-  if (Mode->UsingIpv6) {
-    Private->Udp6Read->Cancel (Private->Udp6Read, &Udp6Token);
+ON_EXIT:
+  if (UsingIpv6) {
+    if (!Private->Ip6Disconnected) {
+      Private->Udp6Read->Cancel (Private->Udp6Read, &Udp6Token);
+    }
+
     gBS->CloseEvent (Udp6Token.Event);
   } else {
-    Private->Udp4Read->Cancel (Private->Udp4Read, &Udp4Token);
+    if (!Private->Ip4Disconnected) {
+      Private->Udp4Read->Cancel (Private->Udp4Read, &Udp4Token);
+    }
+
     gBS->CloseEvent (Udp4Token.Event);
   }
 
@@ -2377,40 +2479,52 @@ EfiPxeLoadFile (
   VirtualNic = PXEBC_VIRTUAL_NIC_FROM_LOADFILE (This);
   Private    = VirtualNic->Private;
   PxeBc      = &Private->PxeBc;
-  UsingIpv6  = FALSE;
+  UsingIpv6  = (VirtualNic == Private->Ip6Nic);
+  if (PXEBC_IS_DISCONNECTED (Private, UsingIpv6)) {
+    return EFI_DEVICE_ERROR;
+  }
 
   //
   // Check media status before PXE start
   //
   MediaStatus = EFI_SUCCESS;
   NetLibDetectMediaWaitTimeout (Private->Controller, PXEBC_CHECK_MEDIA_WAITING_TIME, &MediaStatus);
-  if (MediaStatus != EFI_SUCCESS) {
-    return EFI_NO_MEDIA;
+  if (PXEBC_IS_DISCONNECTED (Private, UsingIpv6)) {
+    return EFI_DEVICE_ERROR;
   }
 
-  //
-  // Check whether the virtual nic is using IPv6 or not.
-  //
-  if (VirtualNic == Private->Ip6Nic) {
-    UsingIpv6 = TRUE;
+  if (MediaStatus != EFI_SUCCESS) {
+    return EFI_NO_MEDIA;
   }
 
   //
   // Start Pxe Base Code to initialize PXE boot.
   //
   Status = PxeBc->Start (PxeBc, UsingIpv6);
+  if (PXEBC_IS_DISCONNECTED (Private, UsingIpv6)) {
+    return EFI_DEVICE_ERROR;
+  }
+
   if ((Status == EFI_ALREADY_STARTED) && (UsingIpv6 != PxeBc->Mode->UsingIpv6)) {
     //
     // PxeBc protocol has already been started but not on the required IP version, restart it.
     //
     Status = PxeBc->Stop (PxeBc);
-    if (!EFI_ERROR (Status)) {
+    if (!EFI_ERROR (Status) && !PXEBC_IS_DISCONNECTED (Private, UsingIpv6)) {
       Status = PxeBc->Start (PxeBc, UsingIpv6);
+    }
+
+    if (PXEBC_IS_DISCONNECTED (Private, UsingIpv6)) {
+      return EFI_DEVICE_ERROR;
     }
   }
 
   if ((Status == EFI_SUCCESS) || (Status == EFI_ALREADY_STARTED)) {
     Status = PxeBcLoadBootFile (Private, BufferSize, Buffer);
+  }
+
+  if (PXEBC_IS_DISCONNECTED (Private, UsingIpv6)) {
+    return Status;
   }
 
   if ((Status != EFI_SUCCESS) &&
@@ -2430,9 +2544,11 @@ EfiPxeLoadFile (
     // reset the DHCP4 child before we return. Otherwise these programs which
     // also need to use DHCP4 will be impacted.
     //
-    if (!PxeBc->Mode->UsingIpv6) {
+    if (!UsingIpv6) {
       Private->Dhcp4->Stop (Private->Dhcp4);
-      Private->Dhcp4->Configure (Private->Dhcp4, NULL);
+      if (!Private->Ip4Disconnected) {
+        Private->Dhcp4->Configure (Private->Dhcp4, NULL);
+      }
     }
   }
 
