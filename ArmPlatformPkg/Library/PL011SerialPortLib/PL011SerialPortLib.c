@@ -4,6 +4,7 @@
   Copyright (c) 2008 - 2010, Apple Inc. All rights reserved.<BR>
   Copyright (c) 2012 - 2016, ARM Ltd. All rights reserved.<BR>
   Copyright (c) 2015, Intel Corporation. All rights reserved.<BR>
+  Copyright (c) 2025 - 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.<BR>
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 
@@ -16,6 +17,8 @@
 #include <Library/PL011UartClockLib.h>
 #include <Library/PL011UartLib.h>
 #include <Library/SerialPortLib.h>
+
+#include "PL011SerialPortLibInternal.h"
 
 /** Initialise the serial device hardware with default settings.
 
@@ -67,6 +70,8 @@ SerialPortInitialize (
     }
   }
 
+  PL011SerialPortSetInitialized ();
+
   while (SerialPortPoll ()) {
     SerialPortRead (&Scratch, sizeof (Scratch));
   }
@@ -91,6 +96,10 @@ SerialPortWrite (
   IN UINTN  NumberOfBytes
   )
 {
+  if (!PL011SerialPortIsInitialized ()) {
+    return 0;
+  }
+
   return PL011UartWrite ((UINTN)PcdGet64 (PcdSerialRegisterBase), Buffer, NumberOfBytes);
 }
 
@@ -111,6 +120,10 @@ SerialPortRead (
   IN  UINTN  NumberOfBytes
   )
 {
+  if (!PL011SerialPortIsInitialized ()) {
+    return 0;
+  }
+
   return PL011UartRead ((UINTN)PcdGet64 (PcdSerialRegisterBase), Buffer, NumberOfBytes);
 }
 
@@ -127,6 +140,10 @@ SerialPortPoll (
   VOID
   )
 {
+  if (!PL011SerialPortIsInitialized ()) {
+    return FALSE;
+  }
+
   return PL011UartPoll ((UINTN)PcdGet64 (PcdSerialRegisterBase));
 }
 
@@ -172,6 +189,10 @@ SerialPortSetAttributes (
   IN OUT EFI_STOP_BITS_TYPE  *StopBits
   )
 {
+  if (!PL011SerialPortIsInitialized ()) {
+    return RETURN_UNSUPPORTED;
+  }
+
   return PL011UartInitializePort (
            (UINTN)PcdGet64 (PcdSerialRegisterBase),
            PL011UartClockGetFreq (),
@@ -215,6 +236,10 @@ SerialPortSetControl (
   IN UINT32  Control
   )
 {
+  if (!PL011SerialPortIsInitialized ()) {
+    return RETURN_UNSUPPORTED;
+  }
+
   return PL011UartSetControl ((UINTN)PcdGet64 (PcdSerialRegisterBase), Control);
 }
 
@@ -256,5 +281,9 @@ SerialPortGetControl (
   OUT UINT32  *Control
   )
 {
+  if (!PL011SerialPortIsInitialized ()) {
+    return RETURN_UNSUPPORTED;
+  }
+
   return PL011UartGetControl ((UINTN)PcdGet64 (PcdSerialRegisterBase), Control);
 }
