@@ -262,6 +262,7 @@ PxeBcSetIp6Address (
   @param[in]  Dhcp6             The pointer to EFI_DHCP6_PROTOCOL.
 
   @retval EFI_SUCCESS           The S.A.R.R. process successfully finished.
+  @retval EFI_DEVICE_ERROR      DHCPv6 did not return a bound IA.
   @retval Others                Failed to finish the S.A.R.R. process.
 
 **/
