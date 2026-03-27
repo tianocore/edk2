@@ -129,18 +129,6 @@ Dhcp6DepriveAddress (
   );
 
 /**
-  The dummy ext buffer free callback routine.
-
-  @param[in]  Arg           The pointer to the parameter.
-
-**/
-VOID
-EFIAPI
-Dhcp6DummyExtFree (
-  IN VOID  *Arg
-  );
-
-/**
   The callback routine once message transmitted.
 
   @param[in]  Wrap          The pointer to the received net buffer.

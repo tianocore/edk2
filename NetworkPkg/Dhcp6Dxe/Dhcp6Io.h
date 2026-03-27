@@ -108,8 +108,9 @@ Dhcp6SendDeclineMsg (
 
   @param[in]  Instance        The pointer to the Dhcp6 instance.
   @param[in]  RelIa           The pointer to the release Ia.
+  @param[in]  Retransmit      Keep the Release for retries until a Reply or timeout.
 
-  @retval EFI_SUCCESS           Create and send the release message successfully.
+  @retval EFI_SUCCESS           The Release was queued for transmission.
   @retval EFI_OUT_OF_RESOURCES  Required system resources could not be allocated.
   @retval EFI_DEVICE_ERROR      An unexpected error.
   @retval Others                Failed to send the release message.
@@ -118,7 +119,8 @@ Dhcp6SendDeclineMsg (
 EFI_STATUS
 Dhcp6SendReleaseMsg (
   IN DHCP6_INSTANCE  *Instance,
-  IN EFI_DHCP6_IA    *RelIa
+  IN EFI_DHCP6_IA    *RelIa,
+  IN BOOLEAN         Retransmit
   );
 
 /**
