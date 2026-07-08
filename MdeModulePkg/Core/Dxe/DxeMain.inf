@@ -98,6 +98,9 @@
   ImagePropertiesRecordLib
   OrderedCollectionLib
 
+[LibraryClasses.X64]
+  SafeIntLib
+
 [Guids]
   gEfiEventMemoryMapChangeGuid                  ## PRODUCES             ## Event
   gEfiEventVirtualAddressChangeGuid             ## CONSUMES             ## Event
@@ -126,6 +129,7 @@
   gEfiMemoryAttributesTableGuid                 ## SOMETIMES_PRODUCES   ## SystemTable
   gEfiEndOfDxeEventGroupGuid                    ## SOMETIMES_CONSUMES   ## Event
   gEfiHobMemoryAllocStackGuid                   ## SOMETIMES_CONSUMES   ## SystemTable
+  gNxCompatibilityModeActivatedEventGuid        ## SOMETIMES_PRODUCES   ## Event
 
 [Ppis]
   gEfiVectorHandoffInfoPpiGuid                  ## UNDEFINED # HOB
