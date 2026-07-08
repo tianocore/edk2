@@ -2811,3 +2811,15 @@ EFI_STATUS
 CoreInitializeHandleServices (
   VOID
   );
+
+/**
+  Activate NX compatibility mode to disable memory protections for non-NX_COMPAT EFI_APPLICATIONS.
+
+  @param PeMachineType      The machine type of the PE image.
+
+**/
+VOID
+EFIAPI
+ActivateNxCompatibilityMode (
+  UINT16  PeMachineType
+  );

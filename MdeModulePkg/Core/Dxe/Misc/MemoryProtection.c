@@ -28,6 +28,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 #include <Library/BaseLib.h>
 #include <Library/BaseMemoryLib.h>
 #include <Library/MemoryAllocationLib.h>
+#include <Library/SafeIntLib.h>
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/DxeServicesTableLib.h>
 #include <Library/DebugLib.h>
@@ -62,7 +63,10 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 #define PREVIOUS_MEMORY_DESCRIPTOR(MemoryDescriptor, Size) \
   ((EFI_MEMORY_DESCRIPTOR *)((UINT8 *)(MemoryDescriptor) - (Size)))
 
-UINT32  mImageProtectionPolicy;
+#define LEGACY_BIOS_WB_LENGTH  0xA0000
+
+static UINT32   mImageProtectionPolicy;
+static BOOLEAN  mIsNxCompatibilityModeActive = FALSE;
 
 extern LIST_ENTRY  mGcdMemorySpaceMap;
 
@@ -544,10 +548,13 @@ UnprotectUefiImage (
 
 /**
   Disable NULL pointer detection. This is a workaround resort in
-  order to skip unfixable NULL pointer access issues detected in OptionROM or
-  boot loaders.
+  order to skip unfixable NULL pointer access issues detected in bootloaders.
+
+  @return EFI_SUCCESS   The NULL pointer detection was successfully disabled or page 0 is not part of
+                        system memory.
+  @return Others        Page 0 is part of system memory but could not be remapped.
 **/
-VOID
+EFI_STATUS
 DisableNullDetection (
   VOID
   )
@@ -559,7 +566,12 @@ DisableNullDetection (
   // Disable NULL pointer detection by enabling first 4K page
   //
   Status = CoreGetMemorySpaceDescriptor (0, &Desc);
-  ASSERT_EFI_ERROR (Status);
+
+  if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_ERROR, "%a - Failed to get memory space descriptor for page 0 - %r\n", __func__, Status));
+    ASSERT_EFI_ERROR (Status);
+    return EFI_NOT_FOUND;
+  }
 
   // Only re-enable the null page if it is system memory. If this page belongs to
   // another memory type or is unmapped in general, leave it RP
@@ -569,16 +581,7 @@ DisableNullDetection (
       "%a - Not disabling null detection as page 0 is not marked as system memory\n",
       __func__
       ));
-    return;
-  }
-
-  if ((Desc.Capabilities & EFI_MEMORY_RP) == 0) {
-    Status = CoreSetMemorySpaceCapabilities (
-               0,
-               EFI_PAGE_SIZE,
-               Desc.Capabilities | EFI_MEMORY_RP
-               );
-    ASSERT_EFI_ERROR (Status);
+    return EFI_SUCCESS;
   }
 
   Status = CoreSetMemorySpaceAttributes (
@@ -586,14 +589,13 @@ DisableNullDetection (
              EFI_PAGE_SIZE,
              Desc.Attributes & ~EFI_MEMORY_RP
              );
-  ASSERT_EFI_ERROR (Status);
 
-  //
-  // Page 0 might have be allocated to avoid misuses. Free it here anyway.
-  //
-  CoreFreePages (0, 1);
+  if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_ERROR, "%a - Failed to map page 0 - %r\n", __func__, Status));
+    ASSERT_EFI_ERROR (Status);
+  }
 
-  return;
+  return Status;
 }
 
 /**
@@ -614,6 +616,288 @@ DisableNullDetectionAtTheEndOfDxe (
   DisableNullDetection ();
   CoreCloseEvent (Event);
   return;
+}
+
+/**
+  Uninstalls the Memory Attribute Protocol from all handles.
+
+  @return EFI_SUCCESS     The Memory Attribute Protocol was successfully uninstalled from all handles.
+  @return Others          Failed to uninstall the Memory Attribute Protocol from all handles.
+**/
+EFI_STATUS
+EFIAPI
+UninstallMemoryAttributeProtocol (
+  VOID
+  )
+{
+  EFI_STATUS                     Status;
+  EFI_STATUS                     Status2;
+  UINTN                          HandleCount;
+  UINTN                          Index;
+  EFI_HANDLE                     *HandleBuffer;
+  EFI_MEMORY_ATTRIBUTE_PROTOCOL  *MemoryAttributeProtocol;
+
+  if (gMemoryAttributeProtocol == NULL) {
+    // it is possible the Memory Attribute Protocol was never installed, so just return
+    // if we never got notified about it.
+    return EFI_SUCCESS;
+  }
+
+  Status2 = EFI_SUCCESS;
+
+  Status = gBS->LocateHandleBuffer (
+                  ByProtocol,
+                  &gEfiMemoryAttributeProtocolGuid,
+                  NULL,
+                  &HandleCount,
+                  &HandleBuffer
+                  );
+
+  if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_ERROR, "%a - Failed to locate Memory Attribute Protocol handles - %r\n", __func__, Status));
+    ASSERT_EFI_ERROR (Status);
+    return Status;
+  }
+
+  if (HandleCount > 1) {
+    // if we found multiple instances, we'll continue to uninstall, but assert because the platform is misconfigured
+    DEBUG ((DEBUG_WARN, "%a - Multiple Memory Attribute Protocol instances - unexpected\n", __func__));
+    ASSERT (FALSE);
+  }
+
+  for (Index = 0; Index < HandleCount; Index++) {
+    Status = gBS->OpenProtocol (
+                    HandleBuffer[Index],
+                    &gEfiMemoryAttributeProtocolGuid,
+                    (VOID **)&MemoryAttributeProtocol,
+                    gImageHandle,
+                    NULL,
+                    EFI_OPEN_PROTOCOL_GET_PROTOCOL
+                    );
+
+    if (EFI_ERROR (Status)) {
+      DEBUG ((DEBUG_ERROR, "%a - Failed to open Memory Attribute Protocol on handle %p - %r\n", __func__, HandleBuffer[Index], Status));
+      ASSERT_EFI_ERROR (Status);
+      Status2 = Status;
+      continue;
+    }
+
+    DEBUG ((DEBUG_INFO, "%a - Uninstalling Memory Attribute Protocol from handle %p - %r\n", __func__, HandleBuffer[Index], Status));
+
+    Status = gBS->UninstallMultipleProtocolInterfaces (
+                    HandleBuffer[Index],
+                    &gEfiMemoryAttributeProtocolGuid,
+                    MemoryAttributeProtocol,
+                    NULL
+                    );
+
+    if (EFI_ERROR (Status)) {
+      DEBUG ((DEBUG_ERROR, "%a - Failed to uninstall Memory Attribute Protocol on handle %p - %r\n", __func__, HandleBuffer[Index], Status));
+      Status2 = Status;
+      ASSERT_EFI_ERROR (Status);
+      continue;
+    }
+  }
+
+  if (HandleBuffer != NULL) {
+    FreePool (HandleBuffer);
+  }
+
+  gMemoryAttributeProtocol = NULL;
+  return Status2;
+}
+
+/**
+  Sets the given memory range to be RWX. This is intended to be called when activating NX compatibility mode.
+
+  @param[in] BaseAddress  The base address of the memory range.
+  @param[in] Length       The length of the memory range.
+
+  @return EFI_SUCCESS     The memory range was successfully set to RWX.
+  @return Others          Failed to set the memory range to RWX. It may be partially mapped RWX.
+**/
+static
+EFI_STATUS
+SetMemoryRangeAttributesRwx (
+  EFI_PHYSICAL_ADDRESS  BaseAddress,
+  UINT64                Length
+  )
+{
+  EFI_STATUS                       Status;
+  EFI_GCD_MEMORY_SPACE_DESCRIPTOR  Desc;
+  UINT64                           DescLengthFromStart;
+  EFI_PHYSICAL_ADDRESS             EndAddress;
+
+  Status     = EFI_SUCCESS;
+  EndAddress = BaseAddress + Length;
+
+  if (gCpu == NULL) {
+    DEBUG ((
+      DEBUG_ERROR,
+      "%a cannot remap arch specific memory as RWX because the CPU arch protocol is missing\n",
+      __func__
+      ));
+    return EFI_NOT_READY;
+  }
+
+  // Ensure that this memory is marked as system memory. If it is not system memory, do not change
+  // the memory attributes as we do not want to map something that shouldn't be mapped or map something
+  // incorrectly
+  while (BaseAddress < EndAddress) {
+    Status = CoreGetMemorySpaceDescriptor (BaseAddress, &Desc);
+    if (EFI_ERROR (Status)) {
+      DEBUG ((
+        DEBUG_ERROR,
+        "%a - Failed to get memory space descriptor for address 0x%llx! Status = %r\n",
+        __func__,
+        BaseAddress,
+        Status
+        ));
+      return Status;
+    }
+
+    // find the length from Start to the end of this descriptor, in the case Start != Desc.BaseAddress
+    // these should all be well formed descriptors, but use SafeIntLib functions just to be sure we don't
+    // over/underflow
+    Status = SafeUint64Add (Desc.BaseAddress, Desc.Length, &DescLengthFromStart);
+    if (EFI_ERROR (Status)) {
+      DEBUG ((
+        DEBUG_ERROR,
+        "%a - Memory space descriptor has UINT64 overflowing address 0x%llx + length 0x%llx! Status = %r\n",
+        __func__,
+        Desc.BaseAddress,
+        Desc.Length,
+        Status
+        ));
+
+      // if we fail here this is very bad and means the GCD is malformed
+      ASSERT (FALSE);
+      return Status;
+    }
+
+    Status = SafeUint64Sub (DescLengthFromStart, BaseAddress, &DescLengthFromStart);
+    if (EFI_ERROR (Status)) {
+      DEBUG ((
+        DEBUG_ERROR,
+        "%a - Memory space descriptor has UINT64 underflowing address 0x%llx + length 0x%llx Start: 0x%llx! Status = %r\n",
+        __func__,
+        Desc.BaseAddress,
+        Desc.Length,
+        BaseAddress,
+        Status
+        ));
+
+      // if we fail here this is very bad and means the GCD is malformed
+      ASSERT (FALSE);
+      return Status;
+    }
+
+    // Ensure we only go up to EndAddress here, we know BaseAddress is less than it due to while condition
+    // We also know BaseAddress + DescLengthFromStart won't overflow because above we did a safe subtraction of
+    // BaseAddress from DescLengthFromStart
+    if (BaseAddress + DescLengthFromStart > EndAddress) {
+      Length = EndAddress - BaseAddress;
+    } else {
+      Length = DescLengthFromStart;
+    }
+
+    // remove this chunk from being remapped if it is not system memory
+    if (Desc.GcdMemoryType != EfiGcdMemoryTypeSystemMemory) {
+      DEBUG ((
+        DEBUG_WARN,
+        "%a Not mapping 0x%llx for 0x%llx as RWX because it is not system memory\n",
+        __func__,
+        Desc.BaseAddress,
+        Length
+        ));
+
+      // we know this doesn't overflow because we did a safe subtraction of BaseAddress from DescLengthFromStart above
+      BaseAddress += DescLengthFromStart;
+      continue;
+    }
+
+    // Map the memory as RWX.
+    Status = gCpu->SetMemoryAttributes (
+                     gCpu,
+                     BaseAddress,
+                     Length,
+                     Desc.Attributes & ~(EFI_MEMORY_ACCESS_MASK)
+                     );
+
+    if (EFI_ERROR (Status)) {
+      DEBUG ((
+        DEBUG_ERROR,
+        "%a failed to map 0x%llx for length 0x%llx as RWX\n",
+        __func__,
+        BaseAddress,
+        Length
+        ));
+
+      ASSERT_EFI_ERROR (Status);
+      return Status;
+    }
+
+    // we know this doesn't overflow because we did a safe subtraction of BaseAddress from DescLengthFromStart above
+    BaseAddress += DescLengthFromStart;
+  }
+
+  return EFI_SUCCESS;
+}
+
+/**
+  Activate NX compatibility mode to disable memory protections for non-NX_COMPAT EFI_APPLICATIONS.
+
+  @param PeMachineType      The machine type of the PE image.
+
+**/
+VOID
+EFIAPI
+ActivateNxCompatibilityMode (
+  UINT16  PeMachineType
+  )
+{
+  EFI_STATUS  Status;
+  BOOLEAN     Failed;
+
+  Failed = FALSE;
+
+  if (mIsNxCompatibilityModeActive) {
+    return;
+  }
+
+  DEBUG ((DEBUG_WARN, "%a - Activating NX Compatibility Mode!\n", __func__));
+
+  mIsNxCompatibilityModeActive = TRUE;
+  Status                       = DisableNullDetection ();
+  if (EFI_ERROR (Status)) {
+    Failed = TRUE;
+  }
+
+  Status = UninstallMemoryAttributeProtocol ();
+  if (EFI_ERROR (Status)) {
+    Failed = TRUE;
+  }
+
+  // only x86 is known to need architecture specific RWX regions.
+  switch (PeMachineType) {
+    case IMAGE_FILE_MACHINE_I386:
+    case IMAGE_FILE_MACHINE_X64:
+      Status = SetMemoryRangeAttributesRwx (0, LEGACY_BIOS_WB_LENGTH);
+      if (EFI_ERROR (Status)) {
+        Failed = TRUE;
+      }
+
+      break;
+    default:
+      break;
+  }
+
+  if (Failed) {
+    DEBUG ((DEBUG_ERROR, "%a - Failed to fully activate NX Compatibility Mode! Mitigations are partially applied, boot will continue\n", __func__));
+    ASSERT (FALSE);
+  }
+
+  CoreNotifySignalList (&gNxCompatibilityModeActivatedEventGuid);
 }
 
 /**
