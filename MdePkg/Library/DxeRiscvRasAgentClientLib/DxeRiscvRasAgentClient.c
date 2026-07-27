@@ -228,12 +228,15 @@ RacInit (
   )
 {
   EFI_STATUS  Status;
+  BOOLEAN     MpxyLibInitialized;
   UINT32      Index;
 
   Status = SbiMpxyLibInit ();
   if ((Status != EFI_SUCCESS) && (Status != EFI_ALREADY_STARTED)) {
     return Status;
   }
+
+  MpxyLibInitialized = (Status == EFI_SUCCESS);
 
   if (!mRacLibraryInitialized) {
     Status = ProbeRasAgentMpxyChannelId (
@@ -242,6 +245,10 @@ RacInit (
                &mNumRasAgents
                );
     if (EFI_ERROR (Status)) {
+      if (MpxyLibInitialized) {
+        SbiMpxyLibDeinit ();
+      }
+
       return Status;
     }
 
