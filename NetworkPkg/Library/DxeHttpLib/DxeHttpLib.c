@@ -1541,10 +1541,12 @@ HttpSetFieldNameAndValue (
 
   if (HttpHeader->FieldName != NULL) {
     FreePool (HttpHeader->FieldName);
+    HttpHeader->FieldName = NULL;
   }
 
   if (HttpHeader->FieldValue != NULL) {
     FreePool (HttpHeader->FieldValue);
+    HttpHeader->FieldValue = NULL;
   }
 
   FieldNameSize         = AsciiStrSize (FieldName);
@@ -1560,6 +1562,7 @@ HttpSetFieldNameAndValue (
   HttpHeader->FieldValue = AllocateZeroPool (FieldValueSize);
   if (HttpHeader->FieldValue == NULL) {
     FreePool (HttpHeader->FieldName);
+    HttpHeader->FieldName = NULL;
     return EFI_OUT_OF_RESOURCES;
   }
 
