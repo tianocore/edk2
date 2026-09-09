@@ -88,6 +88,7 @@ DhcpSetState (
                                     sent.
 
   @retval EFI_OUT_OF_RESOURCES  Failed to allocate resources for the packet
+  @retval EFI_INVALID_PARAMETER Required parameters or DHCP state are missing or invalid
   @retval EFI_ACCESS_DENIED     Failed to transmit the packet through UDP
   @retval EFI_SUCCESS           The message is sent
   @retval other                 Other error occurs
