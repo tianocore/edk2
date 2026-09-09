@@ -1105,6 +1105,7 @@ DhcpOnPacketSent (
                                     sent.
 
   @retval EFI_OUT_OF_RESOURCES  Failed to allocate resources for the packet
+  @retval EFI_INVALID_PARAMETER Required parameters or DHCP state are missing or invalid
   @retval EFI_ACCESS_DENIED     Failed to transmit the packet through UDP
   @retval EFI_SUCCESS           The message is sent
   @retval other                 Other error occurs
@@ -1134,6 +1135,27 @@ DhcpSendMessage (
   UINT16                 MaxMsg;
   UINT32                 Len;
   UINT32                 Index;
+  BOOLEAN                IsSelectingRequest;
+
+  IsSelectingRequest = (BOOLEAN)((Type == DHCP_MSG_REQUEST) && (DhcpSb->DhcpState == Dhcp4Requesting));
+
+  if (((Type == DHCP_MSG_DECLINE) || (Type == DHCP_MSG_RELEASE) ||
+       IsSelectingRequest) &&
+      ((Para == NULL) || (Para->ServerId == 0)))
+  {
+    ASSERT ((Para != NULL) && (Para->ServerId != 0));
+    return EFI_INVALID_PARAMETER;
+  }
+
+  if ((IsSelectingRequest || (Type == DHCP_MSG_DECLINE)) && (Seed == NULL)) {
+    ASSERT (Seed != NULL);
+    return EFI_INVALID_PARAMETER;
+  }
+
+  if (IsSelectingRequest && (DhcpSb->LastPacket == NULL)) {
+    ASSERT (DhcpSb->LastPacket != NULL);
+    return EFI_INVALID_PARAMETER;
+  }
 
   //
   // Allocate a big enough memory block to hold the DHCP packet
@@ -1177,7 +1199,7 @@ DhcpSendMessage (
 
   if ((Type == DHCP_MSG_DECLINE) || (Type == DHCP_MSG_RELEASE)) {
     Head->Seconds = 0;
-  } else if ((Type == DHCP_MSG_REQUEST) && (DhcpSb->DhcpState == Dhcp4Requesting)) {
+  } else if (IsSelectingRequest) {
     //
     // Use the same value as the original DHCPDISCOVER message.
     //
@@ -1200,11 +1222,9 @@ DhcpSendMessage (
   //   3. DHCP request to confirm one lease.
   //
   if ((Type == DHCP_MSG_DECLINE) || (Type == DHCP_MSG_RELEASE) ||
-      ((Type == DHCP_MSG_REQUEST) && (DhcpSb->DhcpState == Dhcp4Requesting))
+      IsSelectingRequest
       )
   {
-    ASSERT ((Para != NULL) && (Para->ServerId != 0));
-
     IpAddr = HTONL (Para->ServerId);
     Buf    = DhcpAppendOption (Buf, DHCP4_TAG_SERVER_ID, 4, (UINT8 *)&IpAddr);
   }
@@ -1221,11 +1241,9 @@ DhcpSendMessage (
     if (DhcpSb->DhcpState == Dhcp4Rebooting) {
       IpAddr = EFI_IP4 (Config->ClientAddress);
     } else if (DhcpSb->DhcpState == Dhcp4Requesting) {
-      ASSERT (SeedHead != NULL);
       IpAddr = EFI_IP4 (SeedHead->YourAddr);
     }
   } else if (Type == DHCP_MSG_DECLINE) {
-    ASSERT (SeedHead != NULL);
     IpAddr = EFI_IP4 (SeedHead->YourAddr);
   }
 
