@@ -1223,7 +1223,6 @@ SdCardIdentification (
   UINT16                         ControllerVer;
   UINT8                          PowerCtrl;
   UINT32                         PresentState;
-  UINT8                          HostCtrl2;
   UINTN                          Retry;
   BOOLEAN                        ForceVoltage33;
   BOOLEAN                        SdVersion1;
@@ -1234,7 +1233,35 @@ SdCardIdentification (
   PciIo    = Private->PciIo;
   PassThru = &Private->PassThru;
 
+  Status = SdMmcHcRwMmio (PciIo, Slot, SD_MMC_HC_CTRL_VER, TRUE, sizeof (ControllerVer), &ControllerVer);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
 Voltage33Retry:
+  // Restore the external I/O regulator as well as the host bit. This also
+  // handles firmware that left the SD bus at 1.8V before handing off to UEFI.
+  // HOST_CTRL2 is only defined starting with SDHCI 3.0. Keep the clock stopped
+  // while changing either regulator, including on the 3.3V retry path.
+  if (((ControllerVer & 0xFF) >= SD_MMC_HC_CTRL_VER_300) &&
+      ((ControllerVer & 0xFF) <= SD_MMC_HC_CTRL_VER_420))
+  {
+    Status = SdMmcHcStopClock (PciIo, Slot);
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+
+    Status = SdMmcHcSetSignalingVoltage (Private->ControllerHandle, PciIo, Slot, SdMmcSignalingVoltage33);
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+
+    Status = SdMmcHcStartSdClock (PciIo, Slot);
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+  }
+
   //
   // 1. Send Cmd0 to the device
   //
@@ -1295,11 +1322,6 @@ Voltage33Retry:
     Xpc = TRUE;
   } else {
     Xpc = FALSE;
-  }
-
-  Status = SdMmcHcRwMmio (PciIo, Slot, SD_MMC_HC_CTRL_VER, TRUE, sizeof (ControllerVer), &ControllerVer);
-  if (EFI_ERROR (Status)) {
-    return Status;
   }
 
   if (((ControllerVer & 0xFF) >= SD_MMC_HC_CTRL_VER_300) &&
@@ -1364,22 +1386,19 @@ Voltage33Retry:
         goto Error;
       }
 
-      SdMmcHcRwMmio (PciIo, Slot, SD_MMC_HC_PRESENT_STATE, TRUE, sizeof (PresentState), &PresentState);
+      Status = SdMmcHcRwMmio (PciIo, Slot, SD_MMC_HC_PRESENT_STATE, TRUE, sizeof (PresentState), &PresentState);
+      if (EFI_ERROR (Status)) {
+        goto Error;
+      }
       if (((PresentState >> 20) & 0xF) != 0) {
         DEBUG ((DEBUG_ERROR, "SdCardIdentification: SwitchVoltage fails with PresentState = 0x%x\n", PresentState));
         Status = EFI_DEVICE_ERROR;
         goto Error;
       }
 
-      HostCtrl2 = BIT3;
-      SdMmcHcOrMmio (PciIo, Slot, SD_MMC_HC_HOST_CTRL2, sizeof (HostCtrl2), &HostCtrl2);
-
-      gBS->Stall (5000);
-
-      SdMmcHcRwMmio (PciIo, Slot, SD_MMC_HC_HOST_CTRL2, TRUE, sizeof (HostCtrl2), &HostCtrl2);
-      if ((HostCtrl2 & BIT3) == 0) {
-        DEBUG ((DEBUG_ERROR, "SdCardIdentification: SwitchVoltage fails with HostCtrl2 = 0x%x\n", HostCtrl2));
-        Status = EFI_DEVICE_ERROR;
+      Status = SdMmcHcSetSignalingVoltage (Private->ControllerHandle, PciIo, Slot, SdMmcSignalingVoltage18);
+      if (EFI_ERROR (Status)) {
+        DEBUG ((DEBUG_ERROR, "SdCardIdentification: Couldn't set 1.8V signaling: %r\n", Status));
         goto Error;
       }
 
@@ -1390,13 +1409,19 @@ Voltage33Retry:
 
       gBS->Stall (1000);
 
-      SdMmcHcRwMmio (PciIo, Slot, SD_MMC_HC_PRESENT_STATE, TRUE, sizeof (PresentState), &PresentState);
+      Status = SdMmcHcRwMmio (PciIo, Slot, SD_MMC_HC_PRESENT_STATE, TRUE, sizeof (PresentState), &PresentState);
+      if (EFI_ERROR (Status)) {
+        goto Error;
+      }
       if (((PresentState >> 20) & 0xF) != 0xF) {
         //
         // Delay 50 milliseconds in order for clock to stabilize, retry reading the SD_MMC_HC_PRESENT_STATE
         //
         gBS->Stall (50000);
-        SdMmcHcRwMmio (PciIo, Slot, SD_MMC_HC_PRESENT_STATE, TRUE, sizeof (PresentState), &PresentState);
+        Status = SdMmcHcRwMmio (PciIo, Slot, SD_MMC_HC_PRESENT_STATE, TRUE, sizeof (PresentState), &PresentState);
+        if (EFI_ERROR (Status)) {
+          goto Error;
+        }
         if (((PresentState >> 20) & 0xF) != 0xF) {
           DEBUG ((DEBUG_ERROR, "SdCardIdentification: SwitchVoltage fails with PresentState = 0x%x, It should be 0xF\n", PresentState));
           //

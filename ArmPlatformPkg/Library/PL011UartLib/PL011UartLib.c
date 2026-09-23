@@ -89,6 +89,7 @@ PL011UartInitializePort (
   UINT32  Fractional;
   UINT32  HardwareFifoDepth;
   UINT32  UartPid2;
+  UINT32  Control;
 
   HardwareFifoDepth = FixedPcdGet16 (PcdUartDefaultReceiveFifoDepth);
   if (HardwareFifoDepth == 0) {
@@ -143,6 +144,7 @@ PL011UartInitializePort (
   switch (*DataBits) {
     case 0:
       *DataBits = 8;
+      // fall through
     case 8:
       LineControl |= PL011_UARTLCR_H_WLEN_8;
       break;
@@ -212,12 +214,20 @@ PL011UartInitializePort (
   // If PL011 is already initialized, check the current settings
   // and re-initialize only if the settings are different.
   //
-  if (((MmioRead32 (UartBase + UARTCR) & PL011_UARTCR_UARTEN) != 0) &&
+  Control = MmioRead32 (UartBase + UARTCR);
+  if (((Control & PL011_UARTCR_UARTEN) != 0) &&
       (MmioRead32 (UartBase + UARTLCR_H) == LineControl) &&
       (MmioRead32 (UartBase + UARTIBRD) == Integer) &&
       (MmioRead32 (UartBase + UARTFBRD) == Fractional))
   {
-    // Nothing to do - already initialized with correct attributes
+    // Earlier firmware may have left only the transmitter enabled. Restore
+    // both directions without changing baud, flushing input or losing flow
+    // control and modem settings on an otherwise initialized port.
+    if ((Control & (PL011_UARTCR_RXE | PL011_UARTCR_TXE)) !=
+        (PL011_UARTCR_RXE | PL011_UARTCR_TXE))
+    {
+      MmioWrite32 (UartBase + UARTCR, Control | PL011_UARTCR_RXE | PL011_UARTCR_TXE);
+    }
     return RETURN_SUCCESS;
   }
 

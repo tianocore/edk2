@@ -11,6 +11,10 @@
 
 ASM_FUNC(_ModuleEntryPoint)
 
+  // Legacy handoffs do not supply a Transfer List. Do not interpret an
+  // unspecified TPIDRRO_EL0 value as a pointer when the signature is absent.
+  msr   TPIDRRO_EL0, xzr
+
   // Check if register assignment at handoff matches spec
   MOV64 (x4, 0x14a0fb10b)
   cmp   x1, x4

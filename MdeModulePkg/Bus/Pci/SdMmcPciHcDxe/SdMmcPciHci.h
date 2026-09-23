@@ -76,6 +76,17 @@
 
 #define SD_MMC_HC_CTRL_DRIVER_STRENGTH_MASK  0x0030
 
+#define SD_MMC_HC_CTRL_1V8_SIGNAL  BIT3
+
+/** Set host and external I/O signaling voltage, then verify the host bit. */
+EFI_STATUS
+SdMmcHcSetSignalingVoltage (
+  IN EFI_HANDLE                ControllerHandle,
+  IN EFI_PCI_IO_PROTOCOL        *PciIo,
+  IN UINT8                     Slot,
+  IN SD_MMC_SIGNALING_VOLTAGE   Voltage
+  );
+
 //
 // The transfer modes supported by SD Host Controller
 //

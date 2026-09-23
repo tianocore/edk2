@@ -1176,6 +1176,73 @@ SdMmcHcInitPowerVoltage (
 }
 
 /**
+  Set the host and external regulator signaling voltage.
+
+  Retains the Raspberry Pi sdmmc-dev extension for GPIO-controlled regulators.
+  The caller stops the SD clock before switching a running card to 1.8V.
+
+  @param[in] ControllerHandle  Handle passed to the platform override.
+  @param[in] PciIo             PCI I/O protocol of the host.
+  @param[in] Slot              SD slot index.
+  @param[in] Voltage           Requested I/O voltage.
+  @retval EFI_SUCCESS         Both regulators were updated and readback matched.
+  @retval Others              Invalid voltage, I/O or platform callback failure.
+**/
+EFI_STATUS
+SdMmcHcSetSignalingVoltage (
+  IN EFI_HANDLE                ControllerHandle,
+  IN EFI_PCI_IO_PROTOCOL        *PciIo,
+  IN UINT8                     Slot,
+  IN SD_MMC_SIGNALING_VOLTAGE   Voltage
+  )
+{
+  EFI_STATUS  Status;
+  UINT8       HostCtrl2;
+
+  switch (Voltage) {
+    case SdMmcSignalingVoltage33:
+      HostCtrl2 = (UINT8)~SD_MMC_HC_CTRL_1V8_SIGNAL;
+      Status = SdMmcHcAndMmio (PciIo, Slot, SD_MMC_HC_HOST_CTRL2, sizeof (HostCtrl2), &HostCtrl2);
+      break;
+    case SdMmcSignalingVoltage18:
+      HostCtrl2 = SD_MMC_HC_CTRL_1V8_SIGNAL;
+      Status = SdMmcHcOrMmio (PciIo, Slot, SD_MMC_HC_HOST_CTRL2, sizeof (HostCtrl2), &HostCtrl2);
+      break;
+    default:
+      return EFI_INVALID_PARAMETER;
+  }
+
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  if ((mOverride != NULL) && (mOverride->NotifyPhase != NULL)) {
+    Status = mOverride->NotifyPhase (
+                          ControllerHandle,
+                          Slot,
+                          EdkiiSdMmcSetSignalingVoltage,
+                          &Voltage
+                          );
+    if (EFI_ERROR (Status)) {
+      DEBUG ((DEBUG_ERROR, "%a: external signaling regulator failed: %r\n", __func__, Status));
+      return Status;
+    }
+  }
+
+  gBS->Stall (5000);
+  Status = SdMmcHcRwMmio (PciIo, Slot, SD_MMC_HC_HOST_CTRL2, TRUE, sizeof (HostCtrl2), &HostCtrl2);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  if (((HostCtrl2 & SD_MMC_HC_CTRL_1V8_SIGNAL) != 0) != (Voltage == SdMmcSignalingVoltage18)) {
+    return EFI_DEVICE_ERROR;
+  }
+
+  return EFI_SUCCESS;
+}
+
+/**
   Initialize the Timeout Control register with most conservative value at initialization.
 
   Refer to SD Host Controller Simplified spec 3.0 Section 2.2.15 for details.
