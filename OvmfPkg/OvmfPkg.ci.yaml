@@ -53,6 +53,7 @@
             "UefiCpuPkg/UefiCpuPkg.dec",
             "ShellPkg/ShellPkg.dec",
             "EmbeddedPkg/EmbeddedPkg.dec",
+            "DynamicTablesPkg/DynamicTablesPkg.dec",
             "SourceLevelDebugPkg/SourceLevelDebugPkg.dec",
             "StandaloneMmPkg/StandaloneMmPkg.dec",
             "FmpDevicePkg/FmpDevicePkg.dec"
@@ -96,7 +97,8 @@
         "AuditOnly": True,           # Fails right now with over 270 errors
         "IgnoreFiles": [],           # use gitignore syntax to ignore errors in matching files
         "ExtendWords": [
-
+            "imsics",                # Device Tree compatible "riscv,imsics"
+            "RVDYNT",                # RiscVVirt DYNAMIC_TABLES_FRAMEWORK ACPI OEM ID
         ],           # words to extend to the dictionary for this package
         "IgnoreStandardPaths": [],   # Standard Plugin defined paths that should be ignore
         "AdditionalIncludePaths": [] # Additional paths to spell check (wildcards supported)

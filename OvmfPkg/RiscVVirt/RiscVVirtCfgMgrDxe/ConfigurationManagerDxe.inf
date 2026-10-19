@@ -1,0 +1,57 @@
+## @file
+#  Configuration Manager Dxe for the RISC-V virt platform with dynamically
+#  generated ACPI tables (DynamicTablesPkg).
+#
+#  Copyright (c) 2021 - 2022, Arm Limited. All rights reserved.<BR>
+#  Copyright (c) Microsoft Corporation.<BR>
+#
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION                    = 0x0001001B
+  BASE_NAME                      = RiscVVirtCfgMgrDxe
+  FILE_GUID                      = EF1681D1-8B9B-4035-B2FA-7366B2BE73BB
+  MODULE_TYPE                    = DXE_DRIVER
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = ConfigurationManagerDxeInitialize
+  UNLOAD_IMAGE                   = ConfigurationManagerDxeUnloadImage
+
+#
+#  VALID_ARCHITECTURES           = RISCV64
+#
+
+[Sources]
+  AslTables/Dsdt.asl
+  ConfigurationManager.c
+  ConfigurationManager.h
+
+[Packages]
+  DynamicTablesPkg/DynamicTablesPkg.dec
+  EmbeddedPkg/EmbeddedPkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  MdePkg/MdePkg.dec
+  OvmfPkg/OvmfPkg.dec
+
+[LibraryClasses]
+  DynamicPlatRepoLib
+  HobLib
+  HwInfoParserLib
+  PcdLib
+  TableHelperLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+
+[Protocols]
+  gEdkiiConfigurationManagerProtocolGuid        ## PRODUCES
+
+[Guids]
+  gFdtHobGuid                                   ## CONSUMES
+  gEdkiiPlatformHasAcpiGuid                     ## SOMETIMES_PRODUCES ## PROTOCOL
+  gEdkiiPlatformHasDeviceTreeGuid               ## SOMETIMES_PRODUCES ## PROTOCOL
+
+[Pcd]
+  gUefiOvmfPkgTokenSpaceGuid.PcdForceNoAcpi
+
+[Depex]
+  TRUE
