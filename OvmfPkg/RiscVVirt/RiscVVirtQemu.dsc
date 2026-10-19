@@ -44,6 +44,15 @@
   DEFINE DEBUG_ON_SERIAL_PORT     = TRUE
 
   #
+  # Generate the ACPI tables in the firmware with DynamicTablesPkg from the
+  # platform Device Tree (a Configuration Manager, RiscVVirtCfgMgrDxe),
+  # instead of installing the tables QEMU builds (OvmfPkg/AcpiPlatformDxe).
+  # The image then runs on any machine with an equivalent Device Tree.
+  # Enable with -D DYNAMIC_TABLES_FRAMEWORK.
+  #
+  DEFINE DYNAMIC_TABLES_FRAMEWORK = FALSE
+
+  #
   # Shell can be useful for debugging but should not be enabled for production
   #
   DEFINE BUILD_SHELL             = TRUE
@@ -598,13 +607,25 @@
   #
   # ACPI Support
   #
+!if $(DYNAMIC_TABLES_FRAMEWORK) != TRUE
   OvmfPkg/PlatformHasAcpiDtDxe/PlatformHasAcpiDtDxe.inf
+!endif
   MdeModulePkg/Universal/Acpi/BootGraphicsResourceTableDxe/BootGraphicsResourceTableDxe.inf
   MdeModulePkg/Universal/Acpi/AcpiHardwareErrorTableDxe/HardwareErrorSourceTableDxe.inf
+!if $(DYNAMIC_TABLES_FRAMEWORK) == TRUE
+  #
+  # KEY: DynamicTablesPkg generates the tables from the Configuration
+  # Manager, which also installs gEdkiiPlatformHasAcpiGuid; nothing reads
+  # QEMU's fw_cfg ACPI blobs. The Table Manager and Factory come from
+  # DynamicTables.dsc.inc (end of this file).
+  #
+  OvmfPkg/RiscVVirt/RiscVVirtCfgMgrDxe/ConfigurationManagerDxe.inf
+!else
   OvmfPkg/AcpiPlatformDxe/AcpiPlatformDxe.inf {
     <LibraryClasses>
       NULL|OvmfPkg/Fdt/FdtPciPcdProducerLib/FdtPciPcdProducerLib.inf
   }
+!endif
 
 !if $(CAPSULE_ENABLE) == TRUE
   MdeModulePkg/Universal/EsrtFmpDxe/EsrtFmpDxe.inf
@@ -612,4 +633,24 @@
     <LibraryClasses>
       PcdLib|MdePkg/Library/DxePcdLib/DxePcdLib.inf
   }
+!endif
+
+!if $(DYNAMIC_TABLES_FRAMEWORK) == TRUE
+################################################################################
+#
+# Dynamic Tables Framework
+#
+################################################################################
+!include DynamicTablesPkg/DynamicTables.dsc.inc
+
+[PcdsFixedAtBuild.common]
+  # KEY: the console UART's _HID. "RSCV0003" is the RISC-V generic 16550A ID
+  # (Linux 8250_platform); the default "PNP0501" binds only through the PNP
+  # bus, which Linux enumerates once, before the APLIC that owns the UART's
+  # GSI has probed, so the port would never get a driver.
+  gEdkiiDynamicTablesPkgTokenSpaceGuid.PcdNonBsaCompliant16550SerialHid|"RSCV0003"
+
+[LibraryClasses.common]
+  HwInfoParserLib|DynamicTablesPkg/Library/FdtHwInfoParserLib/FdtHwInfoParserLib.inf
+  DynamicPlatRepoLib|DynamicTablesPkg/Library/Common/DynamicPlatRepoLib/DynamicPlatRepoLib.inf
 !endif
