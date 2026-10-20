@@ -109,6 +109,12 @@ EDKII_PLATFORM_REPOSITORY_INFO  mRiscVVirtPlatRepositoryInfo = {
       CREATE_STD_ACPI_TABLE_GEN_ID (EStdAcpiTableIdRimt),
       NULL
     },
+    {
+      EFI_ACPI_6_5_SECONDARY_SYSTEM_DESCRIPTION_TABLE_SIGNATURE,
+      0, // Unused
+      CREATE_STD_ACPI_TABLE_GEN_ID (EStdAcpiTableIdSsdtRiscVIommu),
+      NULL
+    },
   },
 
   PLAT_ACPI_TABLE_COUNT,
@@ -263,7 +269,8 @@ CleanupPlatformRepository (
   KEY: a table is dropped only when the Device Tree describes none of the
   hardware it is about: MCFG and the PCIe SSDT need an ECAM host bridge
   (EArchCommonObjPciConfigSpaceInfo), the RIMT an IOMMU
-  (ERiscVObjRimtIommuInfo). Every other table is mandatory.
+  (ERiscVObjRimtIommuInfo), the IOMMU SSDT a platform (non-PCIe) IOMMU.
+  Every other table is mandatory.
 
   @param [in]  PlatformRepo   The platform repository.
 **/
@@ -276,6 +283,8 @@ SelectAcpiTables (
   CM_OBJ_DESCRIPTOR        CmObjDesc;
   BOOLEAN                  HasPci;
   BOOLEAN                  HasIommu;
+  BOOLEAN                  HasPlatformIommu;
+  UINT32                   Obj;
   UINT32                   Index;
   UINT32                   Kept;
   ACPI_TABLE_GENERATOR_ID  Id;
@@ -296,7 +305,20 @@ SelectAcpiTables (
                   &CmObjDesc
                   )
                 );
-  DEBUG ((DEBUG_INFO, "RiscVVirtCfgMgr: ECAM host bridge %d, IOMMU %d\n", HasPci, HasIommu));
+  HasPlatformIommu = FALSE;
+  for (Obj = 0; HasIommu && (Obj < CmObjDesc.Count); Obj++) {
+    if ((((CM_RISCV_RIMT_IOMMU_INFO *)CmObjDesc.Data)[Obj].Flags & BIT0) == 0) {
+      HasPlatformIommu = TRUE;
+    }
+  }
+
+  DEBUG ((
+    DEBUG_INFO,
+    "RiscVVirtCfgMgr: ECAM host bridge %d, IOMMU %d, platform IOMMU %d\n",
+    HasPci,
+    HasIommu,
+    HasPlatformIommu
+    ));
 
   Kept = 0;
   for (Index = 0; Index < ARRAY_SIZE (PlatformRepo->CmAcpiTableList); Index++) {
@@ -309,6 +331,10 @@ SelectAcpiTables (
     }
 
     if (!HasIommu && (Id == CREATE_STD_ACPI_TABLE_GEN_ID (EStdAcpiTableIdRimt))) {
+      continue;
+    }
+
+    if (!HasPlatformIommu && (Id == CREATE_STD_ACPI_TABLE_GEN_ID (EStdAcpiTableIdSsdtRiscVIommu))) {
       continue;
     }
 
