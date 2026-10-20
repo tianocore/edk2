@@ -161,6 +161,7 @@ How it fits together:
 | SSDT CPU topology | AcpiSsdtCpuTopologyLib | `cpus`, `cpus/cpu-map` (generic topology parser) |
 | SSDT APLIC/PLIC | AcpiSsdtPlicAplicLib | the S-level APLIC (or PLIC) |
 | MCFG, SSDT PCIe | AcpiMcfgLib, AcpiSsdtPcieLib | `pci-host-ecam-generic` (dropped when absent) |
+| RIMT | AcpiRimtLibRiscV | `riscv,iommu`, `riscv,pci-iommu`, host bridge `iommu-map` (dropped when absent) |
 
 Notes:
 
