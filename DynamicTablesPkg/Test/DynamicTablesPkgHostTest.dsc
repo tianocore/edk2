@@ -59,3 +59,7 @@
     <LibraryClasses>
       NULL|DynamicTablesPkg/Library/Acpi/RiscV/AcpiRimtLibRiscV/AcpiRimtLibRiscV.inf
   }
+  DynamicTablesPkg/Library/Acpi/RiscV/AcpiSsdtRiscVIommuLib/GoogleTest/SsdtRiscVIommuGeneratorGoogleTest.inf {
+    <LibraryClasses>
+      NULL|DynamicTablesPkg/Library/Acpi/RiscV/AcpiSsdtRiscVIommuLib/AcpiSsdtRiscVIommuLib.inf
+  }
