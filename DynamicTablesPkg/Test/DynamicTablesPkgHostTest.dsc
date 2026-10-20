@@ -55,3 +55,7 @@
     <LibraryClasses>
       NULL|DynamicTablesPkg/Library/Acpi/Common/AcpiSsdtPcieLib/SsdtPcieLib.inf
   }
+  DynamicTablesPkg/Library/Acpi/RiscV/AcpiRimtLibRiscV/GoogleTest/RimtGeneratorGoogleTest.inf {
+    <LibraryClasses>
+      NULL|DynamicTablesPkg/Library/Acpi/RiscV/AcpiRimtLibRiscV/AcpiRimtLibRiscV.inf
+  }
