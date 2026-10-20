@@ -29,6 +29,7 @@
 
 #include <IndustryStandard/MemoryMappedConfigurationSpaceAccessTable.h>
 #include <IndustryStandard/SerialPortConsoleRedirectionTable.h>
+#include <IndustryStandard/RiscVIoMappingTable.h>
 #include <Library/BaseMemoryLib.h>
 #include <Library/DebugLib.h>
 #include <Library/DynamicPlatRepoLib.h>
@@ -89,7 +90,7 @@ EDKII_PLATFORM_REPOSITORY_INFO  mRiscVVirtPlatRepositoryInfo = {
       CREATE_STD_ACPI_TABLE_GEN_ID (EStdAcpiTableIdSsdtPlicAplic),
       NULL
     },
-    // KEY: keep the PCIe tables last (see PLAT_ACPI_TABLE_COUNT).
+    // Optional tables: SelectAcpiTables drops those whose hardware is absent.
     {
       EFI_ACPI_6_5_PCI_EXPRESS_MEMORY_MAPPED_CONFIGURATION_SPACE_BASE_ADDRESS_DESCRIPTION_TABLE_SIGNATURE,
       EFI_ACPI_MEMORY_MAPPED_CONFIGURATION_SPACE_ACCESS_TABLE_REVISION,
@@ -100,6 +101,12 @@ EDKII_PLATFORM_REPOSITORY_INFO  mRiscVVirtPlatRepositoryInfo = {
       EFI_ACPI_6_5_SECONDARY_SYSTEM_DESCRIPTION_TABLE_SIGNATURE,
       0, // Unused
       CREATE_STD_ACPI_TABLE_GEN_ID (EStdAcpiTableIdSsdtPciExpress),
+      NULL
+    },
+    {
+      EFI_ACPI_6_6_RIMT_TABLE_SIGNATURE,
+      EFI_ACPI_6_6_RIMT_STRUCTURE_VERSION,
+      CREATE_STD_ACPI_TABLE_GEN_ID (EStdAcpiTableIdRimt),
       NULL
     },
   },
@@ -255,7 +262,8 @@ CleanupPlatformRepository (
 
   KEY: a table is dropped only when the Device Tree describes none of the
   hardware it is about: MCFG and the PCIe SSDT need an ECAM host bridge
-  (EArchCommonObjPciConfigSpaceInfo). Every other table is mandatory.
+  (EArchCommonObjPciConfigSpaceInfo), the RIMT an IOMMU
+  (ERiscVObjRimtIommuInfo). Every other table is mandatory.
 
   @param [in]  PlatformRepo   The platform repository.
 **/
@@ -265,20 +273,49 @@ SelectAcpiTables (
   IN  EDKII_PLATFORM_REPOSITORY_INFO  *PlatformRepo
   )
 {
-  EFI_STATUS         Status;
-  CM_OBJ_DESCRIPTOR  CmObjDesc;
+  CM_OBJ_DESCRIPTOR        CmObjDesc;
+  BOOLEAN                  HasPci;
+  BOOLEAN                  HasIommu;
+  UINT32                   Index;
+  UINT32                   Kept;
+  ACPI_TABLE_GENERATOR_ID  Id;
 
-  PlatformRepo->AcpiTableCount = ARRAY_SIZE (PlatformRepo->CmAcpiTableList);
-  Status                       = DynamicPlatRepoGetObject (
-                                   PlatformRepo->DynamicPlatformRepo,
-                                   CREATE_CM_ARCH_COMMON_OBJECT_ID (EArchCommonObjPciConfigSpaceInfo),
-                                   CM_NULL_TOKEN,
-                                   &CmObjDesc
-                                   );
-  if (EFI_ERROR (Status)) {
-    DEBUG ((DEBUG_INFO, "RiscVVirtCfgMgr: no ECAM host bridge, no MCFG/PCIe SSDT\n"));
-    PlatformRepo->AcpiTableCount -= 2;
+  HasPci = !EFI_ERROR (
+              DynamicPlatRepoGetObject (
+                PlatformRepo->DynamicPlatformRepo,
+                CREATE_CM_ARCH_COMMON_OBJECT_ID (EArchCommonObjPciConfigSpaceInfo),
+                CM_NULL_TOKEN,
+                &CmObjDesc
+                )
+              );
+  HasIommu = !EFI_ERROR (
+                DynamicPlatRepoGetObject (
+                  PlatformRepo->DynamicPlatformRepo,
+                  CREATE_CM_RISCV_OBJECT_ID (ERiscVObjRimtIommuInfo),
+                  CM_NULL_TOKEN,
+                  &CmObjDesc
+                  )
+                );
+  DEBUG ((DEBUG_INFO, "RiscVVirtCfgMgr: ECAM host bridge %d, IOMMU %d\n", HasPci, HasIommu));
+
+  Kept = 0;
+  for (Index = 0; Index < ARRAY_SIZE (PlatformRepo->CmAcpiTableList); Index++) {
+    Id = PlatformRepo->CmAcpiTableList[Index].TableGeneratorId;
+    if (!HasPci &&
+        ((Id == CREATE_STD_ACPI_TABLE_GEN_ID (EStdAcpiTableIdMcfg)) ||
+         (Id == CREATE_STD_ACPI_TABLE_GEN_ID (EStdAcpiTableIdSsdtPciExpress))))
+    {
+      continue;
+    }
+
+    if (!HasIommu && (Id == CREATE_STD_ACPI_TABLE_GEN_ID (EStdAcpiTableIdRimt))) {
+      continue;
+    }
+
+    PlatformRepo->CmAcpiTableList[Kept++] = PlatformRepo->CmAcpiTableList[Index];
   }
+
+  PlatformRepo->AcpiTableCount = Kept;
 }
 
 /**
