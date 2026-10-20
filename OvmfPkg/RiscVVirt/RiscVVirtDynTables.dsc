@@ -51,6 +51,14 @@
   DEFINE DEBUG_ON_SERIAL_PORT     = TRUE
 
   #
+  # Describe PCI INTx with PCI Interrupt Link Devices whose _PRS/_CRS state
+  # the trigger mode and polarity from the Device Tree interrupt-map, instead
+  # of hardwired _PRT entries, which state neither. -D PCI_INTX_LINKS=FALSE
+  # restores the hardwired entries.
+  #
+  DEFINE PCI_INTX_LINKS           = TRUE
+
+  #
   # Shell can be useful for debugging but should not be enabled for production
   #
   DEFINE BUILD_SHELL             = TRUE
@@ -638,6 +646,12 @@
   # bus, which Linux enumerates once, before the APLIC that owns the UART's
   # GSI has probed, so the port would never get a driver.
   gEdkiiDynamicTablesPkgTokenSpaceGuid.PcdNonBsaCompliant16550SerialHid|"RSCV0003"
+
+  # KEY: QEMU virt wires PCI INTx active-high (interrupt-map flags 4), other
+  # RISC-V platforms active-low (8); a hardwired _PRT entry carries no
+  # polarity (ACPI 6.6 s6.2.14) and Linux reads it as active-low on RISC-V.
+  # Link devices carry the Device Tree's polarity, so one image fits both.
+  gEdkiiDynamicTablesPkgTokenSpaceGuid.PcdPciInterruptLinkDevices|$(PCI_INTX_LINKS)
 
 [LibraryClasses.common]
   HwInfoParserLib|DynamicTablesPkg/Library/FdtHwInfoParserLib/FdtHwInfoParserLib.inf
