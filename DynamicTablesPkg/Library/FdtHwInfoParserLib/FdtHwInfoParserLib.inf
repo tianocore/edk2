@@ -74,6 +74,8 @@
   RiscV/Intc/RiscVIntcParser.h
   RiscV/Intc/RiscVExtIntcData.c
   RiscV/HartInfo/RiscVTimerDispatcher.c
+  RiscV/Iommu/RiscVIommuParser.c
+  RiscV/Iommu/RiscVIommuParser.h
 
 [Packages.ARM, Packages.AARCH64]
   ArmPkg/ArmPkg.dec
