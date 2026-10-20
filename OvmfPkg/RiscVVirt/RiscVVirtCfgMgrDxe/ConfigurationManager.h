@@ -35,7 +35,7 @@ extern CHAR8  dsdt_aml_code[];
 /// The number of ACPI tables in the table list (the upper bound; tables
 /// whose hardware the Device Tree does not describe are dropped at run time).
 ///
-#define PLAT_ACPI_TABLE_COUNT  10
+#define PLAT_ACPI_TABLE_COUNT  11
 
 ///
 /// A structure describing the platform configuration
