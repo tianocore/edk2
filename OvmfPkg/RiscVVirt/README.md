@@ -162,6 +162,7 @@ How it fits together:
 | SSDT APLIC/PLIC | AcpiSsdtPlicAplicLib | the S-level APLIC (or PLIC) |
 | MCFG, SSDT PCIe | AcpiMcfgLib, AcpiSsdtPcieLib | `pci-host-ecam-generic` (dropped when absent) |
 | RIMT | AcpiRimtLibRiscV | `riscv,iommu`, `riscv,pci-iommu`, host bridge `iommu-map` (dropped when absent) |
+| SSDT IOMMU | AcpiSsdtRiscVIommuLib | platform `riscv,iommu` nodes (dropped when absent) |
 
 Notes:
 
