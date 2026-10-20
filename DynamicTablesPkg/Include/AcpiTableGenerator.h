@@ -165,6 +165,7 @@ typedef enum StdAcpiTableId {
   EStdAcpiTableIdSsdtVirtioMmioDevice,          ///< SSDT Virtio MMIO Device Generator
   EStdAcpiTableIdSsdtScmi,                      ///< SSDT SCMI Generator
   EStdAcpiTableIdSdei,                          ///< SDEI Generator
+  EStdAcpiTableIdRimt,                          ///< RIMT Generator
   EStdAcpiTableIdMax
 } ESTD_ACPI_TABLE_ID;
 
