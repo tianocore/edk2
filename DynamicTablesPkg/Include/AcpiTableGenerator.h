@@ -169,6 +169,7 @@ typedef enum StdAcpiTableId {
   EStdAcpiTableIdSdei,                          ///< SDEI Generator
   EStdAcpiTableIdRas2,                          ///< RAS2 Generator
   EStdAcpiTableIdRimt,                          ///< RIMT Generator
+  EStdAcpiTableIdSsdtRiscVIommu,                ///< SSDT RISC-V IOMMU Generator
   EStdAcpiTableIdMax
 } ESTD_ACPI_TABLE_ID;
 

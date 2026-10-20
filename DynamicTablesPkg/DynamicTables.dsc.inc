@@ -260,6 +260,7 @@
   DynamicTablesPkg/Library/Acpi/RiscV/AcpiRhctLibRiscV/AcpiRhctLibRiscV.inf
   DynamicTablesPkg/Library/Acpi/RiscV/AcpiRimtLibRiscV/AcpiRimtLibRiscV.inf
   DynamicTablesPkg/Library/Acpi/RiscV/AcpiSsdtPlicAplicLib/AcpiSsdtPlicAplicLib.inf
+  DynamicTablesPkg/Library/Acpi/RiscV/AcpiSsdtRiscVIommuLib/AcpiSsdtRiscVIommuLib.inf
 
   #
   # Dynamic Table Factory Dxe
@@ -278,6 +279,7 @@
       NULL|DynamicTablesPkg/Library/Acpi/RiscV/AcpiMadtLibRiscV/AcpiMadtLibRiscV.inf
       NULL|DynamicTablesPkg/Library/Acpi/RiscV/AcpiRhctLibRiscV/AcpiRhctLibRiscV.inf
       NULL|DynamicTablesPkg/Library/Acpi/RiscV/AcpiRimtLibRiscV/AcpiRimtLibRiscV.inf
+      NULL|DynamicTablesPkg/Library/Acpi/RiscV/AcpiSsdtRiscVIommuLib/AcpiSsdtRiscVIommuLib.inf
 
       # AML Fixup
       NULL|DynamicTablesPkg/Library/Acpi/Common/AcpiSsdtSerialPortLib/SsdtSerialPortLib.inf
