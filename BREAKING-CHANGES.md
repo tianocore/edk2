@@ -23,7 +23,31 @@ None
 
 #### edk2-stable202702: Changes without Removal
 
-None
+##### Serial port SSDT generators use Configuration Manager OEM information
+
+- **Status**: Announced
+- **Tracking Issue**: [tianocore/edk2#13418](https://github.com/tianocore/edk2/issues/13418)
+- **Pull Request**: [tianocore/edk2#13417](https://github.com/tianocore/edk2/pull/13417)
+- **Type**: Source-Level (Non-removal) - Library class dependency addition (single in-tree instance)
+
+**What changed**: The SPCR, DBG2 and SSDT serial port generators call
+`BuildSsdtSerialPortTableWithCmInfo ()` so their serial port SSDTs use
+platform OEM information. Direct callers of `BuildSsdtSerialPortTable ()`
+keep the existing five-parameter interface and default OEM information.
+
+**Breaking conditions and migration**: Both in-tree instances of
+`SsdtSerialPortFixupLib` now depend on `TableHelperLib`. A platform using
+either instance must resolve this class in its DSC. The mapping is provided
+by `DynamicTablesPkg/DynamicTables.dsc.inc` and can also be added directly:
+
+```ini
+[LibraryClasses]
+  TableHelperLib|DynamicTablesPkg/Library/Common/TableHelperLib/TableHelperLib.inf
+```
+
+Platforms that select a custom `SsdtSerialPortFixupLib` instance for any of
+the three generators must also implement `BuildSsdtSerialPortTableWithCmInfo ()`
+or select one of the in-tree instances.
 
 ### edk2-stable202702: Behavioral Breaking Changes
 
