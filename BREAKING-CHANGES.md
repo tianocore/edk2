@@ -64,6 +64,89 @@ this change merges.
 
 **Companion PR**: None required; no edk2-platforms consumer was identified.
 
+##### Breaking Change: Remove Load Module at Fixed Address Support
+
+- **Status**: Removed
+- **Tracking Issue**: [tianocore/edk2#13598](https://github.com/tianocore/edk2/issues/13598)
+- **Deprecation Issue**: [tianocore/edk2#13600](https://github.com/tianocore/edk2/issues/13600)
+- **Removal Issue**: [tianocore/edk2#13601](https://github.com/tianocore/edk2/issues/13601)
+- **Pull Request**: [tianocore/edk2#13613](https://github.com/tianocore/edk2/pull/13613)
+- **Type**: Source-Level (Removal) - PCD removal and GUID removal;
+  Behavioral - Changed module placement; Build-System - BaseTools change
+
+**What changed**: Load Module at Fixed Address (LMFA) support is removed from PEI, DXE, and SMM, together with
+the associated BaseTools support and PCD declarations, as discussed in the
+[RFC](https://github.com/tianocore/tianocore-wiki.github.io/pull/48).
+The removal uses the maintainer-approved dead-code exception to the deprecation timeline.
+
+**What is removed**: Build-time assignment of module load addresses and the firmware loader paths that honor
+those addresses, including LMFA range reservations, allocation bitmaps, the
+`EFI_LOAD_FIXED_ADDRESS_CONFIGURATION_TABLE` and `gLoadFixedAddressConfigurationTableGuid`, BaseTools LMFA
+rebasing and fixed-address report generation, and the `FIX_LOAD_TOP_MEMORY_ADDRESS` DSC setting.
+The `Guid/LoadModuleAtFixedAddress.h` header and the following PCDs are also removed from `MdeModulePkg`:
+
+- `gEfiMdeModulePkgTokenSpaceGuid.PcdLoadModuleAtFixAddressEnable`
+- `gEfiMdeModulePkgTokenSpaceGuid.PcdLoadFixAddressPeiCodePageNumber`
+- `gEfiMdeModulePkgTokenSpaceGuid.PcdLoadFixAddressBootTimeCodePageNumber`
+- `gEfiMdeModulePkgTokenSpaceGuid.PcdLoadFixAddressRuntimeCodePageNumber`
+- `gEfiMdeModulePkgTokenSpaceGuid.PcdLoadFixAddressSmmCodePageNumber`
+
+The following BaseTools command-line interfaces are removed:
+
+- `GenFds -s` / `--specifyaddress`
+- `GenFw --address`
+- `build -Y FIXED_ADDRESS`
+
+`GenFw --rebase` no longer writes LMFA load-address metadata into the PE section-header fields
+`PointerToRelocations` and `PointerToLinenumbers`.
+
+**Why it changed**: LMFA was introduced to simplify debugging by making module addresses predictable. No active
+consumers were identified during the RFC review and
+[mailing-list usage poll](https://edk2.groups.io/g/devel/topic/121430349), and no upstream platform is known to enable
+it. Retaining the feature adds maintenance across BaseTools and multiple firmware cores, lacks known upstream boot
+coverage, and preserves predictable code placement, including in SMM. Testing reported during RFC review also
+encountered boot hangs and assertions.
+
+**What replaces it**: The existing allocation and relocation paths used when LMFA is disabled. Debuggers and analysis
+tools should discover actual module load addresses at runtime rather than assume build-assigned addresses.
+Ordinary PE/COFF rebasing, execute-in-place (XIP) support, FV map generation, and execution-order reports remain
+available. LMFA was not a fixed-placement guarantee; it could fall back to normal loading.
+
+**How to migrate**:
+
+1. Before adopting the removal, disable LMFA in the previous revision by setting
+   `gEfiMdeModulePkgTokenSpaceGuid.PcdLoadModuleAtFixAddressEnable` to `0`, and verify that the platform boots
+   without build-assigned module addresses.
+2. Remove `FIX_LOAD_TOP_MEMORY_ADDRESS` and all five LMFA PCD settings listed above from platform build
+   configuration, even if they are set to `0`. Remove dependencies on the LMFA header, configuration table, and GUID.
+3. Remove `GenFds -s` / `--specifyaddress`, `GenFw --address`, and `build -Y FIXED_ADDRESS` from build scripts.
+   Use `GenFw --rebase` only when ordinary PE/COFF rebasing is needed; it does not replace LMFA metadata generation.
+4. Update debuggers, scripts, and crash-analysis workflows to use actual load addresses from debug logs,
+   module-load records, debug-agent notifications, or exported module information instead of LMFA-generated maps.
+   Stop consuming LMFA load-address metadata from PE section headers. Record module-load information with traces
+   or crash dumps when offline symbolization is required.
+5. Replace any inter-module assumptions about fixed image addresses with defined interfaces such as protocols,
+   PPIs, HOBs, or configuration tables. For execute-in-place requirements, use deliberately XIP-capable images rather
+   than LMFA-assigned RAM addresses.
+
+**Breaking conditions**: Functionality removal affects platforms that enable LMFA with a nonzero
+`PcdLoadModuleAtFixAddressEnable`, or tooling that depends on LMFA-assigned addresses, maps, or configuration data.
+Platforms with LMFA disabled continue to use their existing loader paths, but build configurations that still
+reference any of the five PCDs must be updated, even if they set the values to `0`. Source code that includes the
+removed header or references the configuration-table type or GUID must also be updated. Build scripts using the
+removed BaseTools options must be updated regardless of whether LMFA was enabled.
+
+**Earliest removal**: edk2-stable202702, under the maintainer-approved dead-code exception to the deprecation
+timeline. LMFA functionality, its BaseTools support, its configuration table, and all five PCD declarations are
+removed together.
+
+**Compatibility window**: The dead-code exception permits removal without the normal period of functional
+coexistence. There is no separate compatibility window for the PCD declarations; platform configurations must
+remove references to all five PCDs before adopting the removal.
+
+**Companion PR**: TBA. The companion `edk2-platforms` PR will remove disabled LMFA PCD settings from platform DSC
+files and must be coordinated with the edk2 changes.
+
 #### edk2-stable202702: Changes without Removal
 
 None
