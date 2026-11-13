@@ -23,11 +23,40 @@ None
 
 #### edk2-stable202702: Changes without Removal
 
-None
+##### Breaking Change: Arm SCMI, BMU and DMC PMU SSDT generators require TableHelperLib
+
+- **Status**: Announced
+- **Tracking Issue**: Pending
+- **Pull Request**: [tianocore/edk2#13504](https://github.com/tianocore/edk2/pull/13504)
+- **Type**: Source-Level (Non-removal) - Library class dependency addition (single expected instance)
+
+These generators now call `AddSsdtAcpiHeader()` to use the platform's ACPI header information. A platform
+that builds any of them needs a `TableHelperLib` instance. `DynamicTablesPkg/DynamicTables.dsc.inc`
+already supplies the mapping. A custom DSC that lacks it will fail to resolve the library class.
+
+**How to migrate**: If the mapping is missing, add the following line to the platform DSC's
+`[LibraryClasses]` section:
+
+```ini
+  TableHelperLib|DynamicTablesPkg/Library/Common/TableHelperLib/TableHelperLib.inf
+```
 
 ### edk2-stable202702: Behavioral Breaking Changes
 
-None
+##### Breaking Change: OEM fields in generated ACPI table headers
+
+- **Status**: Announced
+- **Tracking Issue**: Pending
+- **Pull Request**: [tianocore/edk2#13504](https://github.com/tianocore/edk2/pull/13504)
+- **Type**: Behavioral (Non-removal) - Changed default behavior
+
+The Arm SCMI, BMU and DMC PMU SSDTs now use the Configuration Manager's OEM ID and revision in place of
+the hardcoded `ARMLTD` and revision 1. A nonzero `OemTableId` or `OemRevision` in the platform's table
+entry takes precedence over the default for that field.
+
+**How to migrate**: If an OS table override or a validation tool matches these SSDTs by OEM fields,
+update the match to use the platform's values. To keep a specific OEM Table ID or revision, set
+`OemTableId` or `OemRevision` in the corresponding table-list entry.
 
 ### edk2-stable202702: Build-System Breaking Changes
 
