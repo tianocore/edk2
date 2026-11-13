@@ -12,7 +12,8 @@ from collections import OrderedDict
 import argparse
 import os
 import re
-import SetupGit
+
+import git_helpers
 
 EXPRESSIONS = {
     'exclude':    re.compile(r'^X:\s*(?P<exclude>.*?)\r*$'),
@@ -163,11 +164,6 @@ def parse_maintainers_file(filename):
 
         return sectionlist
 
-def get_modified_files(repo, refepec):
-    """Returns a list of the files modified by the commit specified in 'refspec'."""
-    commit = repo.commit(refspec)
-    return commit.stats.files
-
 if __name__ == '__main__':
     PARSER = argparse.ArgumentParser(
         description='Retrieves information on who to cc for review on a given commit')
@@ -185,7 +181,7 @@ if __name__ == '__main__':
                         required=False)
     ARGS = PARSER.parse_args()
 
-    REPO = SetupGit.locate_repo()
+    REPO = git_helpers.locate_repo()
 
     CONFIG_FILE = os.path.join(REPO.working_dir, 'Maintainers.txt')
 
@@ -194,7 +190,7 @@ if __name__ == '__main__':
     if ARGS.lookup:
         FILES = [ARGS.lookup.replace('\\','/')]
     else:
-        FILES = get_modified_files(REPO, ARGS.commit)
+        FILES = git_helpers.get_modified_files(REPO, ARGS.commit)
 
     # Accumulate a sorted list of addresses
     ADDRESSES = set([])
