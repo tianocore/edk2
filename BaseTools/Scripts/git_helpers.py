@@ -37,3 +37,19 @@ def locate_repo():
         print("It doesn't look like we're inside a git repository - aborting.")
         sys.exit(2)
     return repo
+
+def read_git_file (repo, refspec, filename):
+    """Read a file from repo at a given refspec"""
+    try:
+        commit = repo.commit(refspec)
+    except (git.BadName, ValueError):
+        print(f'Refspec "{refspec}" not found.')
+        return {}
+
+    try:
+        file_object = commit.tree[filename]
+    except KeyError:
+        print(f'File "{filename}" not found @ {refspec}')
+        return False
+
+    return file_object.data_stream.read().decode('utf-8')
