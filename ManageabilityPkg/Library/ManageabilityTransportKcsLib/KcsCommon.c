@@ -760,6 +760,7 @@ KcsTransportSendCommand (
     Status                   = KcsTransportRead (ResponseData, ResponseDataSize, HardwareInfo);
     if (EFI_ERROR (Status)) {
       DEBUG ((DEBUG_ERROR, "KCS response read Failed with Status(%r)\n", Status));
+      return Status;
     }
 
     // Print out the response payloads.
