@@ -3000,7 +3000,7 @@ InternalEfiShellSetEnv (
       return Status;
     }
 
-    ShellRemvoeEnvVarFromList (Name);
+    ShellRemoveEnvVarFromList (Name);
     return Status;
   }
 
@@ -3019,7 +3019,7 @@ InternalEfiShellSetEnv (
           ? SHELL_SET_ENVIRONMENT_VARIABLE_V (Name, StrSize (Value) - sizeof (CHAR16), Value)
           : SHELL_SET_ENVIRONMENT_VARIABLE_NV (Name, StrSize (Value) - sizeof (CHAR16), Value);
   if (EFI_ERROR (Status)) {
-    ShellRemvoeEnvVarFromList (Name);
+    ShellRemoveEnvVarFromList (Name);
   }
 
   return Status;
