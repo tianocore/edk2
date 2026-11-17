@@ -137,6 +137,84 @@ FreeEnvironmentVariableList (
 }
 
 /**
+  Allocates a node and reads a Shell environment variable into it.
+
+  @param[in]     VariableName   The name of the environment variable.
+  @param[in,out] ValBufferSize  The initial value buffer size, increased if needed.
+  @param[out]    NewVarList     The allocated node, or NULL on failure. The caller
+                                owns the node and its key and value buffers.
+
+  @retval EFI_SUCCESS           The environment variable node was created.
+  @retval EFI_OUT_OF_RESOURCES  A memory allocation failed.
+  @return                      The status returned when reading the variable.
+**/
+STATIC
+EFI_STATUS
+CreateEnvironmentVariableNode (
+  IN CHAR16         *VariableName,
+  IN OUT UINTN      *ValBufferSize,
+  OUT ENV_VAR_LIST  **NewVarList
+  )
+{
+  EFI_STATUS    Status;
+  UINTN         ValSize;
+  ENV_VAR_LIST  *VarList;
+
+  *NewVarList = NULL;
+
+  VarList = AllocateZeroPool (sizeof (ENV_VAR_LIST));
+  if (VarList == NULL) {
+    Status = EFI_OUT_OF_RESOURCES;
+    goto Error;
+  }
+
+  ValSize = *ValBufferSize;
+  //
+  // We need another CHAR16 to save '\0' in VarList->Val.
+  //
+  VarList->Val = AllocateZeroPool (ValSize + sizeof (CHAR16));
+  if (VarList->Val == NULL) {
+    Status = EFI_OUT_OF_RESOURCES;
+    goto Error;
+  }
+
+  Status = SHELL_GET_ENVIRONMENT_VARIABLE_AND_ATTRIBUTES (VariableName, &VarList->Atts, &ValSize, VarList->Val);
+  if (Status == EFI_BUFFER_TOO_SMALL) {
+    *ValBufferSize = ValSize > *ValBufferSize * 2 ? ValSize : *ValBufferSize * 2;
+    SHELL_FREE_NON_NULL (VarList->Val);
+    //
+    // We need another CHAR16 to save '\0' in VarList->Val.
+    //
+    VarList->Val = AllocateZeroPool (*ValBufferSize + sizeof (CHAR16));
+    if (VarList->Val == NULL) {
+      Status = EFI_OUT_OF_RESOURCES;
+      goto Error;
+    }
+
+    ValSize = *ValBufferSize;
+    Status  = SHELL_GET_ENVIRONMENT_VARIABLE_AND_ATTRIBUTES (VariableName, &VarList->Atts, &ValSize, VarList->Val);
+  }
+
+  if (EFI_ERROR (Status)) {
+    goto Error;
+  }
+
+  VarList->Key = AllocateCopyPool (StrSize (VariableName), VariableName);
+  if (VarList->Key == NULL) {
+    Status = EFI_OUT_OF_RESOURCES;
+    goto Error;
+  }
+
+  *NewVarList = VarList;
+  return Status;
+
+Error:
+  FreeEnvironmentVariableNode (VarList);
+
+  return Status;
+}
+
+/**
   Creates a list of all Shell-Guid-based environment variables.
 
   @param[in, out] ListHead       The pointer to pointer to LIST ENTRY object for
@@ -154,7 +232,6 @@ GetEnvironmentVariableList (
   UINTN         NameBufferSize;
   EFI_STATUS    Status;
   EFI_GUID      Guid;
-  UINTN         ValSize;
   UINTN         ValBufferSize;
   ENV_VAR_LIST  *VarList;
 
@@ -200,52 +277,8 @@ GetEnvironmentVariableList (
       continue;
     }
 
-    VarList = AllocateZeroPool (sizeof (ENV_VAR_LIST));
-    if (VarList == NULL) {
-      Status = EFI_OUT_OF_RESOURCES;
-      continue;
-    }
-
-    ValSize = ValBufferSize;
-    //
-    // We need another CHAR16 to save '\0' in VarList->Val.
-    //
-    VarList->Val = AllocateZeroPool (ValSize + sizeof (CHAR16));
-    if (VarList->Val == NULL) {
-      SHELL_FREE_NON_NULL (VarList);
-      Status = EFI_OUT_OF_RESOURCES;
-      break;
-    }
-
-    Status = SHELL_GET_ENVIRONMENT_VARIABLE_AND_ATTRIBUTES (VariableName, &VarList->Atts, &ValSize, VarList->Val);
-    if (Status == EFI_BUFFER_TOO_SMALL) {
-      ValBufferSize = ValSize > ValBufferSize * 2 ? ValSize : ValBufferSize * 2;
-      SHELL_FREE_NON_NULL (VarList->Val);
-      //
-      // We need another CHAR16 to save '\0' in VarList->Val.
-      //
-      VarList->Val = AllocateZeroPool (ValBufferSize + sizeof (CHAR16));
-      if (VarList->Val == NULL) {
-        SHELL_FREE_NON_NULL (VarList);
-        Status = EFI_OUT_OF_RESOURCES;
-        break;
-      }
-
-      ValSize = ValBufferSize;
-      Status  = SHELL_GET_ENVIRONMENT_VARIABLE_AND_ATTRIBUTES (VariableName, &VarList->Atts, &ValSize, VarList->Val);
-    }
-
+    Status = CreateEnvironmentVariableNode (VariableName, &ValBufferSize, &VarList);
     if (EFI_ERROR (Status)) {
-      SHELL_FREE_NON_NULL (VarList->Val);
-      SHELL_FREE_NON_NULL (VarList);
-      continue;
-    }
-
-    VarList->Key = AllocateCopyPool (StrSize (VariableName), VariableName);
-    if (VarList->Key == NULL) {
-      SHELL_FREE_NON_NULL (VarList->Val);
-      SHELL_FREE_NON_NULL (VarList);
-      Status = EFI_OUT_OF_RESOURCES;
       continue;
     }
 
