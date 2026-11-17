@@ -87,6 +87,28 @@ IsVolatileEnv (
 }
 
 /**
+  Frees an environment variable node and its key and value buffers.
+
+  The caller must remove the node from any list before freeing it.
+
+  @param[in] Node  The allocated node to free. May be NULL or partially initialized.
+**/
+STATIC
+VOID
+FreeEnvironmentVariableNode (
+  IN ENV_VAR_LIST  *Node
+  )
+{
+  if (Node == NULL) {
+    return;
+  }
+
+  SHELL_FREE_NON_NULL (Node->Key);
+  SHELL_FREE_NON_NULL (Node->Val);
+  FreePool (Node);
+}
+
+/**
   free function for ENV_VAR_LIST objects.
 
   @param[in] List               The pointer to pointer to list.
@@ -110,15 +132,7 @@ FreeEnvironmentVariableList (
   {
     ASSERT (Node != NULL);
     RemoveEntryList (&Node->Link);
-    if (Node->Key != NULL) {
-      FreePool (Node->Key);
-    }
-
-    if (Node->Val != NULL) {
-      FreePool (Node->Val);
-    }
-
-    FreePool (Node);
+    FreeEnvironmentVariableNode (Node);
   }
 }
 
@@ -369,7 +383,7 @@ SetEnvironmentVariables (
 
     Node->Key = AllocateZeroPool ((StrStr (CurrentString, L"=") - CurrentString + 1) * sizeof (CHAR16));
     if (Node->Key == NULL) {
-      SHELL_FREE_NON_NULL (Node);
+      FreeEnvironmentVariableNode (Node);
       SetEnvironmentVariableList (&VarList->Link);
       return (EFI_OUT_OF_RESOURCES);
     }
@@ -389,8 +403,7 @@ SetEnvironmentVariables (
     //
     Node->Val = AllocateCopyPool (StrSize (CurrentString) - StrSize (Node->Key), CurrentString + StrLen (Node->Key) + 1);
     if (Node->Val == NULL) {
-      SHELL_FREE_NON_NULL (Node->Key);
-      SHELL_FREE_NON_NULL (Node);
+      FreeEnvironmentVariableNode (Node);
       SetEnvironmentVariableList (&VarList->Link);
       return (EFI_OUT_OF_RESOURCES);
     }
@@ -400,9 +413,7 @@ SetEnvironmentVariables (
     if (VarList == NULL) {
       VarList = AllocateZeroPool (sizeof (ENV_VAR_LIST));
       if (VarList == NULL) {
-        SHELL_FREE_NON_NULL (Node->Key);
-        SHELL_FREE_NON_NULL (Node->Val);
-        SHELL_FREE_NON_NULL (Node);
+        FreeEnvironmentVariableNode (Node);
         return (EFI_OUT_OF_RESOURCES);
       }
 
@@ -569,10 +580,8 @@ ShellRemoveEnvVarFromList (
         )
   {
     if ((Node->Key != NULL) && (StrCmp (Key, Node->Key) == 0)) {
-      SHELL_FREE_NON_NULL (Node->Key);
-      SHELL_FREE_NON_NULL (Node->Val);
       RemoveEntryList (&Node->Link);
-      SHELL_FREE_NON_NULL (Node);
+      FreeEnvironmentVariableNode (Node);
       return EFI_SUCCESS;
     }
   }
