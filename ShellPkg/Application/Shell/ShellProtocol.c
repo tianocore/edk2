@@ -963,6 +963,104 @@ EfiShellBatchIsActive (
 }
 
 /**
+  Opens one file path node relative to the current file handle.
+
+  @param[in]     FilePathNode  The file path node to open.
+  @param[in,out] FileHandle    The parent handle on entry and the opened handle on
+                              exit. The parent is closed after attempting Open().
+                              Validation or allocation failures leave it unchanged.
+  @param[in]     OpenMode      The mode to use when opening the file.
+  @param[in]     Attributes    The attributes to use when creating a file.
+
+  @retval EFI_SUCCESS           The file was opened successfully.
+  @retval EFI_UNSUPPORTED       The node is not a file path component.
+  @retval EFI_OUT_OF_RESOURCES  The aligned node could not be allocated.
+  @return                      An error returned by the file Open() operation.
+**/
+STATIC
+EFI_STATUS
+InternalOpenFilePathNode (
+  IN CONST FILEPATH_DEVICE_PATH  *FilePathNode,
+  IN OUT EFI_FILE_PROTOCOL       **FileHandle,
+  IN UINT64                      OpenMode,
+  IN UINT64                      Attributes
+  )
+{
+  EFI_STATUS            Status;
+  EFI_FILE_PROTOCOL     *ParentHandle;
+  FILEPATH_DEVICE_PATH  *AlignedNode;
+
+  //
+  // For file system access each node should be a file path component.
+  //
+  if ((DevicePathType (&FilePathNode->Header) != MEDIA_DEVICE_PATH) ||
+      (DevicePathSubType (&FilePathNode->Header) != MEDIA_FILEPATH_DP)
+      )
+  {
+    return EFI_UNSUPPORTED;
+  }
+
+  AlignedNode = AllocateCopyPool (DevicePathNodeLength (FilePathNode), FilePathNode);
+  if (AlignedNode == NULL) {
+    return EFI_OUT_OF_RESOURCES;
+  }
+
+  ParentHandle = *FileHandle;
+  *FileHandle  = NULL;
+
+  //
+  // if this is the last node in the DevicePath always create (if that was requested).
+  //
+  if (IsDevicePathEnd ((NextDevicePathNode (&FilePathNode->Header)))) {
+    Status = ParentHandle->Open (
+                             ParentHandle,
+                             FileHandle,
+                             AlignedNode->PathName,
+                             OpenMode,
+                             Attributes
+                             );
+  } else {
+    //
+    //  This is not the last node and we dont want to 'create' existing
+    //  directory entries...
+    //
+
+    //
+    // open without letting it create
+    // prevents error on existing files/directories
+    //
+    Status = ParentHandle->Open (
+                             ParentHandle,
+                             FileHandle,
+                             AlignedNode->PathName,
+                             OpenMode &~EFI_FILE_MODE_CREATE,
+                             Attributes
+                             );
+    //
+    // if above failed now open and create the 'item'
+    // if OpenMode EFI_FILE_MODE_CREATE bit was on (but disabled above)
+    //
+    if ((EFI_ERROR (Status)) && ((OpenMode & EFI_FILE_MODE_CREATE) != 0)) {
+      Status = ParentHandle->Open (
+                               ParentHandle,
+                               FileHandle,
+                               AlignedNode->PathName,
+                               OpenMode,
+                               Attributes
+                               );
+    }
+  }
+
+  //
+  // Close the last node
+  //
+  ShellInfoObject.NewEfiShellProtocol->CloseFile (ParentHandle);
+
+  FreePool (AlignedNode);
+  return Status;
+}
+
+/**
   Worker function to open a file based on a device path.  this will open the root
   of the volume and then traverse down to the file itself.
 
@@ -988,8 +1086,6 @@ InternalOpenFileDevicePath (
   EFI_HANDLE            Handle;
   SHELL_FILE_HANDLE     ShellHandle;
   EFI_FILE_PROTOCOL     *Handle1;
-  EFI_FILE_PROTOCOL     *Handle2;
-  FILEPATH_DEVICE_PATH  *AlignedNode;
 
   if (FileHandle == NULL) {
     return (EFI_INVALID_PARAMETER);
@@ -997,11 +1093,9 @@ InternalOpenFileDevicePath (
 
   *FileHandle  = NULL;
   Handle1      = NULL;
-  Handle2      = NULL;
   Handle       = NULL;
   ShellHandle  = NULL;
   FilePathNode = NULL;
-  AlignedNode  = NULL;
 
   Status = EfiShellOpenRoot (DevicePath, &ShellHandle);
   if (EFI_ERROR (Status)) {
@@ -1036,87 +1130,17 @@ InternalOpenFileDevicePath (
         ; FilePathNode = (FILEPATH_DEVICE_PATH *)NextDevicePathNode (&FilePathNode->Header)
         )
   {
-    SHELL_FREE_NON_NULL (AlignedNode);
-    AlignedNode = AllocateCopyPool (DevicePathNodeLength (FilePathNode), FilePathNode);
-    //
-    // For file system access each node should be a file path component
-    //
-    if ((DevicePathType (&FilePathNode->Header) != MEDIA_DEVICE_PATH) ||
-        (DevicePathSubType (&FilePathNode->Header) != MEDIA_FILEPATH_DP)
-        )
-    {
-      Status = EFI_UNSUPPORTED;
-      break;
-    }
-
-    //
-    // Open this file path node
-    //
-    Handle2 = Handle1;
-    Handle1 = NULL;
-
-    //
-    // if this is the last node in the DevicePath always create (if that was requested).
-    //
-    if (IsDevicePathEnd ((NextDevicePathNode (&FilePathNode->Header)))) {
-      Status = Handle2->Open (
-                          Handle2,
-                          &Handle1,
-                          AlignedNode->PathName,
-                          OpenMode,
-                          Attributes
-                          );
-    } else {
-      //
-      //  This is not the last node and we dont want to 'create' existing
-      //  directory entries...
-      //
-
-      //
-      // open without letting it create
-      // prevents error on existing files/directories
-      //
-      Status = Handle2->Open (
-                          Handle2,
-                          &Handle1,
-                          AlignedNode->PathName,
-                          OpenMode &~EFI_FILE_MODE_CREATE,
-                          Attributes
-                          );
-      //
-      // if above failed now open and create the 'item'
-      // if OpenMode EFI_FILE_MODE_CREATE bit was on (but disabled above)
-      //
-      if ((EFI_ERROR (Status)) && ((OpenMode & EFI_FILE_MODE_CREATE) != 0)) {
-        Status = Handle2->Open (
-                            Handle2,
-                            &Handle1,
-                            AlignedNode->PathName,
-                            OpenMode,
-                            Attributes
-                            );
-      }
-    }
-
-    //
-    // Close the last node
-    //
-    ShellInfoObject.NewEfiShellProtocol->CloseFile (Handle2);
-
-    //
-    // If there's been an error, stop
-    //
+    Status = InternalOpenFilePathNode (FilePathNode, &Handle1, OpenMode, Attributes);
     if (EFI_ERROR (Status)) {
       break;
     }
-  } // for loop
+  }
 
   if (!EFI_ERROR (Status)) {
     *FileHandle = ConvertEfiFileProtocolToShellHandle (Handle1, ShellFileHandleGetPath (ShellHandle));
   }
 
 Cleanup:
-  SHELL_FREE_NON_NULL (AlignedNode);
   if (EFI_ERROR (Status)) {
     if (Handle1 != NULL) {
       ShellInfoObject.NewEfiShellProtocol->CloseFile (Handle1);
