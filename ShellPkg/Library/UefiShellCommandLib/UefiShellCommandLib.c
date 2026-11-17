@@ -74,74 +74,76 @@ CommandInit (
   EFI_STATUS                      Status;
   CHAR8                           *PlatformLang;
 
-  if (gUnicodeCollation == NULL) {
-    GetEfiGlobalVariable2 (EFI_PLATFORM_LANG_VARIABLE_NAME, (VOID **)&PlatformLang, NULL);
+  if (gUnicodeCollation != NULL) {
+    return EFI_SUCCESS;
+  }
 
-    Status = gBS->LocateHandleBuffer (
-                    ByProtocol,
+  GetEfiGlobalVariable2 (EFI_PLATFORM_LANG_VARIABLE_NAME, (VOID **)&PlatformLang, NULL);
+
+  Status = gBS->LocateHandleBuffer (
+                  ByProtocol,
+                  &gEfiUnicodeCollation2ProtocolGuid,
+                  NULL,
+                  &NumHandles,
+                  &Handles
+                  );
+  if (EFI_ERROR (Status)) {
+    NumHandles = 0;
+    Handles    = NULL;
+  }
+
+  for (Index = 0; Index < NumHandles; Index++) {
+    //
+    // Open Unicode Collation Protocol
+    //
+    Status = gBS->OpenProtocol (
+                    Handles[Index],
                     &gEfiUnicodeCollation2ProtocolGuid,
+                    (VOID **)&Uc,
+                    gImageHandle,
                     NULL,
-                    &NumHandles,
-                    &Handles
+                    EFI_OPEN_PROTOCOL_GET_PROTOCOL
                     );
     if (EFI_ERROR (Status)) {
-      NumHandles = 0;
-      Handles    = NULL;
+      continue;
     }
 
-    for (Index = 0; Index < NumHandles; Index++) {
-      //
-      // Open Unicode Collation Protocol
-      //
-      Status = gBS->OpenProtocol (
-                      Handles[Index],
-                      &gEfiUnicodeCollation2ProtocolGuid,
-                      (VOID **)&Uc,
-                      gImageHandle,
-                      NULL,
-                      EFI_OPEN_PROTOCOL_GET_PROTOCOL
-                      );
-      if (EFI_ERROR (Status)) {
-        continue;
-      }
-
-      //
-      // Without clue provided use the first Unicode Collation2 protocol.
-      // This may happen when PlatformLang is NULL or when no installed Unicode
-      // Collation2 protocol instance supports PlatformLang.
-      //
-      if (gUnicodeCollation == NULL) {
-        gUnicodeCollation = Uc;
-      }
-
-      if (PlatformLang == NULL) {
-        break;
-      }
-
-      //
-      // Find the best matching matching language from the supported languages
-      // of Unicode Collation2 protocol.
-      //
-      BestLanguage = GetBestLanguage (
-                       Uc->SupportedLanguages,
-                       FALSE,
-                       PlatformLang,
-                       NULL
-                       );
-      if (BestLanguage != NULL) {
-        FreePool (BestLanguage);
-        gUnicodeCollation = Uc;
-        break;
-      }
+    //
+    // Without clue provided use the first Unicode Collation2 protocol.
+    // This may happen when PlatformLang is NULL or when no installed Unicode
+    // Collation2 protocol instance supports PlatformLang.
+    //
+    if (gUnicodeCollation == NULL) {
+      gUnicodeCollation = Uc;
     }
 
-    if (Handles != NULL) {
-      FreePool (Handles);
+    if (PlatformLang == NULL) {
+      break;
     }
 
-    if (PlatformLang != NULL) {
-      FreePool (PlatformLang);
+    //
+    // Find the best matching matching language from the supported languages
+    // of Unicode Collation2 protocol.
+    //
+    BestLanguage = GetBestLanguage (
+                     Uc->SupportedLanguages,
+                     FALSE,
+                     PlatformLang,
+                     NULL
+                     );
+    if (BestLanguage != NULL) {
+      FreePool (BestLanguage);
+      gUnicodeCollation = Uc;
+      break;
     }
+  }
+
+  if (Handles != NULL) {
+    FreePool (Handles);
+  }
+
+  if (PlatformLang != NULL) {
+    FreePool (PlatformLang);
   }
 
   return (gUnicodeCollation == NULL) ? EFI_UNSUPPORTED : EFI_SUCCESS;
@@ -1177,18 +1179,20 @@ DeleteScriptFileStruct (
   Script->CurrentCommand = NULL;
   while (!IsListEmpty (&Script->CommandList)) {
     Script->CurrentCommand = (SCRIPT_COMMAND_LIST *)GetFirstNode (&Script->CommandList);
-    if (Script->CurrentCommand != NULL) {
-      RemoveEntryList (&Script->CurrentCommand->Link);
-      if (Script->CurrentCommand->Cl != NULL) {
-        SHELL_FREE_NON_NULL (Script->CurrentCommand->Cl);
-      }
-
-      if (Script->CurrentCommand->Data != NULL) {
-        SHELL_FREE_NON_NULL (Script->CurrentCommand->Data);
-      }
-
-      SHELL_FREE_NON_NULL (Script->CurrentCommand);
+    if (Script->CurrentCommand == NULL) {
+      continue;
     }
+
+    RemoveEntryList (&Script->CurrentCommand->Link);
+    if (Script->CurrentCommand->Cl != NULL) {
+      SHELL_FREE_NON_NULL (Script->CurrentCommand->Cl);
+    }
+
+    if (Script->CurrentCommand->Data != NULL) {
+      SHELL_FREE_NON_NULL (Script->CurrentCommand->Data);
+    }
+
+    SHELL_FREE_NON_NULL (Script->CurrentCommand);
   }
 
   SHELL_FREE_NON_NULL (Script->ScriptName);
@@ -1334,31 +1338,20 @@ ShellCommandAddMapItemAndUpdatePath (
 
   MapListNode = AllocateZeroPool (sizeof (SHELL_MAP_LIST));
   if (MapListNode == NULL) {
-    Status = EFI_OUT_OF_RESOURCES;
-  } else {
-    MapListNode->Flags      = Flags;
-    MapListNode->MapName    = AllocateCopyPool (StrSize (Name), Name);
-    MapListNode->DevicePath = DuplicateDevicePath (DevicePath);
-    if ((MapListNode->MapName == NULL) || (MapListNode->DevicePath == NULL)) {
-      Status = EFI_OUT_OF_RESOURCES;
-    } else {
-      InsertTailList (&gShellMapList.Link, &MapListNode->Link);
-    }
+    return EFI_OUT_OF_RESOURCES;
   }
 
-  if (EFI_ERROR (Status)) {
-    if (MapListNode != NULL) {
-      if (MapListNode->DevicePath != NULL) {
-        FreePool (MapListNode->DevicePath);
-      }
+  MapListNode->Flags      = Flags;
+  MapListNode->MapName    = AllocateCopyPool (StrSize (Name), Name);
+  MapListNode->DevicePath = DuplicateDevicePath (DevicePath);
+  if ((MapListNode->MapName == NULL) || (MapListNode->DevicePath == NULL)) {
+    Status = EFI_OUT_OF_RESOURCES;
+    goto Error;
+  }
 
-      if (MapListNode->MapName != NULL) {
-        FreePool (MapListNode->MapName);
-      }
+  InsertTailList (&gShellMapList.Link, &MapListNode->Link);
 
-      FreePool (MapListNode);
-    }
-  } else if (Path) {
+  if (Path) {
     //
     // Since there was no error and Path was TRUE
     // Now add the correct path for that mapping
@@ -1383,6 +1376,18 @@ ShellCommandAddMapItemAndUpdatePath (
   }
 
   return (Status);
+
+Error:
+  if (MapListNode->DevicePath != NULL) {
+    FreePool (MapListNode->DevicePath);
+  }
+
+  if (MapListNode->MapName != NULL) {
+    FreePool (MapListNode->MapName);
+  }
+
+  FreePool (MapListNode);
+  return Status;
 }
 
 /**
@@ -1644,89 +1649,84 @@ ShellCommandUpdateMapping (
   // Find each handle with Simple File System
   //
   HandleList = GetHandleListByProtocol (&gEfiSimpleFileSystemProtocolGuid);
-  if (HandleList != NULL) {
-    //
-    // Do a count of the handles
-    //
-    for (Count = 0; HandleList[Count] != NULL; Count++) {
-    }
-
-    //
-    // Get all Device Paths
-    //
-    DevicePathList = AllocateZeroPool (sizeof (EFI_DEVICE_PATH_PROTOCOL *) * Count);
-    if (DevicePathList == NULL) {
-      return (EFI_OUT_OF_RESOURCES);
-    }
-
-    for (Count = 0; HandleList[Count] != NULL; Count++) {
-      DevicePathList[Count] = DevicePathFromHandle (HandleList[Count]);
-    }
-
-    //
-    // Sort all DevicePaths
-    //
-    PerformQuickSort (DevicePathList, Count, sizeof (EFI_DEVICE_PATH_PROTOCOL *), DevicePathCompare);
-
-    Status = ShellCommandConsistMappingInitialize (&ConsistMappingTable);
-    if (EFI_ERROR (Status)) {
-      SHELL_FREE_NON_NULL (HandleList);
-      SHELL_FREE_NON_NULL (DevicePathList);
-      return Status;
-    }
-
-    //
-    // Assign new Mappings to remainders
-    //
-    for (Count = 0; !EFI_ERROR (Status) && HandleList[Count] != NULL; Count++) {
-      //
-      // Skip ones that already have
-      //
-      if (gEfiShellProtocol->GetMapFromDevicePath (&DevicePathList[Count]) != NULL) {
-        continue;
-      }
-
-      //
-      // Get default name
-      //
-      NewDefaultName = ShellCommandCreateNewMappingName (MappingTypeFileSystem);
-      if (NewDefaultName == NULL) {
-        Status = EFI_OUT_OF_RESOURCES;
-        break;
-      }
-
-      //
-      // Call shell protocol SetMap function now...
-      //
-      Status = gEfiShellProtocol->SetMap (DevicePathList[Count], NewDefaultName);
-
-      if (!EFI_ERROR (Status)) {
-        //
-        // Now do consistent name
-        //
-        NewConsistName = ShellCommandConsistMappingGenMappingName (DevicePathList[Count], ConsistMappingTable);
-        if (NewConsistName != NULL) {
-          Status = gEfiShellProtocol->SetMap (DevicePathList[Count], NewConsistName);
-          FreePool (NewConsistName);
-        }
-      }
-
-      FreePool (NewDefaultName);
-    }
-
-    ShellCommandConsistMappingUnInitialize (ConsistMappingTable);
-    SHELL_FREE_NON_NULL (HandleList);
-    SHELL_FREE_NON_NULL (DevicePathList);
-
-    HandleList = NULL;
-  } else {
-    Count = (UINTN)-1;
+  if (HandleList == NULL) {
+    return Status;
   }
 
   //
-  // Do it all over again for gEfiBlockIoProtocolGuid
+  // Do a count of the handles
   //
+  for (Count = 0; HandleList[Count] != NULL; Count++) {
+  }
 
+  //
+  // Get all Device Paths
+  //
+  DevicePathList = AllocateZeroPool (sizeof (EFI_DEVICE_PATH_PROTOCOL *) * Count);
+  if (DevicePathList == NULL) {
+    return (EFI_OUT_OF_RESOURCES);
+  }
+
+  for (Count = 0; HandleList[Count] != NULL; Count++) {
+    DevicePathList[Count] = DevicePathFromHandle (HandleList[Count]);
+  }
+
+  //
+  // Sort all DevicePaths
+  //
+  PerformQuickSort (DevicePathList, Count, sizeof (EFI_DEVICE_PATH_PROTOCOL *), DevicePathCompare);
+
+  Status = ShellCommandConsistMappingInitialize (&ConsistMappingTable);
+  if (EFI_ERROR (Status)) {
+    SHELL_FREE_NON_NULL (HandleList);
+    SHELL_FREE_NON_NULL (DevicePathList);
+    return Status;
+  }
+
+  //
+  // Assign new Mappings to remainders
+  //
+  for (Count = 0; !EFI_ERROR (Status) && HandleList[Count] != NULL; Count++) {
+    //
+    // Skip ones that already have
+    //
+    if (gEfiShellProtocol->GetMapFromDevicePath (&DevicePathList[Count]) != NULL) {
+      continue;
+    }
+
+    //
+    // Get default name
+    //
+    NewDefaultName = ShellCommandCreateNewMappingName (MappingTypeFileSystem);
+    if (NewDefaultName == NULL) {
+      Status = EFI_OUT_OF_RESOURCES;
+      break;
+    }
+
+    //
+    // Call shell protocol SetMap function now...
+    //
+    Status = gEfiShellProtocol->SetMap (DevicePathList[Count], NewDefaultName);
+
+    if (!EFI_ERROR (Status)) {
+      //
+      // Now do consistent name
+      //
+      NewConsistName = ShellCommandConsistMappingGenMappingName (DevicePathList[Count], ConsistMappingTable);
+      if (NewConsistName != NULL) {
+        Status = gEfiShellProtocol->SetMap (DevicePathList[Count], NewConsistName);
+        FreePool (NewConsistName);
+      }
+    }
+
+    FreePool (NewDefaultName);
+  }
+
+  ShellCommandConsistMappingUnInitialize (ConsistMappingTable);
+  SHELL_FREE_NON_NULL (HandleList);
+  SHELL_FREE_NON_NULL (DevicePathList);
+
+  HandleList = NULL;
   return (Status);
 }
 
@@ -1765,30 +1765,32 @@ ConvertEfiFileProtocolToShellHandle (
   SHELL_COMMAND_FILE_HANDLE  *Buffer;
   BUFFER_LIST                *NewNode;
 
-  if (Path != NULL) {
-    Buffer = AllocateZeroPool (sizeof (SHELL_COMMAND_FILE_HANDLE));
-    if (Buffer == NULL) {
-      return (NULL);
-    }
-
-    NewNode = AllocateZeroPool (sizeof (BUFFER_LIST));
-    if (NewNode == NULL) {
-      SHELL_FREE_NON_NULL (Buffer);
-      return (NULL);
-    }
-
-    Buffer->FileHandle = (EFI_FILE_PROTOCOL *)Handle;
-    Buffer->Path       = StrnCatGrow (&Buffer->Path, NULL, Path, 0);
-    if (Buffer->Path == NULL) {
-      SHELL_FREE_NON_NULL (NewNode);
-      SHELL_FREE_NON_NULL (Buffer);
-      return (NULL);
-    }
-
-    NewNode->Buffer = Buffer;
-
-    InsertHeadList (&mFileHandleList.Link, &NewNode->Link);
+  if (Path == NULL) {
+    return ((SHELL_FILE_HANDLE)(Handle));
   }
+
+  Buffer = AllocateZeroPool (sizeof (SHELL_COMMAND_FILE_HANDLE));
+  if (Buffer == NULL) {
+    return (NULL);
+  }
+
+  NewNode = AllocateZeroPool (sizeof (BUFFER_LIST));
+  if (NewNode == NULL) {
+    SHELL_FREE_NON_NULL (Buffer);
+    return (NULL);
+  }
+
+  Buffer->FileHandle = (EFI_FILE_PROTOCOL *)Handle;
+  Buffer->Path       = StrnCatGrow (&Buffer->Path, NULL, Path, 0);
+  if (Buffer->Path == NULL) {
+    SHELL_FREE_NON_NULL (NewNode);
+    SHELL_FREE_NON_NULL (Buffer);
+    return (NULL);
+  }
+
+  NewNode->Buffer = Buffer;
+
+  InsertHeadList (&mFileHandleList.Link, &NewNode->Link);
 
   return ((SHELL_FILE_HANDLE)(Handle));
 }
