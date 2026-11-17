@@ -1263,7 +1263,7 @@ FileInterfaceEnvVolWrite (
              NewBuffer
              );
   if (EFI_ERROR (Status)) {
-    ShellRemvoeEnvVarFromList (((EFI_FILE_PROTOCOL_ENVIRONMENT *)This)->Name);
+    ShellRemoveEnvVarFromList (((EFI_FILE_PROTOCOL_ENVIRONMENT *)This)->Name);
   }
 
   FreePool (NewBuffer);
@@ -1339,7 +1339,7 @@ FileInterfaceEnvNonVolWrite (
              NewBuffer
              );
   if (EFI_ERROR (Status)) {
-    ShellRemvoeEnvVarFromList (((EFI_FILE_PROTOCOL_ENVIRONMENT *)This)->Name);
+    ShellRemoveEnvVarFromList (((EFI_FILE_PROTOCOL_ENVIRONMENT *)This)->Name);
   }
 
   FreePool (NewBuffer);

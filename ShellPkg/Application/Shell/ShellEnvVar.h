@@ -253,7 +253,7 @@ ShellAddEnvVarToList (
                             gShellEnvVarList.
 **/
 EFI_STATUS
-ShellRemvoeEnvVarFromList (
+ShellRemoveEnvVarFromList (
   IN CONST CHAR16  *Key
   );
 
