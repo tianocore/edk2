@@ -178,55 +178,64 @@ GetEnvironmentVariableList (
       Status   = gRT->GetNextVariableName (&NameSize, VariableName, &Guid);
     }
 
-    if (!EFI_ERROR (Status) && CompareGuid (&Guid, &gShellVariableGuid)) {
-      VarList = AllocateZeroPool (sizeof (ENV_VAR_LIST));
-      if (VarList == NULL) {
+    if (EFI_ERROR (Status)) {
+      continue;
+    }
+
+    if (!CompareGuid (&Guid, &gShellVariableGuid)) {
+      continue;
+    }
+
+    VarList = AllocateZeroPool (sizeof (ENV_VAR_LIST));
+    if (VarList == NULL) {
+      Status = EFI_OUT_OF_RESOURCES;
+      continue;
+    }
+
+    ValSize = ValBufferSize;
+    //
+    // We need another CHAR16 to save '\0' in VarList->Val.
+    //
+    VarList->Val = AllocateZeroPool (ValSize + sizeof (CHAR16));
+    if (VarList->Val == NULL) {
+      SHELL_FREE_NON_NULL (VarList);
+      Status = EFI_OUT_OF_RESOURCES;
+      break;
+    }
+
+    Status = SHELL_GET_ENVIRONMENT_VARIABLE_AND_ATTRIBUTES (VariableName, &VarList->Atts, &ValSize, VarList->Val);
+    if (Status == EFI_BUFFER_TOO_SMALL) {
+      ValBufferSize = ValSize > ValBufferSize * 2 ? ValSize : ValBufferSize * 2;
+      SHELL_FREE_NON_NULL (VarList->Val);
+      //
+      // We need another CHAR16 to save '\0' in VarList->Val.
+      //
+      VarList->Val = AllocateZeroPool (ValBufferSize + sizeof (CHAR16));
+      if (VarList->Val == NULL) {
+        SHELL_FREE_NON_NULL (VarList);
         Status = EFI_OUT_OF_RESOURCES;
-      } else {
-        ValSize = ValBufferSize;
-        //
-        // We need another CHAR16 to save '\0' in VarList->Val.
-        //
-        VarList->Val = AllocateZeroPool (ValSize + sizeof (CHAR16));
-        if (VarList->Val == NULL) {
-          SHELL_FREE_NON_NULL (VarList);
-          Status = EFI_OUT_OF_RESOURCES;
-          break;
-        }
+        break;
+      }
 
-        Status = SHELL_GET_ENVIRONMENT_VARIABLE_AND_ATTRIBUTES (VariableName, &VarList->Atts, &ValSize, VarList->Val);
-        if (Status == EFI_BUFFER_TOO_SMALL) {
-          ValBufferSize = ValSize > ValBufferSize * 2 ? ValSize : ValBufferSize * 2;
-          SHELL_FREE_NON_NULL (VarList->Val);
-          //
-          // We need another CHAR16 to save '\0' in VarList->Val.
-          //
-          VarList->Val = AllocateZeroPool (ValBufferSize + sizeof (CHAR16));
-          if (VarList->Val == NULL) {
-            SHELL_FREE_NON_NULL (VarList);
-            Status = EFI_OUT_OF_RESOURCES;
-            break;
-          }
+      ValSize = ValBufferSize;
+      Status  = SHELL_GET_ENVIRONMENT_VARIABLE_AND_ATTRIBUTES (VariableName, &VarList->Atts, &ValSize, VarList->Val);
+    }
 
-          ValSize = ValBufferSize;
-          Status  = SHELL_GET_ENVIRONMENT_VARIABLE_AND_ATTRIBUTES (VariableName, &VarList->Atts, &ValSize, VarList->Val);
-        }
+    if (EFI_ERROR (Status)) {
+      SHELL_FREE_NON_NULL (VarList->Val);
+      SHELL_FREE_NON_NULL (VarList);
+      continue;
+    }
 
-        if (!EFI_ERROR (Status)) {
-          VarList->Key = AllocateCopyPool (StrSize (VariableName), VariableName);
-          if (VarList->Key == NULL) {
-            SHELL_FREE_NON_NULL (VarList->Val);
-            SHELL_FREE_NON_NULL (VarList);
-            Status = EFI_OUT_OF_RESOURCES;
-          } else {
-            InsertTailList (ListHead, &VarList->Link);
-          }
-        } else {
-          SHELL_FREE_NON_NULL (VarList->Val);
-          SHELL_FREE_NON_NULL (VarList);
-        }
-      } // if (VarList == NULL) ... else ...
-    } // compare guid
+    VarList->Key = AllocateCopyPool (StrSize (VariableName), VariableName);
+    if (VarList->Key == NULL) {
+      SHELL_FREE_NON_NULL (VarList->Val);
+      SHELL_FREE_NON_NULL (VarList);
+      Status = EFI_OUT_OF_RESOURCES;
+      continue;
+    }
+
+    InsertTailList (ListHead, &VarList->Link);
   } // while
 
   SHELL_FREE_NON_NULL (VariableName);
