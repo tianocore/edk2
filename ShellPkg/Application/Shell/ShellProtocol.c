@@ -1483,6 +1483,215 @@ EfiShellEnablePageBreak (
 }
 
 /**
+  Installs shell parameters and starts the image.
+
+  The caller frees the argument array and unloads the image if it was not started.
+
+  @param[in] NewHandle                 The loaded image handle.
+  @param[in] DevicePath                The device path used to resolve the executable name.
+  @param[in, out] ShellParamsProtocol  The initialized shell parameters protocol.
+  @param[out] ImageStarted             Whether StartImage was called.
+  @param[out] StartImageStatus         The status from StartImage, if it was called.
+
+  @return  The status of setting up shell parameters. The status from StartImage
+           is returned separately through StartImageStatus.
+**/
+STATIC
+EFI_STATUS
+InternalShellStartImage (
+  IN EFI_HANDLE                         NewHandle,
+  IN CONST EFI_DEVICE_PATH_PROTOCOL     *DevicePath,
+  IN OUT EFI_SHELL_PARAMETERS_PROTOCOL  *ShellParamsProtocol,
+  OUT BOOLEAN                           *ImageStarted,
+  OUT EFI_STATUS                        *StartImageStatus OPTIONAL
+  )
+{
+  EFI_STATUS  Status;
+  EFI_STATUS  StartStatus;
+  EFI_STATUS  CleanupStatus;
+  CHAR16      *ImagePath;
+
+  *ImageStarted = FALSE;
+
+  //
+  // Replace Argv[0] with the full path of the binary we're executing:
+  // If the command line was "foo", the binary might be called "foo.efi".
+  // "The first entry in [Argv] is always the full file path of the
+  //  executable" - UEFI Shell Spec section 2.3
+  //
+  ImagePath = EfiShellGetFilePathFromDevicePath (DevicePath);
+  // The image we're executing isn't necessarily in a filesystem - it might
+  // be memory mapped. In this case EfiShellGetFilePathFromDevicePath will
+  // return NULL, and we'll leave Argv[0] as UpdateArgcArgv set it.
+  if (ImagePath != NULL) {
+    if (ShellParamsProtocol->Argv == NULL) {
+      // Command line was empty or null.
+      // (UpdateArgcArgv sets Argv to NULL when CommandLine is "" or NULL)
+      ShellParamsProtocol->Argv = AllocatePool (sizeof (CHAR16 *));
+      if (ShellParamsProtocol->Argv == NULL) {
+        FreePool (ImagePath);
+        return EFI_OUT_OF_RESOURCES;
+      }
+
+      ShellParamsProtocol->Argc = 1;
+    } else {
+      // Free the string UpdateArgcArgv put in Argv[0];
+      FreePool (ShellParamsProtocol->Argv[0]);
+    }
+
+    ShellParamsProtocol->Argv[0] = ImagePath;
+  }
+
+  Status = gBS->InstallProtocolInterface (&NewHandle, &gEfiShellParametersProtocolGuid, EFI_NATIVE_INTERFACE, ShellParamsProtocol);
+  ASSERT_EFI_ERROR (Status);
+
+  //
+  // now start the image and if the caller wanted the return code pass it to them...
+  //
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  *ImageStarted = TRUE;
+  StartStatus   = gBS->StartImage (
+                         NewHandle,
+                         0,
+                         NULL
+                         );
+  if (StartImageStatus != NULL) {
+    *StartImageStatus = StartStatus;
+  }
+
+  CleanupStatus = gBS->UninstallProtocolInterface (
+                         NewHandle,
+                         &gEfiShellParametersProtocolGuid,
+                         ShellParamsProtocol
+                         );
+  ASSERT_EFI_ERROR (CleanupStatus);
+
+  return Status;
+}
+
+/**
+  Opens the loaded image protocol, sets up shell parameters, and starts the image.
+
+  Frees the argument array and restores the environment before returning.
+  The caller unloads the image if ImageStarted is FALSE and frees NewCmdLine.
+
+  @param[in] NewHandle          The loaded image handle.
+  @param[in] DevicePath         The device path used to resolve the executable name.
+  @param[in] NewCmdLine         The command line, or NULL for an empty command line.
+  @param[in] Environment        The environment to use, or NULL for the current one.
+  @param[out] ImageStarted      Whether StartImage was called.
+  @param[out] StartImageStatus  The status from StartImage, if it was called.
+
+  @return  The status of setting up the image. The status from StartImage is
+           returned separately through StartImageStatus.
+**/
+STATIC
+EFI_STATUS
+InternalShellExecuteLoadedImage (
+  IN EFI_HANDLE                      NewHandle,
+  IN CONST EFI_DEVICE_PATH_PROTOCOL  *DevicePath,
+  IN CHAR16                          *NewCmdLine OPTIONAL,
+  IN CONST CHAR16                    **Environment OPTIONAL,
+  OUT BOOLEAN                        *ImageStarted,
+  OUT EFI_STATUS                     *StartImageStatus OPTIONAL
+  )
+{
+  EFI_STATUS                     Status;
+  EFI_STATUS                     CleanupStatus;
+  EFI_LOADED_IMAGE_PROTOCOL      *LoadedImage;
+  LIST_ENTRY                     OrigEnvs;
+  EFI_SHELL_PARAMETERS_PROTOCOL  ShellParamsProtocol;
+  UINTN                          Index;
+
+  *ImageStarted = FALSE;
+  InitializeListHead (&OrigEnvs);
+
+  Status = gBS->OpenProtocol (
+                  NewHandle,
+                  &gEfiLoadedImageProtocolGuid,
+                  (VOID **)&LoadedImage,
+                  gImageHandle,
+                  NULL,
+                  EFI_OPEN_PROTOCOL_GET_PROTOCOL
+                  );
+
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  //
+  // If the image is not an app abort it.
+  //
+  if (LoadedImage->ImageCodeType != EfiLoaderCode) {
+    ShellPrintHiiDefaultEx (
+      STRING_TOKEN (STR_SHELL_IMAGE_NOT_APP),
+      ShellInfoObject.HiiHandle
+      );
+    return Status;
+  }
+
+  ASSERT (LoadedImage->LoadOptionsSize == 0);
+  if (NewCmdLine != NULL) {
+    LoadedImage->LoadOptionsSize = (UINT32)StrSize (NewCmdLine);
+    LoadedImage->LoadOptions     = (VOID *)NewCmdLine;
+  }
+
+  //
+  // Save our current environment settings for later restoration if necessary
+  //
+  if (Environment != NULL) {
+    Status = GetEnvironmentVariableList (&OrigEnvs);
+    if (!EFI_ERROR (Status)) {
+      Status = SetEnvironmentVariables (Environment);
+    }
+  }
+
+  ZeroMem (&ShellParamsProtocol, sizeof (EFI_SHELL_PARAMETERS_PROTOCOL));
+
+  //
+  // Initialize the shell parameters protocol for the image.
+  //
+  ShellParamsProtocol.StdIn  = ShellInfoObject.NewShellParametersProtocol->StdIn;
+  ShellParamsProtocol.StdOut = ShellInfoObject.NewShellParametersProtocol->StdOut;
+  ShellParamsProtocol.StdErr = ShellInfoObject.NewShellParametersProtocol->StdErr;
+  Status                     = UpdateArgcArgv (&ShellParamsProtocol, NewCmdLine, Efi_Application, NULL, NULL);
+  if (EFI_ERROR (Status)) {
+    goto FreeAlloc;
+  }
+
+  Status = InternalShellStartImage (
+             NewHandle,
+             DevicePath,
+             &ShellParamsProtocol,
+             ImageStarted,
+             StartImageStatus
+             );
+
+FreeAlloc:
+  // Free Argv (Allocated in UpdateArgcArgv)
+  if (ShellParamsProtocol.Argv != NULL) {
+    for (Index = 0; Index < ShellParamsProtocol.Argc; Index++) {
+      if (ShellParamsProtocol.Argv[Index] != NULL) {
+        FreePool (ShellParamsProtocol.Argv[Index]);
+      }
+    }
+
+    FreePool (ShellParamsProtocol.Argv);
+  }
+
+  // Restore environment variables
+  if (!IsListEmpty (&OrigEnvs)) {
+    CleanupStatus = SetEnvironmentVariableList (&OrigEnvs);
+    ASSERT_EFI_ERROR (CleanupStatus);
+  }
+
+  return Status;
+}
+
+/**
   internal worker function to load and run an image via device path.
 
   @param ParentImageHandle      A handle of the image that is executing the specified
@@ -1513,24 +1722,15 @@ InternalShellExecuteDevicePath (
   OUT EFI_STATUS                     *StartImageStatus OPTIONAL
   )
 {
-  EFI_STATUS                     Status;
-  EFI_STATUS                     StartStatus;
-  EFI_STATUS                     CleanupStatus;
-  EFI_HANDLE                     NewHandle;
-  EFI_LOADED_IMAGE_PROTOCOL      *LoadedImage;
-  LIST_ENTRY                     OrigEnvs;
-  EFI_SHELL_PARAMETERS_PROTOCOL  ShellParamsProtocol;
-  CHAR16                         *ImagePath;
-  UINTN                          Index;
-  CHAR16                         *Walker;
-  CHAR16                         *NewCmdLine;
+  EFI_STATUS  Status;
+  EFI_HANDLE  NewHandle;
+  CHAR16      *Walker;
+  CHAR16      *NewCmdLine;
+  BOOLEAN     ImageStarted;
 
   if (ParentImageHandle == NULL) {
     return (EFI_INVALID_PARAMETER);
   }
-
-  InitializeListHead (&OrigEnvs);
-  ZeroMem (&ShellParamsProtocol, sizeof (EFI_SHELL_PARAMETERS_PROTOCOL));
 
   NewHandle = NULL;
 
@@ -1567,135 +1767,16 @@ InternalShellExecuteDevicePath (
     return (Status);
   }
 
-  Status = gBS->OpenProtocol (
-                  NewHandle,
-                  &gEfiLoadedImageProtocolGuid,
-                  (VOID **)&LoadedImage,
-                  gImageHandle,
-                  NULL,
-                  EFI_OPEN_PROTOCOL_GET_PROTOCOL
-                  );
-
-  if (EFI_ERROR (Status)) {
-    FreePool (NewCmdLine);
-    return Status;
-  }
-
-  //
-  // If the image is not an app abort it.
-  //
-  if (LoadedImage->ImageCodeType != EfiLoaderCode) {
-    ShellPrintHiiDefaultEx (
-      STRING_TOKEN (STR_SHELL_IMAGE_NOT_APP),
-      ShellInfoObject.HiiHandle
-      );
-    goto UnloadImage;
-  }
-
-  ASSERT (LoadedImage->LoadOptionsSize == 0);
-  if (NewCmdLine != NULL) {
-    LoadedImage->LoadOptionsSize = (UINT32)StrSize (NewCmdLine);
-    LoadedImage->LoadOptions     = (VOID *)NewCmdLine;
-  }
-
-  //
-  // Save our current environment settings for later restoration if necessary
-  //
-  if (Environment != NULL) {
-    Status = GetEnvironmentVariableList (&OrigEnvs);
-    if (!EFI_ERROR (Status)) {
-      Status = SetEnvironmentVariables (Environment);
-    }
-  }
-
-  //
-  // Initialize and install a shell parameters protocol on the image.
-  //
-  ShellParamsProtocol.StdIn  = ShellInfoObject.NewShellParametersProtocol->StdIn;
-  ShellParamsProtocol.StdOut = ShellInfoObject.NewShellParametersProtocol->StdOut;
-  ShellParamsProtocol.StdErr = ShellInfoObject.NewShellParametersProtocol->StdErr;
-  Status                     = UpdateArgcArgv (&ShellParamsProtocol, NewCmdLine, Efi_Application, NULL, NULL);
-  if (EFI_ERROR (Status)) {
-    goto UnloadImage;
-  }
-
-  //
-  // Replace Argv[0] with the full path of the binary we're executing:
-  // If the command line was "foo", the binary might be called "foo.efi".
-  // "The first entry in [Argv] is always the full file path of the
-  //  executable" - UEFI Shell Spec section 2.3
-  //
-  ImagePath = EfiShellGetFilePathFromDevicePath (DevicePath);
-  // The image we're executing isn't necessarily in a filesystem - it might
-  // be memory mapped. In this case EfiShellGetFilePathFromDevicePath will
-  // return NULL, and we'll leave Argv[0] as UpdateArgcArgv set it.
-  if (ImagePath != NULL) {
-    if (ShellParamsProtocol.Argv == NULL) {
-      // Command line was empty or null.
-      // (UpdateArgcArgv sets Argv to NULL when CommandLine is "" or NULL)
-      ShellParamsProtocol.Argv = AllocatePool (sizeof (CHAR16 *));
-      if (ShellParamsProtocol.Argv == NULL) {
-        Status = EFI_OUT_OF_RESOURCES;
-        goto UnloadImage;
-      }
-
-      ShellParamsProtocol.Argc = 1;
-    } else {
-      // Free the string UpdateArgcArgv put in Argv[0];
-      FreePool (ShellParamsProtocol.Argv[0]);
-    }
-
-    ShellParamsProtocol.Argv[0] = ImagePath;
-  }
-
-  Status = gBS->InstallProtocolInterface (&NewHandle, &gEfiShellParametersProtocolGuid, EFI_NATIVE_INTERFACE, &ShellParamsProtocol);
-  ASSERT_EFI_ERROR (Status);
-
-  //
-  // now start the image and if the caller wanted the return code pass it to them...
-  //
-  if (EFI_ERROR (Status)) {
-    goto UnloadImage;
-  }
-
-  StartStatus = gBS->StartImage (
-                       NewHandle,
-                       0,
-                       NULL
-                       );
-  if (StartImageStatus != NULL) {
-    *StartImageStatus = StartStatus;
-  }
-
-  CleanupStatus = gBS->UninstallProtocolInterface (
-                         NewHandle,
-                         &gEfiShellParametersProtocolGuid,
-                         &ShellParamsProtocol
-                         );
-  ASSERT_EFI_ERROR (CleanupStatus);
-
-  goto FreeAlloc;
-
-UnloadImage:
-  // Unload image - We should only get here if we didn't call StartImage
-  gBS->UnloadImage (NewHandle);
-
-FreeAlloc:
-  // Free Argv (Allocated in UpdateArgcArgv)
-  if (ShellParamsProtocol.Argv != NULL) {
-    for (Index = 0; Index < ShellParamsProtocol.Argc; Index++) {
-      if (ShellParamsProtocol.Argv[Index] != NULL) {
-        FreePool (ShellParamsProtocol.Argv[Index]);
-      }
-    }
-
-    FreePool (ShellParamsProtocol.Argv);
-  }
-
-  // Restore environment variables
-  if (!IsListEmpty (&OrigEnvs)) {
-    CleanupStatus = SetEnvironmentVariableList (&OrigEnvs);
-    ASSERT_EFI_ERROR (CleanupStatus);
+  Status = InternalShellExecuteLoadedImage (
+             NewHandle,
+             DevicePath,
+             NewCmdLine,
+             Environment,
+             &ImageStarted,
+             StartImageStatus
+             );
+  if (!ImageStarted) {
+    gBS->UnloadImage (NewHandle);
   }
 
   FreePool (NewCmdLine);
