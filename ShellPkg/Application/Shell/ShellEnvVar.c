@@ -11,10 +11,22 @@
 #define INIT_NAME_BUFFER_SIZE  128
 #define INIT_DATA_BUFFER_SIZE  1024
 
+typedef struct {
+  LIST_ENTRY    Link;
+  CHAR16        *Key;
+  CHAR16        *Val;
+  UINT32        Atts;
+} ENV_VAR_LIST;
+
 //
 // The list is used to cache the environment variables.
 //
-ENV_VAR_LIST  gShellEnvVarList;
+STATIC ENV_VAR_LIST  mShellEnvVarList = {
+  INITIALIZE_LIST_HEAD_VARIABLE (mShellEnvVarList.Link),
+  NULL,
+  NULL,
+  0
+};
 
 /**
   Reports whether an environment variable is Volatile or Non-Volatile.
@@ -109,7 +121,7 @@ FreeEnvironmentVariableNode (
 }
 
 /**
-  free function for ENV_VAR_LIST objects.
+  Frees an environment variable list and its entries.
 
   @param[in] List               The pointer to pointer to list.
 **/
@@ -465,18 +477,18 @@ SetEnvironmentVariables (
 }
 
 /**
-  Find an environment variable in the gShellEnvVarList.
+  Find an environment variable in the cache.
 
   @param Key        The name of the environment variable.
   @param Value      The value of the environment variable, the buffer
                     shoule be freed by the caller.
   @param ValueSize  The size in bytes of the environment variable
-                    including the tailing CHAR_NELL.
+                    including the tailing CHAR_NULL.
   @param Atts       The attributes of the variable.
 
   @retval EFI_SUCCESS       The command executed successfully.
   @retval EFI_NOT_FOUND     The environment variable is not found in
-                            gShellEnvVarList.
+                            the cache.
 
 **/
 EFI_STATUS
@@ -493,9 +505,9 @@ ShellFindEnvVarInList (
     return SHELL_INVALID_PARAMETER;
   }
 
-  for ( Node = (ENV_VAR_LIST *)GetFirstNode (&gShellEnvVarList.Link)
-        ; !IsNull (&gShellEnvVarList.Link, &Node->Link)
-        ; Node = (ENV_VAR_LIST *)GetNextNode (&gShellEnvVarList.Link, &Node->Link)
+  for ( Node = (ENV_VAR_LIST *)GetFirstNode (&mShellEnvVarList.Link)
+        ; !IsNull (&mShellEnvVarList.Link, &Node->Link)
+        ; Node = (ENV_VAR_LIST *)GetNextNode (&mShellEnvVarList.Link, &Node->Link)
         )
   {
     if ((Node->Key != NULL) && (StrCmp (Key, Node->Key) == 0) && (Node->Val != NULL)) {
@@ -513,7 +525,7 @@ ShellFindEnvVarInList (
 }
 
 /**
-  Add an environment variable into gShellEnvVarList.
+  Add an environment variable to the cache.
 
   @param Key        The name of the environment variable.
   @param Value      The value of environment variable.
@@ -547,11 +559,11 @@ ShellAddEnvVarToList (
   }
 
   //
-  // Update the variable value if it exists in gShellEnvVarList.
+  // Update the variable value if it exists in mShellEnvVarList.
   //
-  for ( Node = (ENV_VAR_LIST *)GetFirstNode (&gShellEnvVarList.Link)
-        ; !IsNull (&gShellEnvVarList.Link, &Node->Link)
-        ; Node = (ENV_VAR_LIST *)GetNextNode (&gShellEnvVarList.Link, &Node->Link)
+  for ( Node = (ENV_VAR_LIST *)GetFirstNode (&mShellEnvVarList.Link)
+        ; !IsNull (&mShellEnvVarList.Link, &Node->Link)
+        ; Node = (ENV_VAR_LIST *)GetNextNode (&mShellEnvVarList.Link, &Node->Link)
         )
   {
     if ((Node->Key != NULL) && (StrCmp (Key, Node->Key) == 0)) {
@@ -582,19 +594,19 @@ ShellAddEnvVarToList (
   Node->Key  = LocalKey;
   Node->Val  = LocalValue;
   Node->Atts = Atts;
-  InsertTailList (&gShellEnvVarList.Link, &Node->Link);
+  InsertTailList (&mShellEnvVarList.Link, &Node->Link);
 
   return EFI_SUCCESS;
 }
 
 /**
-  Remove a specified environment variable in gShellEnvVarList.
+  Remove a specified environment variable from the cache.
 
   @param Key        The name of the environment variable.
 
   @retval EFI_SUCCESS       The command executed successfully.
   @retval EFI_NOT_FOUND     The environment variable is not found in
-                            gShellEnvVarList.
+                            the cache.
 **/
 EFI_STATUS
 ShellRemoveEnvVarFromList (
@@ -607,9 +619,9 @@ ShellRemoveEnvVarFromList (
     return EFI_INVALID_PARAMETER;
   }
 
-  for ( Node = (ENV_VAR_LIST *)GetFirstNode (&gShellEnvVarList.Link)
-        ; !IsNull (&gShellEnvVarList.Link, &Node->Link)
-        ; Node = (ENV_VAR_LIST *)GetNextNode (&gShellEnvVarList.Link, &Node->Link)
+  for ( Node = (ENV_VAR_LIST *)GetFirstNode (&mShellEnvVarList.Link)
+        ; !IsNull (&mShellEnvVarList.Link, &Node->Link)
+        ; Node = (ENV_VAR_LIST *)GetNextNode (&mShellEnvVarList.Link, &Node->Link)
         )
   {
     if ((Node->Key != NULL) && (StrCmp (Key, Node->Key) == 0)) {
@@ -664,9 +676,9 @@ EfiShellGetEnvEx (
     //
     // Build the semi-colon delimited list. (2 passes)
     //
-    for ( Node = (ENV_VAR_LIST *)GetFirstNode (&gShellEnvVarList.Link)
-          ; !IsNull (&gShellEnvVarList.Link, &Node->Link)
-          ; Node = (ENV_VAR_LIST *)GetNextNode (&gShellEnvVarList.Link, &Node->Link)
+    for ( Node = (ENV_VAR_LIST *)GetFirstNode (&mShellEnvVarList.Link)
+          ; !IsNull (&mShellEnvVarList.Link, &Node->Link)
+          ; Node = (ENV_VAR_LIST *)GetNextNode (&mShellEnvVarList.Link, &Node->Link)
           )
     {
       if (Node->Key == NULL) {
@@ -686,9 +698,9 @@ EfiShellGetEnvEx (
 
     CurrentWriteLocation = (CHAR16 *)Buffer;
 
-    for ( Node = (ENV_VAR_LIST *)GetFirstNode (&gShellEnvVarList.Link)
-          ; !IsNull (&gShellEnvVarList.Link, &Node->Link)
-          ; Node = (ENV_VAR_LIST *)GetNextNode (&gShellEnvVarList.Link, &Node->Link)
+    for ( Node = (ENV_VAR_LIST *)GetFirstNode (&mShellEnvVarList.Link)
+          ; !IsNull (&mShellEnvVarList.Link, &Node->Link)
+          ; Node = (ENV_VAR_LIST *)GetNextNode (&mShellEnvVarList.Link, &Node->Link)
           )
     {
       ASSERT (Node->Key != NULL);
@@ -734,9 +746,9 @@ EfiShellGetEnvEx (
         return (NULL);
       } else {
         //
-        // If we did not find the environment variable in the gShellEnvVarList
+        // If we did not find the environment variable in the mShellEnvVarList
         // but get it from UEFI variable storage successfully then we need update
-        // the gShellEnvVarList.
+        // the mShellEnvVarList.
         //
         ShellFreeEnvVarList ();
         Status = ShellInitEnvVarList ();
@@ -784,8 +796,7 @@ EfiShellGetEnv (
 }
 
 /**
-  Initialize the gShellEnvVarList and cache all Shell-Guid-based environment
-  variables.
+  Initialize the cache with all Shell-Guid-based environment variables.
 
 **/
 EFI_STATUS
@@ -795,14 +806,14 @@ ShellInitEnvVarList (
 {
   EFI_STATUS  Status;
 
-  InitializeListHead (&gShellEnvVarList.Link);
-  Status = GetEnvironmentVariableList (&gShellEnvVarList.Link);
+  InitializeListHead (&mShellEnvVarList.Link);
+  Status = GetEnvironmentVariableList (&mShellEnvVarList.Link);
 
   return Status;
 }
 
 /**
-  Destructe the gShellEnvVarList.
+  Free all entries in the environment variable cache.
 
 **/
 VOID
@@ -810,8 +821,8 @@ ShellFreeEnvVarList (
   VOID
   )
 {
-  FreeEnvironmentVariableList (&gShellEnvVarList.Link);
-  InitializeListHead (&gShellEnvVarList.Link);
+  FreeEnvironmentVariableList (&mShellEnvVarList.Link);
+  InitializeListHead (&mShellEnvVarList.Link);
 
   return;
 }

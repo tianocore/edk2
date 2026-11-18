@@ -13,18 +13,6 @@
 
 #pragma once
 
-typedef struct {
-  LIST_ENTRY    Link;
-  CHAR16        *Key;
-  CHAR16        *Val;
-  UINT32        Atts;
-} ENV_VAR_LIST;
-
-//
-// The list is used to cache the environment variables.
-//
-extern ENV_VAR_LIST  gShellEnvVarList;
-
 /**
   Reports whether an environment variable is Volatile or Non-Volatile.
 
@@ -190,7 +178,7 @@ SetEnvironmentVariables (
   );
 
 /**
-  free function for ENV_VAR_LIST objects.
+  Frees an environment variable list and its entries.
 
   @param[in] List               The pointer to pointer to list.
 **/
@@ -200,7 +188,7 @@ FreeEnvironmentVariableList (
   );
 
 /**
-  Find an environment variable in the gShellEnvVarList.
+  Find an environment variable in the cache.
 
   @param Key        The name of the environment variable.
   @param Value      The value of the environment variable, the buffer
@@ -211,7 +199,7 @@ FreeEnvironmentVariableList (
 
   @retval EFI_SUCCESS       The command executed successfully.
   @retval EFI_NOT_FOUND     The environment variable is not found in
-                            gShellEnvVarList.
+                            the cache.
 
 **/
 EFI_STATUS
@@ -223,7 +211,7 @@ ShellFindEnvVarInList (
   );
 
 /**
-  Add an environment variable into gShellEnvVarList.
+  Add an environment variable to the cache.
 
   @param Key        The name of the environment variable.
   @param Value      The value of environment variable.
@@ -244,13 +232,13 @@ ShellAddEnvVarToList (
   );
 
 /**
-  Remove a specified environment variable in gShellEnvVarList.
+  Remove a specified environment variable from the cache.
 
   @param Key        The name of the environment variable.
 
   @retval EFI_SUCCESS       The command executed successfully.
   @retval EFI_NOT_FOUND     The environment variable is not found in
-                            gShellEnvVarList.
+                            the cache.
 **/
 EFI_STATUS
 ShellRemoveEnvVarFromList (
@@ -316,8 +304,7 @@ EfiShellGetEnv (
   );
 
 /**
-  Initialize the gShellEnvVarList and cache all Shell-Guid-based environment
-  variables.
+  Initialize the cache with all Shell-Guid-based environment variables.
 
 **/
 EFI_STATUS
@@ -326,7 +313,7 @@ ShellInitEnvVarList (
   );
 
 /**
-  Destructe the gShellEnvVarList.
+  Free all entries in the environment variable cache.
 
 **/
 VOID
