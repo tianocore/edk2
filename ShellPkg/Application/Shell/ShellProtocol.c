@@ -2461,7 +2461,7 @@ InternalShellSplitFilePattern (
   The added node has no open handle. The caller retains ownership of FileHandle.
 
   @param[in] FileHandle       The handle used to retrieve the root file information.
-  @param[in, out] FileList    The list to append the node to.
+  @param[in, out] FileList    The initialized list to append the node to.
   @param[in] ParentNode       The parent node to duplicate, or NULL for the root.
   @param[in] MapName          The file system mapping name.
 
@@ -2514,10 +2514,6 @@ InternalShellAddParentOrRootNode (
     Status = EFI_OUT_OF_RESOURCES;
   } else {
     NewShellNode->Handle = NULL;
-    if (*FileList == NULL) {
-      *FileList = AllocateZeroPool (sizeof (EFI_SHELL_FILE_INFO));
-      InitializeListHead (&((*FileList)->Link));
-    }
 
     //
     // Add to the returning to use list
@@ -2552,7 +2548,7 @@ ShellSearchHandle (
   @param[in] NextFilePatternStart  The remaining pattern for directory searches.
   @param[in] UnicodeCollation      The Unicode collation protocol.
   @param[in] ShellInfo             The file list to search.
-  @param[in, out] FileList         The list to append matching entries to.
+  @param[in, out] FileList         The initialized list to append matching entries to.
   @param[in] MapName               The file system mapping name.
 
   @retval EFI_SUCCESS           The search succeeded.
@@ -2645,11 +2641,6 @@ InternalShellSearchFileList (
           Status = EFI_OUT_OF_RESOURCES;
         }
 
-        if (*FileList == NULL) {
-          *FileList = AllocateZeroPool (sizeof (EFI_SHELL_FILE_INFO));
-          InitializeListHead (&((*FileList)->Link));
-        }
-
         //
         // Add to the returning to use list
         //
@@ -2679,12 +2670,11 @@ InternalShellSearchFileList (
   @param[in] FilePattern         The FilePattern to check against.
   @param[in] UnicodeCollation    The pointer to EFI_UNICODE_COLLATION_PROTOCOL structure
   @param[in] FileHandle          The FileHandle to start with
-  @param[in, out] FileList       pointer to pointer to list of found files.
+  @param[in, out] FileList       The initialized list to append matching entries to.
   @param[in] ParentNode          The node for the parent. Same file as identified by HANDLE.
   @param[in] MapName             The file system name this file is on.
 
-  @retval EFI_SUCCESS           all files were found and the FileList contains a list.
-  @retval EFI_NOT_FOUND         no files were found
+  @retval EFI_SUCCESS           The search completed. FileList may be empty.
   @retval EFI_OUT_OF_RESOURCES  a memory allocation failed
 **/
 EFI_STATUS
@@ -2744,10 +2734,6 @@ ShellSearchHandle (
     }
   }
 
-  if ((*FileList == NULL) || ((*FileList != NULL) && IsListEmpty (&(*FileList)->Link))) {
-    Status = EFI_NOT_FOUND;
-  }
-
   FreePool (CurrentFilePattern);
   return (Status);
 }
@@ -2792,6 +2778,7 @@ EfiShellFindFiles (
   SHELL_FILE_HANDLE         RootFileHandle;
   CHAR16                    *MapName;
   UINTN                     Count;
+  BOOLEAN                   NewFileList;
 
   if (  (FilePattern      == NULL)
      || (FileList         == NULL)
@@ -2801,6 +2788,7 @@ EfiShellFindFiles (
     return (EFI_INVALID_PARAMETER);
   }
 
+  NewFileList    = FALSE;
   Status         = EFI_SUCCESS;
   RootDevicePath = NULL;
   RootFileHandle = NULL;
@@ -2843,10 +2831,31 @@ EfiShellFindFiles (
   }
 
   PatternCurrentLocation++;
+  if (*FileList == NULL) {
+    *FileList = AllocateZeroPool (sizeof (EFI_SHELL_FILE_INFO));
+    if (*FileList == NULL) {
+      Status = EFI_OUT_OF_RESOURCES;
+      goto Exit;
+    }
+
+    InitializeListHead (&((*FileList)->Link));
+    NewFileList = TRUE;
+  }
+
   Status = ShellSearchHandle (PatternCurrentLocation, gUnicodeCollation, RootFileHandle, FileList, NULL, MapName);
-  EfiShellClose (RootFileHandle);
+  if (!EFI_ERROR (Status) && IsListEmpty (&(*FileList)->Link)) {
+    Status = EFI_NOT_FOUND;
+  }
 
 Exit:
+  if (RootFileHandle != NULL) {
+    EfiShellClose (RootFileHandle);
+  }
+
+  if (NewFileList && IsListEmpty (&(*FileList)->Link)) {
+    EfiShellFreeFileList (FileList);
+  }
+
   if (RootDevicePath != NULL) {
     FreePool (RootDevicePath);
   }
