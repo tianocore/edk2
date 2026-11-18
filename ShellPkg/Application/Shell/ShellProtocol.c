@@ -2409,6 +2409,263 @@ EfiShellGetGuidName (
 }
 
 /**
+  Splits the first path component from a file pattern.
+
+  E.g. with FilePattern = L"\\dir\\*.efi", we obtain:
+  - CurrentFilePattern = L"dir"
+  - NextFilePatternStart = L"\\*.efi"
+
+  @param[in]  FilePattern           The file pattern to split.
+  @param[out] CurrentFilePattern    The allocated component, or NULL on allocation
+                                    failure. The caller must free this buffer.
+  @param[out] NextFilePatternStart  A pointer to the remaining pattern.
+
+  @retval EFI_SUCCESS           The component was extracted successfully.
+  @retval EFI_OUT_OF_RESOURCES  The component could not be allocated.
+**/
+STATIC
+EFI_STATUS
+InternalShellSplitFilePattern (
+  IN  CONST CHAR16  *FilePattern,
+  OUT CHAR16        **CurrentFilePattern,
+  OUT CONST CHAR16  **NextFilePatternStart
+  )
+{
+  CONST CHAR16  *PatternEnd;
+  UINTN         PatternLength;
+
+  if (*FilePattern == L'\\') {
+    FilePattern++;
+  }
+
+  for ( PatternEnd = FilePattern
+        ; *PatternEnd != CHAR_NULL && *PatternEnd != L'\\'
+        ; PatternEnd++)
+  {
+  }
+
+  *NextFilePatternStart = PatternEnd;
+  PatternLength         = PatternEnd - FilePattern;
+  *CurrentFilePattern   = AllocateZeroPool ((PatternLength + 1) * sizeof (CHAR16));
+  if (*CurrentFilePattern == NULL) {
+    return EFI_OUT_OF_RESOURCES;
+  }
+
+  StrnCpyS (*CurrentFilePattern, PatternLength + 1, FilePattern, PatternLength);
+  return EFI_SUCCESS;
+}
+
+/**
+  Adds the parent node or the root node to the file list.
+
+  The added node has no open handle. The caller retains ownership of FileHandle.
+
+  @param[in] FileHandle       The handle used to retrieve the root file information.
+  @param[in, out] FileList    The list to append the node to.
+  @param[in] ParentNode       The parent node to duplicate, or NULL for the root.
+  @param[in] MapName          The file system mapping name.
+
+  @retval EFI_SUCCESS           The node was added to the list.
+  @retval EFI_OUT_OF_RESOURCES  The node could not be created.
+**/
+STATIC
+EFI_STATUS
+InternalShellAddParentOrRootNode (
+  IN           SHELL_FILE_HANDLE    FileHandle,
+  IN OUT       EFI_SHELL_FILE_INFO  **FileList,
+  IN     CONST EFI_SHELL_FILE_INFO  *ParentNode OPTIONAL,
+  IN     CONST CHAR16               *MapName
+  )
+{
+  EFI_STATUS           Status;
+  EFI_SHELL_FILE_INFO  *NewShellNode;
+  EFI_FILE_INFO        *FileInfo;
+
+  NewShellNode = NULL;
+  FileInfo     = NULL;
+
+  //
+  // we want the parent or root node (if no parent)
+  //
+  if (ParentNode == NULL) {
+    //
+    // We want the root node.  create the node.
+    //
+    FileInfo = FileHandleGetInfo (FileHandle);
+    if (FileInfo != NULL) {
+      NewShellNode = CreateAndPopulateShellFileInfo (
+                       MapName,
+                       EFI_SUCCESS,
+                       L"\\",
+                       FileHandle,
+                       FileInfo
+                       );
+    }
+
+    SHELL_FREE_NON_NULL (FileInfo);
+  } else {
+    //
+    // Add the current parameter FileHandle to the list, then end...
+    //
+    NewShellNode = InternalDuplicateShellFileInfo ((EFI_SHELL_FILE_INFO *)ParentNode, TRUE);
+  }
+
+  if (NewShellNode == NULL) {
+    Status = EFI_OUT_OF_RESOURCES;
+  } else {
+    NewShellNode->Handle = NULL;
+    if (*FileList == NULL) {
+      *FileList = AllocateZeroPool (sizeof (EFI_SHELL_FILE_INFO));
+      InitializeListHead (&((*FileList)->Link));
+    }
+
+    //
+    // Add to the returning to use list
+    //
+    InsertTailList (&(*FileList)->Link, &NewShellNode->Link);
+
+    Status = EFI_SUCCESS;
+  }
+
+  return Status;
+}
+
+//
+// Forward declaration for the recursive file list search.
+//
+EFI_STATUS
+ShellSearchHandle (
+  IN     CONST CHAR16                          *FilePattern,
+  IN           EFI_UNICODE_COLLATION_PROTOCOL  *UnicodeCollation,
+  IN           SHELL_FILE_HANDLE               FileHandle,
+  IN OUT       EFI_SHELL_FILE_INFO             **FileList,
+  IN     CONST EFI_SHELL_FILE_INFO             *ParentNode OPTIONAL,
+  IN     CONST CHAR16                          *MapName
+  );
+
+/**
+  Searches a file list for matching entries and recurses into directories.
+
+  The caller must free ShellInfo after the search.
+
+  @param[in] CurrentFilePattern    The pattern to match against file names.
+  @param[in] NextFilePatternStart  The remaining pattern for directory searches.
+  @param[in] UnicodeCollation      The Unicode collation protocol.
+  @param[in] ShellInfo             The file list to search.
+  @param[in, out] FileList         The list to append matching entries to.
+  @param[in] MapName               The file system mapping name.
+
+  @retval EFI_SUCCESS           The search succeeded.
+  @retval EFI_OUT_OF_RESOURCES  A memory allocation failed.
+  @return                      An error from a recursive search.
+**/
+STATIC
+EFI_STATUS
+InternalShellSearchFileList (
+  IN           CHAR16                          *CurrentFilePattern,
+  IN     CONST CHAR16                          *NextFilePatternStart,
+  IN           EFI_UNICODE_COLLATION_PROTOCOL  *UnicodeCollation,
+  IN           EFI_SHELL_FILE_INFO             *ShellInfo,
+  IN OUT       EFI_SHELL_FILE_INFO             **FileList,
+  IN     CONST CHAR16                          *MapName
+  )
+{
+  EFI_STATUS           Status;
+  EFI_SHELL_FILE_INFO  *ShellInfoNode;
+  EFI_SHELL_FILE_INFO  *NewShellNode;
+  BOOLEAN              Directory;
+  CHAR16               *NewFullName;
+  UINTN                Size;
+
+  Status = EFI_SUCCESS;
+
+  if (StrStr (NextFilePatternStart, L"\\") != NULL) {
+    Directory = TRUE;
+  } else {
+    Directory = FALSE;
+  }
+
+  for ( ShellInfoNode = (EFI_SHELL_FILE_INFO *)GetFirstNode (&ShellInfo->Link)
+        ; !IsNull (&ShellInfo->Link, &ShellInfoNode->Link)
+        ; ShellInfoNode = (EFI_SHELL_FILE_INFO *)GetNextNode (&ShellInfo->Link, &ShellInfoNode->Link)
+        )
+  {
+    if (UnicodeCollation->MetaiMatch (UnicodeCollation, (CHAR16 *)ShellInfoNode->FileName, CurrentFilePattern)) {
+      if ((ShellInfoNode->FullName != NULL) && (StrStr (ShellInfoNode->FullName, L":") == NULL)) {
+        Size        = StrSize (ShellInfoNode->FullName) + StrSize (MapName);
+        NewFullName = AllocateZeroPool (Size);
+        if (NewFullName == NULL) {
+          Status = EFI_OUT_OF_RESOURCES;
+        } else {
+          StrCpyS (NewFullName, Size / sizeof (CHAR16), MapName);
+          StrCatS (NewFullName, Size / sizeof (CHAR16), ShellInfoNode->FullName);
+          FreePool ((VOID *)ShellInfoNode->FullName);
+          ShellInfoNode->FullName = NewFullName;
+        }
+      }
+
+      if (Directory && !EFI_ERROR (Status) && (ShellInfoNode->FullName != NULL) && (ShellInfoNode->FileName != NULL)) {
+        //
+        // should be a directory
+        //
+
+        //
+        // don't open the . and .. directories
+        //
+        if (!IsDotOrDotDot (ShellInfoNode->FileName)) {
+          //
+          //
+          //
+          if (EFI_ERROR (Status)) {
+            break;
+          }
+
+          //
+          // Open the directory since we need that handle in the next recursion.
+          //
+          ShellInfoNode->Status = EfiShellOpenFileByName (ShellInfoNode->FullName, &ShellInfoNode->Handle, EFI_FILE_MODE_READ);
+
+          //
+          // recurse with the next part of the pattern
+          //
+          Status = ShellSearchHandle (NextFilePatternStart, UnicodeCollation, ShellInfoNode->Handle, FileList, ShellInfoNode, MapName);
+          EfiShellClose (ShellInfoNode->Handle);
+          ShellInfoNode->Handle = NULL;
+        }
+      } else if (!EFI_ERROR (Status)) {
+        //
+        // should be a file
+        //
+
+        //
+        // copy the information we need into a new Node
+        //
+        NewShellNode = InternalDuplicateShellFileInfo (ShellInfoNode, FALSE);
+        if (NewShellNode == NULL) {
+          Status = EFI_OUT_OF_RESOURCES;
+        }
+
+        if (*FileList == NULL) {
+          *FileList = AllocateZeroPool (sizeof (EFI_SHELL_FILE_INFO));
+          InitializeListHead (&((*FileList)->Link));
+        }
+
+        //
+        // Add to the returning to use list
+        //
+        InsertTailList (&(*FileList)->Link, &NewShellNode->Link);
+      }
+    }
+
+    if (EFI_ERROR (Status)) {
+      break;
+    }
+  }
+
+  return Status;
+}
+
+/**
   If FileHandle is a directory then the function reads from FileHandle and reads in
   each of the FileInfo structures.  If one of them matches the Pattern's first
   "level" then it opens that handle and calls itself on that handle.
@@ -2444,15 +2701,7 @@ ShellSearchHandle (
   CONST CHAR16         *NextFilePatternStart;
   CHAR16               *CurrentFilePattern;
   EFI_SHELL_FILE_INFO  *ShellInfo;
-  EFI_SHELL_FILE_INFO  *ShellInfoNode;
-  EFI_SHELL_FILE_INFO  *NewShellNode;
-  EFI_FILE_INFO        *FileInfo;
-  BOOLEAN              Directory;
-  CHAR16               *NewFullName;
-  UINTN                Size;
 
-  NewShellNode = NULL;
-  FileInfo     = NULL;
   if (  (FilePattern      == NULL)
      || (UnicodeCollation == NULL)
      || (FileList         == NULL)
@@ -2464,155 +2713,28 @@ ShellSearchHandle (
   ShellInfo          = NULL;
   CurrentFilePattern = NULL;
 
-  if (*FilePattern == L'\\') {
-    FilePattern++;
+  Status = InternalShellSplitFilePattern (FilePattern, &CurrentFilePattern, &NextFilePatternStart);
+  if (EFI_ERROR (Status)) {
+    return Status;
   }
-
-  for ( NextFilePatternStart = FilePattern
-        ; *NextFilePatternStart != CHAR_NULL && *NextFilePatternStart != L'\\'
-        ; NextFilePatternStart++)
-  {
-  }
-
-  CurrentFilePattern = AllocateZeroPool ((NextFilePatternStart-FilePattern+1)*sizeof (CHAR16));
-  if (CurrentFilePattern == NULL) {
-    return EFI_OUT_OF_RESOURCES;
-  }
-
-  StrnCpyS (CurrentFilePattern, NextFilePatternStart-FilePattern+1, FilePattern, NextFilePatternStart-FilePattern);
 
   if (  (CurrentFilePattern[0]   == CHAR_NULL)
      && (NextFilePatternStart[0] == CHAR_NULL)
         )
   {
-    //
-    // we want the parent or root node (if no parent)
-    //
-    if (ParentNode == NULL) {
-      //
-      // We want the root node.  create the node.
-      //
-      FileInfo = FileHandleGetInfo (FileHandle);
-      if (FileInfo != NULL) {
-        NewShellNode = CreateAndPopulateShellFileInfo (
-                         MapName,
-                         EFI_SUCCESS,
-                         L"\\",
-                         FileHandle,
-                         FileInfo
-                         );
-      }
-
-      SHELL_FREE_NON_NULL (FileInfo);
-    } else {
-      //
-      // Add the current parameter FileHandle to the list, then end...
-      //
-      NewShellNode = InternalDuplicateShellFileInfo ((EFI_SHELL_FILE_INFO *)ParentNode, TRUE);
-    }
-
-    if (NewShellNode == NULL) {
-      Status = EFI_OUT_OF_RESOURCES;
-    } else {
-      NewShellNode->Handle = NULL;
-      if (*FileList == NULL) {
-        *FileList = AllocateZeroPool (sizeof (EFI_SHELL_FILE_INFO));
-        InitializeListHead (&((*FileList)->Link));
-      }
-
-      //
-      // Add to the returning to use list
-      //
-      InsertTailList (&(*FileList)->Link, &NewShellNode->Link);
-
-      Status = EFI_SUCCESS;
-    }
+    Status = InternalShellAddParentOrRootNode (FileHandle, FileList, ParentNode, MapName);
   } else {
     Status = EfiShellFindFilesInDir (FileHandle, &ShellInfo);
 
     if (!EFI_ERROR (Status)) {
-      if (StrStr (NextFilePatternStart, L"\\") != NULL) {
-        Directory = TRUE;
-      } else {
-        Directory = FALSE;
-      }
-
-      for ( ShellInfoNode = (EFI_SHELL_FILE_INFO *)GetFirstNode (&ShellInfo->Link)
-            ; !IsNull (&ShellInfo->Link, &ShellInfoNode->Link)
-            ; ShellInfoNode = (EFI_SHELL_FILE_INFO *)GetNextNode (&ShellInfo->Link, &ShellInfoNode->Link)
-            )
-      {
-        if (UnicodeCollation->MetaiMatch (UnicodeCollation, (CHAR16 *)ShellInfoNode->FileName, CurrentFilePattern)) {
-          if ((ShellInfoNode->FullName != NULL) && (StrStr (ShellInfoNode->FullName, L":") == NULL)) {
-            Size        = StrSize (ShellInfoNode->FullName) + StrSize (MapName);
-            NewFullName = AllocateZeroPool (Size);
-            if (NewFullName == NULL) {
-              Status = EFI_OUT_OF_RESOURCES;
-            } else {
-              StrCpyS (NewFullName, Size / sizeof (CHAR16), MapName);
-              StrCatS (NewFullName, Size / sizeof (CHAR16), ShellInfoNode->FullName);
-              FreePool ((VOID *)ShellInfoNode->FullName);
-              ShellInfoNode->FullName = NewFullName;
-            }
-          }
-
-          if (Directory && !EFI_ERROR (Status) && (ShellInfoNode->FullName != NULL) && (ShellInfoNode->FileName != NULL)) {
-            //
-            // should be a directory
-            //
-
-            //
-            // don't open the . and .. directories
-            //
-            if (!IsDotOrDotDot (ShellInfoNode->FileName)) {
-              //
-              //
-              //
-              if (EFI_ERROR (Status)) {
-                break;
-              }
-
-              //
-              // Open the directory since we need that handle in the next recursion.
-              //
-              ShellInfoNode->Status = EfiShellOpenFileByName (ShellInfoNode->FullName, &ShellInfoNode->Handle, EFI_FILE_MODE_READ);
-
-              //
-              // recurse with the next part of the pattern
-              //
-              Status = ShellSearchHandle (NextFilePatternStart, UnicodeCollation, ShellInfoNode->Handle, FileList, ShellInfoNode, MapName);
-              EfiShellClose (ShellInfoNode->Handle);
-              ShellInfoNode->Handle = NULL;
-            }
-          } else if (!EFI_ERROR (Status)) {
-            //
-            // should be a file
-            //
-
-            //
-            // copy the information we need into a new Node
-            //
-            NewShellNode = InternalDuplicateShellFileInfo (ShellInfoNode, FALSE);
-            if (NewShellNode == NULL) {
-              Status = EFI_OUT_OF_RESOURCES;
-            }
-
-            if (*FileList == NULL) {
-              *FileList = AllocateZeroPool (sizeof (EFI_SHELL_FILE_INFO));
-              InitializeListHead (&((*FileList)->Link));
-            }
-
-            //
-            // Add to the returning to use list
-            //
-            InsertTailList (&(*FileList)->Link, &NewShellNode->Link);
-          }
-        }
-
-        if (EFI_ERROR (Status)) {
-          break;
-        }
-      }
+      Status = InternalShellSearchFileList (
+                 CurrentFilePattern,
+                 NextFilePatternStart,
+                 UnicodeCollation,
+                 ShellInfo,
+                 FileList,
+                 MapName
+                 );
 
       if (EFI_ERROR (Status)) {
         EfiShellFreeFileList (&ShellInfo);
