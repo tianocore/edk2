@@ -647,23 +647,6 @@ EfiShellOpenFileList (
   );
 
 /**
-  Gets the environment variable.
-
-  This function returns the current value of the specified environment variable.
-
-  @param Name                   A pointer to the environment variable name
-
-  @retval !=NULL                The environment variable's value. The returned
-                                pointer does not need to be freed by the caller.
-  @retval NULL                  The environment variable doesn't exist.
-**/
-CONST CHAR16 *
-EFIAPI
-EfiShellGetEnv (
-  IN CONST CHAR16  *Name
-  );
-
-/**
   Sets the environment variable.
 
   This function changes the current value of the specified environment variable. If the
