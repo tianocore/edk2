@@ -30,14 +30,17 @@
   This function locates the EFI_LOADED_IMAGE_PROTOCOL instance installed
   on ImageHandle. It then returns EFI_LOADED_IMAGE_PROTOCOL.DeviceHandle.
 
-  If ImageHandle is NULL, then ASSERT ();
   If failed to locate a EFI_LOADED_IMAGE_PROTOCOL on ImageHandle, then ASSERT ();
 
   @param  ImageHandle         The firmware allocated handle for UEFI image.
 
   @retval  EFI_HANDLE         The device handle from which the Image is loaded from.
+  @retval  NULL               ImageHandle is NULL, or ImageHandle does not support
+                              EFI_LOADED_IMAGE_PROTOCOL, or the Loaded Image Protocol
+                              associated with ImageHandle has a NULL DeviceHandle.
 
 **/
+STATIC
 EFI_HANDLE
 InternalImageHandleToFvHandle (
   EFI_HANDLE  ImageHandle
@@ -46,7 +49,9 @@ InternalImageHandleToFvHandle (
   EFI_STATUS                 Status;
   EFI_LOADED_IMAGE_PROTOCOL  *LoadedImage;
 
-  ASSERT (ImageHandle != NULL);
+  if (ImageHandle == NULL) {
+    return NULL;
+  }
 
   Status = gBS->HandleProtocol (
                   ImageHandle,
@@ -55,6 +60,9 @@ InternalImageHandleToFvHandle (
                   );
 
   ASSERT_EFI_ERROR (Status);
+  if (EFI_ERROR (Status)) {
+    return NULL;
+  }
 
   //
   // The LoadedImage->DeviceHandle may be NULL.
