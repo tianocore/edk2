@@ -13,6 +13,10 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 /**
   Initialize memory type information bins based on the memory type information HOB.
 
+  The memory bin code shared with DXE uses an inclusive end for the bin range while PEI
+  uses exclusive ends for allocations. This function maintains an inclusive end for handing
+  off to DXE via the HOB but internally uses an exclusive end.
+
   @param[in]  PrivateData Pointer to PEI core's private instance data.
   @param[in]  HobList     Pointer to the memory type information HOB.
 **/
@@ -93,6 +97,10 @@ Fixup_PHIT:
       if (PrivateData->MemoryTypeStatistics[Index].MaximumAddress > EndBinAddress) {
         EndBinAddress = PrivateData->MemoryTypeStatistics[Index].MaximumAddress;
       }
+
+      // PEI's allocator uses exclusive end addresses for allocating via the PHIT, so we need to take the inclusive end
+      // the memory bin code gave us and increment it to make it exclusive.
+      PrivateData->MemoryTypeStatistics[Index].MaximumAddress++;
     }
   }
 
@@ -844,7 +852,10 @@ PeiAllocatePages (
     // null detection.
     //
     Padding = *(FreeMemoryTop) & (Granularity - 1);
-    if (((UINTN)(*FreeMemoryTop - *FreeMemoryBottom) < Padding) || (*(FreeMemoryTop) - Padding == 0)) {
+    if ((*FreeMemoryTop < *FreeMemoryBottom) ||
+        ((UINTN)(*FreeMemoryTop - *FreeMemoryBottom) < Padding) ||
+        (*(FreeMemoryTop) - Padding == 0))
+    {
       if ((Index == 0) && PrivateData->MemoryTypeInformationInitialized && (PrivateData->MemoryTypeStatistics[MemoryType].MaximumAddress != 0)) {
         //
         // Try the default bin before searching memory allocation HOBs

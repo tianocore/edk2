@@ -40,6 +40,7 @@ extern "C" {
   #include "PeiMain.h"
   #include "MemoryBin.h"
   #include <Library/PeiServicesLib.h>
+  #include <Library/MemoryAllocationLib.h>
 
   EFI_STATUS
   FindFreeMemoryFromMemoryAllocationHob (
@@ -57,6 +58,7 @@ using namespace testing;
 static constexpr UINTN  MAX_MEMORY_ALLOCATION_HOBS = 4;
 /** Top of the PHIT free-memory range used by allocation tests. **/
 static constexpr EFI_PHYSICAL_ADDRESS  FREE_MEMORY_TOP = 0x10000000;
+static EFI_HOB_RESOURCE_DESCRIPTOR     MemoryTypeResourceHob;
 
 /**
   Fixture for exercising PEI Core page allocation with controlled HOB state.
@@ -564,6 +566,35 @@ TEST_F (PeiMemoryServicesTest, PermanentMemory_SmallHobTopDown) {
 /**
   Verify that an invalid memory type is rejected without changing free memory.
 **/
+TEST_F (PeiMemoryServicesTest, Initialization_ExclusiveCursorPreservesHobRange) {
+  EFI_PHYSICAL_ADDRESS  Memory;
+  UINTN                 Granularity = RUNTIME_PAGE_ALLOCATION_GRANULARITY;
+  UINTN                 Pages       = EFI_SIZE_TO_PAGES (Granularity);
+  EFI_PHYSICAL_ADDRESS  BinBase     = FREE_MEMORY_TOP + Granularity;
+
+  ZeroMem (&MemoryTypeResourceHob, sizeof (MemoryTypeResourceHob));
+  MemoryTypeResourceHob.PhysicalStart  = BinBase;
+  MemoryTypeResourceHob.ResourceLength = 3 * Granularity;
+  InitializeMemoryServices (&PrivateData, NULL, &PrivateData);
+
+  ASSERT_TRUE (PrivateData.MemoryTypeInformationInitialized);
+  EXPECT_EQ (PrivateData.MemoryTypeStatistics[EfiReservedMemoryType].MaximumAddress, BinBase + 3 * Granularity);
+  EXPECT_EQ (MemoryTypeResourceHob.PhysicalStart, BinBase);
+  EXPECT_EQ (MemoryTypeResourceHob.ResourceLength, 3 * Granularity);
+  EXPECT_EQ (HobList.EfiFreeMemoryTop, FREE_MEMORY_TOP);
+
+  EFI_STATUS  Status = PeiAllocatePages (PeiServices (), EfiReservedMemoryType, Pages, &Memory);
+
+  FreePool (PrivateData.MemoryTypeStatistics);
+  FreePool (PrivateData.MemoryTypeInformation);
+
+  ASSERT_EQ (Status, EFI_SUCCESS);
+  EXPECT_EQ (Memory, BinBase + 2 * Granularity);
+  EXPECT_EQ (UnusedHob.AllocDescriptor.MemoryBaseAddress, Memory);
+  EXPECT_EQ (UnusedHob.AllocDescriptor.MemoryLength, Granularity);
+  EXPECT_EQ (MemoryTypeResourceHob.ResourceLength, 3 * Granularity);
+}
+
 TEST_F (PeiMemoryServicesTest, Validation_InvalidType) {
   EFI_PHYSICAL_ADDRESS  Memory;
   EFI_STATUS            Status;
@@ -734,7 +765,7 @@ PeiServicesCreateHob (
 
   @param[out] MemoryTypeInformation  Receives the discovered memory types.
 
-  @retval EFI_NOT_FOUND  Memory-type discovery is outside this test's scope.
+  @retval EFI_SUCCESS  The fixture's Reserved bin is configured.
 **/
 extern "C" EFI_STATUS
 EFIAPI
@@ -742,8 +773,8 @@ PopulateMemoryTypeInformation (
   IN EFI_MEMORY_TYPE_INFORMATION  *MemoryTypeInformation
   )
 {
-  (VOID)MemoryTypeInformation;
-  return EFI_NOT_FOUND;
+  MemoryTypeInformation[EfiReservedMemoryType].NumberOfPages = (UINT32)EFI_SIZE_TO_PAGES (MemoryTypeResourceHob.ResourceLength);
+  return EFI_SUCCESS;
 }
 
 /**
@@ -752,7 +783,7 @@ PopulateMemoryTypeInformation (
   @param[in] HobStart                 Start of the HOB list.
   @param[in] MemoryTypeInformation    Memory-type information to locate.
 
-  @return  NULL because resource-HOB lookup is outside this test's scope.
+  @return  The fixture's memory-type resource HOB.
 **/
 extern "C" EFI_HOB_RESOURCE_DESCRIPTOR *
 EFIAPI
@@ -763,7 +794,7 @@ GetMemoryTypeInformationResourceHob (
 {
   (VOID)HobStart;
   (VOID)MemoryTypeInformation;
-  return NULL;
+  return &MemoryTypeResourceHob;
 }
 
 /**
@@ -787,11 +818,12 @@ CoreSetMemoryTypeInformationRange (
   IN EFI_PHYSICAL_ADDRESS         *DefaultMaximumAddress
   )
 {
-  (VOID)Start;
-  (VOID)Length;
-  (VOID)MemoryTypeInformation;
-  (VOID)MemoryTypeInformationInitialized;
-  (VOID)MemoryTypeStatistics;
+  EFI_MEMORY_TYPE_STATISTICS  *Bin = &MemoryTypeStatistics[EfiReservedMemoryType];
+
+  Bin->BaseAddress                  = Start;
+  Bin->MaximumAddress               = Start + Length - 1;
+  Bin->NumberOfPages                = MemoryTypeInformation[EfiReservedMemoryType].NumberOfPages;
+  *MemoryTypeInformationInitialized = TRUE;
   (VOID)DefaultMaximumAddress;
 }
 
@@ -827,7 +859,7 @@ AllocateMemoryTypeInformationBins (
   @param[in] PeiServices  PEI services table pointer.
   @param[out] HobList     Receives the HOB list pointer.
 
-  @retval EFI_NOT_AVAILABLE_YET  HOB-list retrieval is outside this test's scope.
+  @retval EFI_SUCCESS  The fixture's HOB list was returned.
 **/
 extern "C" EFI_STATUS
 EFIAPI
@@ -836,9 +868,10 @@ PeiGetHobList (
   IN OUT VOID                **HobList
   )
 {
-  (VOID)PeiServices;
-  (VOID)HobList;
-  return EFI_NOT_AVAILABLE_YET;
+  PEI_CORE_INSTANCE  *PrivateData = PEI_CORE_INSTANCE_FROM_PS_THIS (PeiServices);
+
+  *HobList = PrivateData->HobList.Raw;
+  return EFI_SUCCESS;
 }
 
 /**
