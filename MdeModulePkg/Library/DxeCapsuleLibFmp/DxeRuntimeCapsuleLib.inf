@@ -31,12 +31,17 @@
 [Sources]
   DxeCapsuleLib.c
   DxeCapsuleProcessLibNull.c
-  DxeCapsuleProcessRuntimeNull.c
   DxeCapsuleProcessRuntime.h
   DxeCapsuleReportLibNull.c
   DxeCapsuleRuntime.c
-  DxeCapsuleSetupNull.c
   DxeCapsuleSetup.h
+  DxeCapsuleSetupNull.c
+
+[Sources.Ia32, Sources.X64, Sources.EBC, Sources.RISCV64, Sources.LOONGARCH64]
+  DxeCapsuleProcessRuntimeNull.c
+
+[Sources.AARCH64]
+  Arm/DxeCapsuleProcessRuntime.c
 
 [Packages]
   MdePkg/MdePkg.dec
@@ -55,6 +60,8 @@
   HobLib
   BmpSupportLib
 
+[LibraryClasses.AARCH64]
+  ProcessCapsuleRuntimeLib
 
 [Protocols]
   gEsrtManagementProtocolGuid                   ## CONSUMES
