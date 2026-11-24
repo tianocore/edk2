@@ -43,6 +43,15 @@ extern "C" {
   #include <Library/MemoryAllocationLib.h>
 
   EFI_STATUS
+  UpdateOrSplitMemoryAllocationHob (
+    IN CONST EFI_PEI_SERVICES         **PeiServices,
+    IN OUT EFI_HOB_MEMORY_ALLOCATION  *MemoryAllocationHob,
+    IN EFI_PHYSICAL_ADDRESS           Memory,
+    IN UINT64                         Bytes,
+    IN EFI_MEMORY_TYPE                MemoryType
+    );
+
+  EFI_STATUS
   FindFreeMemoryFromMemoryAllocationHob (
     IN  CONST EFI_PEI_SERVICES  **PeiServices,
     IN  EFI_MEMORY_TYPE         MemoryType,
@@ -435,6 +444,63 @@ TEST_F (PeiMemoryServicesTest, TemporaryMemory_PaddingHobReuse) {
 }
 
 /**
+  Verify failed HOB splits preserve the caller's allocation output.
+**/
+TEST_F (PeiMemoryServicesTest, SplitFailure_AllocationPreservesOutput) {
+  EFI_PHYSICAL_ADDRESS       Memory = 0xDEADBEEF;
+  EFI_HOB_MEMORY_ALLOCATION  *FreeRange;
+
+  FreeRange                = AddFreeRange (0x40000000, 2 * EFI_PAGE_SIZE);
+  UnusedHob.Header.HobType = EFI_HOB_TYPE_MEMORY_ALLOCATION;
+
+  EXPECT_EQ (
+    FindFreeMemoryFromMemoryAllocationHob (PeiServices (), EfiLoaderData, 1, EFI_PAGE_SIZE, &Memory),
+    EFI_OUT_OF_RESOURCES
+    );
+  EXPECT_EQ (Memory, (EFI_PHYSICAL_ADDRESS)0xDEADBEEF);
+  EXPECT_EQ (FreeRange->AllocDescriptor.MemoryLength, (UINT64)(2 * EFI_PAGE_SIZE));
+  EXPECT_EQ (FreeRange->AllocDescriptor.MemoryType, EfiConventionalMemory);
+}
+
+/**
+  Verify failed free operations retain the allocated memory type and free hint.
+**/
+TEST_F (PeiMemoryServicesTest, SplitFailure_FreePreservesAllocation) {
+  EFI_HOB_MEMORY_ALLOCATION  *Allocation;
+
+  Allocation                             = AddFreeRange (0x40000000, 2 * EFI_PAGE_SIZE);
+  Allocation->AllocDescriptor.MemoryType = EfiLoaderData;
+  UnusedHob.Header.HobType               = EFI_HOB_TYPE_MEMORY_ALLOCATION;
+  PrivateData.PeiMemoryInstalled         = FALSE;
+
+  EXPECT_EQ (PeiFreePages (PeiServices (), 0x40000000, 1), EFI_OUT_OF_RESOURCES);
+  EXPECT_EQ (Allocation->AllocDescriptor.MemoryLength, (UINT64)(2 * EFI_PAGE_SIZE));
+  EXPECT_EQ (Allocation->AllocDescriptor.MemoryType, EfiLoaderData);
+  EXPECT_FALSE (PrivateData.TemporaryMemoryPagesFreed);
+}
+
+/**
+  Verify failure after the trailing split leaves disjoint allocated ranges.
+**/
+TEST_F (PeiMemoryServicesTest, SplitFailure_SecondSplitPreservesDisjointRanges) {
+  EFI_HOB_MEMORY_ALLOCATION  *Allocation;
+
+  Allocation                             = AddFreeRange (0x40000000, 3 * EFI_PAGE_SIZE);
+  Allocation->AllocDescriptor.MemoryType = EfiLoaderData;
+
+  EXPECT_EQ (
+    UpdateOrSplitMemoryAllocationHob (PeiServices (), Allocation, 0x40001000, EFI_PAGE_SIZE, EfiConventionalMemory),
+    EFI_OUT_OF_RESOURCES
+    );
+  EXPECT_EQ (Allocation->AllocDescriptor.MemoryBaseAddress, (EFI_PHYSICAL_ADDRESS)0x40000000);
+  EXPECT_EQ (Allocation->AllocDescriptor.MemoryLength, (UINT64)(2 * EFI_PAGE_SIZE));
+  EXPECT_EQ (Allocation->AllocDescriptor.MemoryType, EfiLoaderData);
+  EXPECT_EQ (UnusedHob.AllocDescriptor.MemoryBaseAddress, (EFI_PHYSICAL_ADDRESS)0x40002000);
+  EXPECT_EQ (UnusedHob.AllocDescriptor.MemoryLength, (UINT64)EFI_PAGE_SIZE);
+  EXPECT_EQ (UnusedHob.AllocDescriptor.MemoryType, EfiLoaderData);
+}
+
+/**
   Verify free-HOB allocations honor common page allocation granularities.
 **/
 TEST_F (PeiMemoryServicesTest, Granularity_AlignedSplit) {
@@ -561,6 +627,192 @@ TEST_F (PeiMemoryServicesTest, PermanentMemory_SmallHobTopDown) {
   EXPECT_EQ (UnusedHob.Header.HobType, EFI_HOB_TYPE_MEMORY_ALLOCATION);
   EXPECT_EQ (UnusedHob.AllocDescriptor.MemoryBaseAddress, Memory);
   EXPECT_EQ (UnusedHob.AllocDescriptor.MemoryLength, AllocatedPages * EFI_PAGE_SIZE);
+}
+
+TEST_F (PeiMemoryServicesTest, Bin_ExclusiveCursorPreservesAlignedTop) {
+  EFI_MEMORY_TYPE_STATISTICS  Statistics[EfiMaxMemoryType + 1] = { };
+  EFI_PHYSICAL_ADDRESS        Memory;
+  EFI_PHYSICAL_ADDRESS        BinBase;
+  UINTN                       Granularity;
+  UINTN                       Pages;
+
+  Granularity                                      = RUNTIME_PAGE_ALLOCATION_GRANULARITY;
+  Pages                                            = EFI_SIZE_TO_PAGES (Granularity);
+  BinBase                                          = FREE_MEMORY_TOP + Granularity;
+  Statistics[EfiReservedMemoryType].BaseAddress    = BinBase;
+  Statistics[EfiReservedMemoryType].MaximumAddress = BinBase + (3 * Granularity);
+  Statistics[EfiReservedMemoryType].NumberOfPages  = (UINT32)(3 * Pages);
+  PrivateData.MemoryTypeStatistics                 = Statistics;
+  PrivateData.MemoryTypeInformationInitialized     = TRUE;
+
+  ASSERT_EQ (PeiAllocatePages (PeiServices (), EfiReservedMemoryType, Pages, &Memory), EFI_SUCCESS);
+  EXPECT_EQ (Memory, BinBase + (2 * Granularity));
+  EXPECT_EQ (Statistics[EfiReservedMemoryType].MaximumAddress, Memory);
+  EXPECT_EQ (UnusedHob.AllocDescriptor.MemoryBaseAddress, Memory);
+  EXPECT_EQ (UnusedHob.AllocDescriptor.MemoryLength, Granularity);
+  EXPECT_EQ (HobList.EfiFreeMemoryTop, FREE_MEMORY_TOP);
+}
+
+TEST_F (PeiMemoryServicesTest, Phit_ExactFitRequiresHobHeadroom) {
+  EFI_PHYSICAL_ADDRESS  Memory;
+  EFI_PHYSICAL_ADDRESS  PhitTop;
+  UINTN                 Granularity;
+  UINTN                 Pages;
+
+  Granularity                 = RUNTIME_PAGE_ALLOCATION_GRANULARITY;
+  Pages                       = EFI_SIZE_TO_PAGES (Granularity);
+  PhitTop                     = HobList.EfiFreeMemoryTop;
+  HobList.EfiFreeMemoryBottom = PhitTop - Granularity;
+  Memory                      = 0;
+
+  EXPECT_EQ (PeiAllocatePages (PeiServices (), EfiReservedMemoryType, Pages, &Memory), EFI_OUT_OF_RESOURCES);
+  EXPECT_EQ (HobList.EfiFreeMemoryTop, PhitTop);
+  EXPECT_EQ (Memory, (EFI_PHYSICAL_ADDRESS)0);
+  EXPECT_EQ (UnusedHob.Header.HobType, EFI_HOB_TYPE_UNUSED);
+
+  HobList.EfiFreeMemoryBottom -= sizeof (EFI_HOB_MEMORY_ALLOCATION) - 1;
+  EXPECT_EQ (PeiAllocatePages (PeiServices (), EfiReservedMemoryType, Pages, &Memory), EFI_OUT_OF_RESOURCES);
+  EXPECT_EQ (HobList.EfiFreeMemoryTop, PhitTop);
+  EXPECT_EQ (Memory, (EFI_PHYSICAL_ADDRESS)0);
+
+  HobList.EfiFreeMemoryBottom--;
+  ASSERT_EQ (PeiAllocatePages (PeiServices (), EfiReservedMemoryType, Pages, &Memory), EFI_SUCCESS);
+  EXPECT_EQ (Memory, PhitTop - Granularity);
+  EXPECT_EQ (HobList.EfiFreeMemoryTop, Memory);
+  EXPECT_EQ (UnusedHob.AllocDescriptor.MemoryBaseAddress, Memory);
+  EXPECT_EQ (UnusedHob.AllocDescriptor.MemoryLength, Granularity);
+}
+
+TEST_F (PeiMemoryServicesTest, Bin_ExclusiveCursorExactFitAndFallback) {
+  EFI_MEMORY_TYPE_STATISTICS  Statistics[EfiMaxMemoryType + 1] = { };
+  EFI_PHYSICAL_ADDRESS        Memory;
+  EFI_PHYSICAL_ADDRESS        BinBase;
+  EFI_PHYSICAL_ADDRESS        PhitTop;
+  UINTN                       Granularity;
+  UINTN                       Pages;
+
+  Granularity                                      = RUNTIME_PAGE_ALLOCATION_GRANULARITY;
+  Pages                                            = EFI_SIZE_TO_PAGES (Granularity);
+  BinBase                                          = FREE_MEMORY_TOP + Granularity;
+  PhitTop                                          = HobList.EfiFreeMemoryTop;
+  HobList.EfiFreeMemoryBottom                      = PhitTop - (4 * Granularity);
+  Statistics[EfiReservedMemoryType].BaseAddress    = BinBase;
+  Statistics[EfiReservedMemoryType].MaximumAddress = BinBase + (2 * Granularity);
+  Statistics[EfiReservedMemoryType].NumberOfPages  = (UINT32)(2 * Pages);
+  PrivateData.MemoryTypeStatistics                 = Statistics;
+  PrivateData.MemoryTypeInformationInitialized     = TRUE;
+
+  ASSERT_EQ (PeiAllocatePages (PeiServices (), EfiReservedMemoryType, Pages, &Memory), EFI_SUCCESS);
+  EXPECT_EQ (Memory, BinBase + Granularity);
+  EXPECT_EQ (Statistics[EfiReservedMemoryType].MaximumAddress, BinBase + Granularity);
+  EXPECT_EQ (UnusedHob.AllocDescriptor.MemoryBaseAddress, Memory);
+  EXPECT_EQ (HobList.EfiFreeMemoryTop, PhitTop);
+
+  UnusedHob.Header.HobType = EFI_HOB_TYPE_UNUSED;
+  ASSERT_EQ (PeiAllocatePages (PeiServices (), EfiReservedMemoryType, Pages, &Memory), EFI_SUCCESS);
+  EXPECT_EQ (Memory, BinBase);
+  EXPECT_EQ (Statistics[EfiReservedMemoryType].MaximumAddress, BinBase);
+  EXPECT_EQ (HobList.EfiFreeMemoryTop, PhitTop);
+
+  UnusedHob.Header.HobType = EFI_HOB_TYPE_UNUSED;
+  ASSERT_EQ (PeiAllocatePages (PeiServices (), EfiReservedMemoryType, Pages, &Memory), EFI_SUCCESS);
+  EXPECT_EQ (Memory, PhitTop - Granularity);
+  EXPECT_EQ (Statistics[EfiReservedMemoryType].MaximumAddress, BinBase);
+  EXPECT_EQ (HobList.EfiFreeMemoryTop, Memory);
+}
+
+TEST_F (PeiMemoryServicesTest, Bin_ExhaustedPhitWithoutReusableHobReturnsError) {
+  EFI_MEMORY_TYPE_STATISTICS  Statistics[EfiMaxMemoryType + 1] = { };
+  EFI_PHYSICAL_ADDRESS        Memory;
+  EFI_PHYSICAL_ADDRESS        BinTop;
+
+  BinTop                                           = FREE_MEMORY_TOP + (4 * RUNTIME_PAGE_ALLOCATION_GRANULARITY);
+  Statistics[EfiReservedMemoryType].BaseAddress    = FREE_MEMORY_TOP + RUNTIME_PAGE_ALLOCATION_GRANULARITY;
+  Statistics[EfiReservedMemoryType].MaximumAddress = BinTop;
+  Statistics[EfiReservedMemoryType].NumberOfPages  = (UINT32)EFI_SIZE_TO_PAGES (3 * RUNTIME_PAGE_ALLOCATION_GRANULARITY);
+  PrivateData.MemoryTypeStatistics                 = Statistics;
+  PrivateData.MemoryTypeInformationInitialized     = TRUE;
+  UnusedHob.Header.HobType                         = EFI_HOB_TYPE_END_OF_HOB_LIST;
+
+  for (UINTN HobSpace = 0; HobSpace < sizeof (EFI_HOB_MEMORY_ALLOCATION); HobSpace++) {
+    HobList.EfiFreeMemoryBottom = HobList.EfiFreeMemoryTop - HobSpace;
+    Memory                      = 0;
+
+    EXPECT_EQ (PeiAllocatePages (PeiServices (), EfiReservedMemoryType, 1, &Memory), EFI_OUT_OF_RESOURCES);
+    EXPECT_EQ (Memory, (EFI_PHYSICAL_ADDRESS)0);
+    EXPECT_EQ (Statistics[EfiReservedMemoryType].MaximumAddress, BinTop);
+    EXPECT_EQ (HobList.EfiFreeMemoryTop, FREE_MEMORY_TOP);
+    EXPECT_EQ (HobList.EfiFreeMemoryBottom, FREE_MEMORY_TOP - HobSpace);
+  }
+}
+
+TEST_F (PeiMemoryServicesTest, Bin_ExhaustedPhitCanReuseAllocationHob) {
+  EFI_MEMORY_TYPE_STATISTICS  Statistics[EfiMaxMemoryType + 1] = { };
+  EFI_PHYSICAL_ADDRESS        Memory;
+  EFI_PHYSICAL_ADDRESS        BinTop;
+
+  BinTop                                           = FREE_MEMORY_TOP + (4 * RUNTIME_PAGE_ALLOCATION_GRANULARITY);
+  Statistics[EfiReservedMemoryType].BaseAddress    = FREE_MEMORY_TOP + RUNTIME_PAGE_ALLOCATION_GRANULARITY;
+  Statistics[EfiReservedMemoryType].MaximumAddress = BinTop;
+  Statistics[EfiReservedMemoryType].NumberOfPages  = (UINT32)EFI_SIZE_TO_PAGES (3 * RUNTIME_PAGE_ALLOCATION_GRANULARITY);
+  PrivateData.MemoryTypeStatistics                 = Statistics;
+  PrivateData.MemoryTypeInformationInitialized     = TRUE;
+  HobList.EfiFreeMemoryBottom                      = HobList.EfiFreeMemoryTop;
+
+  ASSERT_EQ (PeiAllocatePages (PeiServices (), EfiReservedMemoryType, 1, &Memory), EFI_SUCCESS);
+  EXPECT_EQ (Memory, BinTop - RUNTIME_PAGE_ALLOCATION_GRANULARITY);
+  EXPECT_EQ (Statistics[EfiReservedMemoryType].MaximumAddress, Memory);
+  EXPECT_EQ (UnusedHob.Header.HobType, EFI_HOB_TYPE_MEMORY_ALLOCATION);
+  EXPECT_EQ (UnusedHob.AllocDescriptor.MemoryBaseAddress, Memory);
+  EXPECT_EQ (UnusedHob.AllocDescriptor.MemoryLength, (UINT64)RUNTIME_PAGE_ALLOCATION_GRANULARITY);
+  EXPECT_EQ (HobList.EfiFreeMemoryTop, FREE_MEMORY_TOP);
+  EXPECT_EQ (HobList.EfiFreeMemoryBottom, FREE_MEMORY_TOP);
+}
+
+TEST_F (PeiMemoryServicesTest, Bin_InvalidRangeFallsBackWithoutUnderflow) {
+  EFI_MEMORY_TYPE_STATISTICS  Statistics[EfiMaxMemoryType + 1] = { };
+  EFI_PHYSICAL_ADDRESS        Memory;
+  EFI_PHYSICAL_ADDRESS        PhitTop;
+
+  PhitTop                                      = HobList.EfiFreeMemoryTop;
+  Statistics[EfiLoaderData].BaseAddress        = FREE_MEMORY_TOP + (2 * DEFAULT_PAGE_ALLOCATION_GRANULARITY);
+  Statistics[EfiLoaderData].MaximumAddress     = FREE_MEMORY_TOP - 1;
+  Statistics[EfiLoaderData].NumberOfPages      = 1;
+  PrivateData.MemoryTypeStatistics             = Statistics;
+  PrivateData.MemoryTypeInformationInitialized = TRUE;
+
+  ASSERT_EQ (PeiAllocatePages (PeiServices (), EfiLoaderData, 1, &Memory), EFI_SUCCESS);
+  EXPECT_EQ (Memory, PhitTop - DEFAULT_PAGE_ALLOCATION_GRANULARITY);
+  EXPECT_EQ (Statistics[EfiLoaderData].MaximumAddress, FREE_MEMORY_TOP - 1);
+}
+
+TEST_F (PeiMemoryServicesTest, Bin_PaddingCursorSavedBeforeFallback) {
+  EFI_MEMORY_TYPE_STATISTICS  Statistics[EfiMaxMemoryType + 1] = { };
+  EFI_PHYSICAL_ADDRESS        Memory;
+  EFI_PHYSICAL_ADDRESS        BinBase;
+  EFI_PHYSICAL_ADDRESS        PhitTop;
+  UINTN                       Granularity;
+  UINTN                       Pages;
+
+  Granularity = RUNTIME_PAGE_ALLOCATION_GRANULARITY;
+  if (Granularity == EFI_PAGE_SIZE) {
+    GTEST_SKIP ();
+  }
+
+  Pages                                                               = EFI_SIZE_TO_PAGES (Granularity);
+  BinBase                                                             = FREE_MEMORY_TOP + Granularity;
+  PhitTop                                                             = HobList.EfiFreeMemoryTop;
+  HobList.EfiFreeMemoryBottom                                         = PhitTop - (4 * Granularity);
+  Statistics[EfiReservedMemoryType].BaseAddress                       = BinBase;
+  Statistics[EfiReservedMemoryType].MaximumAddress                    = BinBase + Granularity + EFI_PAGE_SIZE;
+  Statistics[EfiReservedMemoryType].NumberOfPages                     = (UINT32)(Pages + 1);
+  PrivateData.MemoryTypeStatistics                                    = Statistics;
+  PrivateData.MemoryTypeInformationInitialized                        = TRUE;
+  AddFreeRange (BinBase + Granularity, EFI_PAGE_SIZE)->Header.HobType = EFI_HOB_TYPE_UNUSED;
+
+  ASSERT_EQ (PeiAllocatePages (PeiServices (), EfiReservedMemoryType, 2 * Pages, &Memory), EFI_SUCCESS);
+  EXPECT_EQ (Memory, PhitTop - (2 * Granularity));
+  EXPECT_EQ (Statistics[EfiReservedMemoryType].MaximumAddress, BinBase + Granularity);
 }
 
 /**

@@ -433,7 +433,7 @@ ConvertMemoryAllocationHobs (
   @param[in] MemoryType         The type of memory allocated by this HOB.
 
 **/
-VOID
+EFI_STATUS
 InternalBuildMemoryAllocationHob (
   IN CONST EFI_PEI_SERVICES  **PeiServices,
   IN EFI_PHYSICAL_ADDRESS    BaseAddress,
@@ -448,7 +448,7 @@ InternalBuildMemoryAllocationHob (
 
   if (PeiServices == NULL) {
     ASSERT (PeiServices != NULL);
-    return;
+    return EFI_INVALID_PARAMETER;
   }
 
   PrivateData = PEI_CORE_INSTANCE_FROM_PS_THIS (PeiServices);
@@ -481,8 +481,7 @@ InternalBuildMemoryAllocationHob (
         Status,
         MemoryAllocationHob
         ));
-      ASSERT (FALSE);
-      return;
+      return EFI_ERROR (Status) ? Status : EFI_OUT_OF_RESOURCES;
     }
   }
 
@@ -507,11 +506,16 @@ InternalBuildMemoryAllocationHob (
   // Zero the reserved space to match HOB spec
   //
   ZeroMem (MemoryAllocationHob->AllocDescriptor.Reserved, sizeof (MemoryAllocationHob->AllocDescriptor.Reserved));
+  return EFI_SUCCESS;
 }
 
 /**
   Update or split memory allocation HOB for memory pages allocate and free.
 
+  On failure, the range retains its original memory type, but may be split
+  across multiple non-overlapping HOBs.
+
+  @param[in]      PeiServices           Pointer to the PEI Services table.
   @param[in, out] MemoryAllocationHob   Pointer to the memory allocation HOB
                                         that needs to be updated or split.
                                         On output, it will be filled with
@@ -521,8 +525,11 @@ InternalBuildMemoryAllocationHob (
   @param[in]      MemoryType            EfiConventionalMemory for pages free,
                                         others for pages allocate.
 
+  @retval EFI_SUCCESS                   The memory allocation HOB was updated.
+  @retval EFI_OUT_OF_RESOURCES          A HOB needed to split the range could not be created.
+
 **/
-VOID
+EFI_STATUS
 UpdateOrSplitMemoryAllocationHob (
   IN CONST EFI_PEI_SERVICES         **PeiServices,
   IN OUT EFI_HOB_MEMORY_ALLOCATION  *MemoryAllocationHob,
@@ -531,30 +538,40 @@ UpdateOrSplitMemoryAllocationHob (
   IN EFI_MEMORY_TYPE                MemoryType
   )
 {
+  EFI_STATUS  Status;
+
   if ((Memory + Bytes) <
       (MemoryAllocationHob->AllocDescriptor.MemoryBaseAddress + MemoryAllocationHob->AllocDescriptor.MemoryLength))
   {
     //
     // Last pages need to be split out.
     //
-    InternalBuildMemoryAllocationHob (
-      PeiServices,
-      Memory + Bytes,
-      (MemoryAllocationHob->AllocDescriptor.MemoryBaseAddress + MemoryAllocationHob->AllocDescriptor.MemoryLength) - (Memory + Bytes),
-      MemoryAllocationHob->AllocDescriptor.MemoryType
-      );
+    Status = InternalBuildMemoryAllocationHob (
+               PeiServices,
+               Memory + Bytes,
+               (MemoryAllocationHob->AllocDescriptor.MemoryBaseAddress + MemoryAllocationHob->AllocDescriptor.MemoryLength) - (Memory + Bytes),
+               MemoryAllocationHob->AllocDescriptor.MemoryType
+               );
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+
+    MemoryAllocationHob->AllocDescriptor.MemoryLength = Memory + Bytes - MemoryAllocationHob->AllocDescriptor.MemoryBaseAddress;
   }
 
   if (Memory > MemoryAllocationHob->AllocDescriptor.MemoryBaseAddress) {
     //
     // First pages need to be split out.
     //
-    InternalBuildMemoryAllocationHob (
-      PeiServices,
-      MemoryAllocationHob->AllocDescriptor.MemoryBaseAddress,
-      Memory - MemoryAllocationHob->AllocDescriptor.MemoryBaseAddress,
-      MemoryAllocationHob->AllocDescriptor.MemoryType
-      );
+    Status = InternalBuildMemoryAllocationHob (
+               PeiServices,
+               MemoryAllocationHob->AllocDescriptor.MemoryBaseAddress,
+               Memory - MemoryAllocationHob->AllocDescriptor.MemoryBaseAddress,
+               MemoryAllocationHob->AllocDescriptor.MemoryType
+               );
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
   }
 
   //
@@ -563,6 +580,7 @@ UpdateOrSplitMemoryAllocationHob (
   MemoryAllocationHob->AllocDescriptor.MemoryBaseAddress = Memory;
   MemoryAllocationHob->AllocDescriptor.MemoryLength      = Bytes;
   MemoryAllocationHob->AllocDescriptor.MemoryType        = MemoryType;
+  return EFI_SUCCESS;
 }
 
 /**
@@ -648,6 +666,7 @@ MergeFreeMemoryInMemoryAllocationHob (
 
   @retval EFI_SUCCESS           The memory range was successfully allocated.
   @retval EFI_NOT_FOUND         No memory allocation HOB with big enough free memory found.
+  @retval EFI_OUT_OF_RESOURCES  A HOB needed to split the free range could not be created.
 
 **/
 EFI_STATUS
@@ -665,6 +684,7 @@ FindFreeMemoryFromMemoryAllocationHob (
   UINT64                     BestFitMemoryLength;
   EFI_PHYSICAL_ADDRESS       BaseAddress;
   EFI_PHYSICAL_ADDRESS       CandidateAddress;
+  EFI_STATUS                 Status;
 
   Bytes = LShiftU64 (Pages, EFI_PAGE_SHIFT);
 
@@ -703,7 +723,11 @@ FindFreeMemoryFromMemoryAllocationHob (
   }
 
   if (MemoryAllocationHob != NULL) {
-    UpdateOrSplitMemoryAllocationHob (PeiServices, MemoryAllocationHob, BaseAddress, Bytes, MemoryType);
+    Status = UpdateOrSplitMemoryAllocationHob (PeiServices, MemoryAllocationHob, BaseAddress, Bytes, MemoryType);
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+
     *Memory = BaseAddress;
     return EFI_SUCCESS;
   } else {
@@ -755,6 +779,7 @@ PeiAllocatePages (
   EFI_PHYSICAL_ADDRESS  *FreeMemoryTop;
   EFI_PHYSICAL_ADDRESS  *FreeMemoryBottom;
   BOOLEAN               AllocatingFromBin;
+  UINTN                 HobSpace;
   UINTN                 RemainingPages;
   UINTN                 RemainingMemory;
   UINTN                 Granularity;
@@ -776,6 +801,7 @@ PeiAllocatePages (
 
   RemainingPages    = 0;
   AllocatingFromBin = FALSE;
+  HobSpace          = sizeof (EFI_HOB_MEMORY_ALLOCATION);
 
   Granularity = DEFAULT_PAGE_ALLOCATION_GRANULARITY;
 
@@ -816,6 +842,7 @@ PeiAllocatePages (
     // of 0 means the memory type is using the default bin, which is the PHIT here.
     if (PrivateData->MemoryTypeInformationInitialized && (PrivateData->MemoryTypeStatistics[MemoryType].MaximumAddress != 0)) {
       AllocatingFromBin = TRUE;
+      HobSpace          = 0;
       FreeMemoryTop     = &(PrivateData->MemoryTypeStatistics[MemoryType].MaximumAddress);
       FreeMemoryBottom  = &(PrivateData->MemoryTypeStatistics[MemoryType].BaseAddress);
     } else {
@@ -864,6 +891,7 @@ PeiAllocatePages (
         // Try the default bin before searching memory allocation HOBs
         //
         AllocatingFromBin = FALSE;
+        HobSpace          = sizeof (EFI_HOB_MEMORY_ALLOCATION);
         FreeMemoryTop     = &(Hob.HandoffInformationTable->EfiFreeMemoryTop);
         FreeMemoryBottom  = &(Hob.HandoffInformationTable->EfiFreeMemoryBottom);
         continue;
@@ -878,12 +906,17 @@ PeiAllocatePages (
       // Create a memory allocation HOB to cover
       // the pages that we will lose to rounding
       //
-      InternalBuildMemoryAllocationHob (
-        PeiServices,
-        *(FreeMemoryTop),
-        Padding & ~(UINTN)EFI_PAGE_MASK,
-        EfiConventionalMemory
-        );
+      Status = InternalBuildMemoryAllocationHob (
+                 PeiServices,
+                 *(FreeMemoryTop),
+                 Padding & ~(UINTN)EFI_PAGE_MASK,
+                 EfiConventionalMemory
+                 );
+      if (EFI_ERROR (Status)) {
+        *(FreeMemoryTop) += Padding;
+        return Status;
+      }
+
       if (!PrivateData->PeiMemoryInstalled) {
         //
         // The padding HOB is reusable, so set the hint to search free HOBs
@@ -906,7 +939,7 @@ PeiAllocatePages (
     Pages = ALIGN_VALUE (Pages, EFI_SIZE_TO_PAGES (Granularity));
     if ((RemainingPages > Pages) ||
         ((RemainingPages == Pages) &&
-         ((RemainingMemory & EFI_PAGE_MASK) >= sizeof (EFI_HOB_MEMORY_ALLOCATION))))
+         ((RemainingMemory & EFI_PAGE_MASK) >= HobSpace)))
     {
       //
       // Update the PHIT to reflect the memory usage
@@ -914,20 +947,20 @@ PeiAllocatePages (
       *(FreeMemoryTop) -= Pages * EFI_PAGE_SIZE;
 
       //
-      // Update the value for the caller
-      //
-      *Memory = *(FreeMemoryTop);
-
-      //
       // Create a memory allocation HOB.
       //
-      InternalBuildMemoryAllocationHob (
-        PeiServices,
-        *(FreeMemoryTop),
-        Pages * EFI_PAGE_SIZE,
-        MemoryType
-        );
+      Status = InternalBuildMemoryAllocationHob (
+                 PeiServices,
+                 *(FreeMemoryTop),
+                 Pages * EFI_PAGE_SIZE,
+                 MemoryType
+                 );
+      if (EFI_ERROR (Status)) {
+        *(FreeMemoryTop) += Pages * EFI_PAGE_SIZE;
+        return Status;
+      }
 
+      *Memory = *(FreeMemoryTop);
       return EFI_SUCCESS;
     }
 
@@ -938,6 +971,7 @@ PeiAllocatePages (
       // Try to the default bin before searching memory allocation HOBs
       //
       AllocatingFromBin = FALSE;
+      HobSpace          = sizeof (EFI_HOB_MEMORY_ALLOCATION);
       FreeMemoryTop     = &(Hob.HandoffInformationTable->EfiFreeMemoryTop);
       FreeMemoryBottom  = &(Hob.HandoffInformationTable->EfiFreeMemoryBottom);
       continue;
@@ -1038,6 +1072,7 @@ FreeMemoryAllocationHob (
   @retval EFI_INVALID_PARAMETER Memory is not a page-aligned address or Pages is invalid.
   @retval EFI_NOT_FOUND         The requested memory pages were not allocated with
                                 AllocatePages().
+  @retval EFI_OUT_OF_RESOURCES  A HOB needed to split the allocated range could not be created.
 
 **/
 EFI_STATUS
@@ -1054,6 +1089,7 @@ PeiFreePages (
   UINT64                     End;
   EFI_PEI_HOB_POINTERS       Hob;
   EFI_HOB_MEMORY_ALLOCATION  *MemoryAllocationHob;
+  EFI_STATUS                 Status;
 
   Bytes = LShiftU64 (Pages, EFI_PAGE_SHIFT);
   Start = Memory;
@@ -1092,7 +1128,11 @@ PeiFreePages (
   }
 
   if (MemoryAllocationHob != NULL) {
-    UpdateOrSplitMemoryAllocationHob (PeiServices, MemoryAllocationHob, Memory, Bytes, EfiConventionalMemory);
+    Status = UpdateOrSplitMemoryAllocationHob (PeiServices, MemoryAllocationHob, Memory, Bytes, EfiConventionalMemory);
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+
     FreeMemoryAllocationHob (PrivateData, MemoryAllocationHob);
     if (!PrivateData->PeiMemoryInstalled) {
       //
