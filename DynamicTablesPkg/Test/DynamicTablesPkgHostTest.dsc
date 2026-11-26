@@ -24,6 +24,7 @@
 [LibraryClasses]
   AcpiHelperLib|DynamicTablesPkg/Library/Common/AcpiHelperLib/AcpiHelperLib.inf
   AcpiLib|EmbeddedPkg/Library/AcpiLib/AcpiLib.inf
+  AmlGoogleTestLib|DynamicTablesPkg/Test/Library/GoogleTest/AmlGoogleTestLib/AmlGoogleTestLib.inf
   AmlLib|DynamicTablesPkg/Library/Common/AmlLib/AmlLib.inf
   CmObjHelperLib|DynamicTablesPkg/Library/Common/CmObjHelperLib/CmObjHelperLib.inf
   MetadataHandlerLib|DynamicTablesPkg/Library/Common/MetadataHandlerLib/MetadataHandlerLib.inf
@@ -35,6 +36,7 @@
   DynamicTablesPkg/Library/Common/CmObjHelperLib/CmObjHelperLib.inf
   DynamicTablesPkg/Library/Common/MetadataHandlerLib/MetadataHandlerLib.inf
   DynamicTablesPkg/Library/Common/MetadataObjLib/MetadataObjLib.inf
+  DynamicTablesPkg/Test/Library/GoogleTest/AmlGoogleTestLib/AmlGoogleTestLib.inf
 
   DynamicTablesPkg/Library/Acpi/Common/AcpiDbg2Lib/GoogleTest/Dbg2GeneratorGoogleTest.inf {
     <LibraryClasses>
