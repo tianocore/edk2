@@ -47,6 +47,84 @@ GET_OBJECT_LIST (
   CM_ARCH_COMMON_PCC_SUBSPACE_TYPE3_INFO
   );
 
+GET_OBJECT_LIST (
+  EObjNameSpaceArm,
+  EArmObjMpamInterruptInfo,
+  CM_ARM_MPAM_INTERRUPT_INFO
+  );
+
+/**
+  Resolve an optional wired MPAM interrupt without processor affinity.
+
+  @param [in]  CfgMgrProtocol  Configuration Manager protocol.
+  @param [in]  InterruptToken  Token identifying the interrupt, or
+                               CM_NULL_TOKEN if absent.
+  @param [out] Gsiv            Wired interrupt GSIV, or zero if absent.
+  @param [out] Flags           MPAM interrupt flags.
+
+  @retval EFI_SUCCESS           The interrupt was resolved.
+  @retval EFI_INVALID_PARAMETER The interrupt information is invalid.
+  @retval EFI_UNSUPPORTED       Interrupt affinity is requested.
+  @retval Others                Configuration Manager lookup failed.
+**/
+STATIC
+EFI_STATUS
+EFIAPI
+GetMpamWiredInterrupt (
+  IN  CONST EDKII_CONFIGURATION_MANAGER_PROTOCOL  *CONST   CfgMgrProtocol,
+  IN  CONST CM_OBJECT_TOKEN                                InterruptToken,
+  OUT       UINT32                                 *CONST  Gsiv,
+  OUT       UINT32                                 *CONST  Flags
+  )
+{
+  EFI_STATUS                  Status;
+  CM_ARM_MPAM_INTERRUPT_INFO  *InterruptInfo;
+  UINT32                      InterruptCount;
+
+  if ((CfgMgrProtocol == NULL) || (Gsiv == NULL) || (Flags == NULL)) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  *Gsiv  = 0;
+  *Flags = 0;
+  if (InterruptToken == CM_NULL_TOKEN) {
+    return EFI_SUCCESS;
+  }
+
+  Status = GetEArmObjMpamInterruptInfo (
+             CfgMgrProtocol,
+             InterruptToken,
+             &InterruptInfo,
+             &InterruptCount
+             );
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  if ((InterruptInfo == NULL) || (InterruptCount != 1) ||
+      (InterruptInfo->Gsiv == 0) ||
+      (InterruptInfo->EdgeTriggered > TRUE))
+  {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  if (InterruptInfo->AffinityToken != CM_NULL_TOKEN) {
+    return EFI_UNSUPPORTED;
+  }
+
+  if (InterruptInfo->ProcessorContainerAffinity != FALSE) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  *Gsiv = InterruptInfo->Gsiv;
+  if (InterruptInfo->EdgeTriggered) {
+    *Flags = EFI_ACPI_MPAM_INTERRUPT_EDGE_TRIGGERED <<
+             EFI_ACPI_MPAM_INTERRUPT_MODE_SHIFT;
+  }
+
+  return EFI_SUCCESS;
+}
+
 /**
   Resolve an MPAM PCC interface to a PCCT Type 3 subspace ID.
 
@@ -137,6 +215,10 @@ ValidateAndSizeMpamMscs (
   UINT32                             ResourceIndex;
   UINT32                             PreviousMsc;
   UINT32                             ResourceCount;
+  UINT32                             OverflowGsiv;
+  UINT32                             OverflowFlags;
+  UINT32                             ErrorGsiv;
+  UINT32                             ErrorFlags;
   UINT32                             DependencyCount;
   UINTN                              NodeSize;
   UINTN                              Size;
@@ -205,11 +287,28 @@ ValidateAndSizeMpamMscs (
         return EFI_UNSUPPORTED;
     }
 
-    if ((MscInfo[MscIndex].OverflowInterruptToken != CM_NULL_TOKEN) ||
-        (MscInfo[MscIndex].ErrorInterruptToken != CM_NULL_TOKEN) ||
-        (MscInfo[MscIndex].LinkedDeviceToken != CM_NULL_TOKEN))
-    {
+    if (MscInfo[MscIndex].LinkedDeviceToken != CM_NULL_TOKEN) {
       Status = EFI_UNSUPPORTED;
+      return Status;
+    }
+
+    Status = GetMpamWiredInterrupt (
+               CfgMgrProtocol,
+               MscInfo[MscIndex].OverflowInterruptToken,
+               &OverflowGsiv,
+               &OverflowFlags
+               );
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+
+    Status = GetMpamWiredInterrupt (
+               CfgMgrProtocol,
+               MscInfo[MscIndex].ErrorInterruptToken,
+               &ErrorGsiv,
+               &ErrorFlags
+               );
+    if (EFI_ERROR (Status)) {
       return Status;
     }
 
@@ -517,6 +616,10 @@ WriteMpamMscs (
   EFI_ACPI_MPAM_MSC_RESOURCE                      *ResourceNode;
   EFI_ACPI_MPAM_FUNCTIONAL_DEPENDENCY_DESCRIPTOR  *DependencyNode;
   UINT32                                          ResourceCount;
+  UINT32                                          OverflowGsiv;
+  UINT32                                          OverflowFlags;
+  UINT32                                          ErrorGsiv;
+  UINT32                                          ErrorFlags;
   UINT32                                          ProducerCount;
   UINT32                                          DependencyCount;
   UINT32                                          MscIndex;
@@ -556,6 +659,31 @@ WriteMpamMscs (
     } else {
       MscNode->BaseAddress = MscInfo[MscIndex].BaseAddress;
     }
+
+    Status = GetMpamWiredInterrupt (
+               CfgMgrProtocol,
+               MscInfo[MscIndex].OverflowInterruptToken,
+               &OverflowGsiv,
+               &OverflowFlags
+               );
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+
+    Status = GetMpamWiredInterrupt (
+               CfgMgrProtocol,
+               MscInfo[MscIndex].ErrorInterruptToken,
+               &ErrorGsiv,
+               &ErrorFlags
+               );
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+
+    MscNode->OverflowInterrupt      = OverflowGsiv;
+    MscNode->OverflowInterruptFlags = OverflowFlags;
+    MscNode->ErrorInterrupt         = ErrorGsiv;
+    MscNode->ErrorInterruptFlags    = ErrorFlags;
 
     ResourceInfo  = NULL;
     ResourceCount = 0;
