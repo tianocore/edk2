@@ -24,6 +24,7 @@
   MdePkg/MdePkg.dec
 
 [LibraryClasses]
+  BaseMemoryLib
   CmObjHelperLib
   DebugLib
   MemoryAllocationLib

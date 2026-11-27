@@ -18,6 +18,7 @@
 #include <IndustryStandard/Acpi66.h>
 #include <IndustryStandard/IoRemappingTable.h>
 #include <IndustryStandard/Mpam.h>
+#include <Library/BaseMemoryLib.h>
 #include <Library/CmObjHelperLib.h>
 #include <Library/DebugLib.h>
 #include <Library/MemoryAllocationLib.h>
@@ -95,6 +96,23 @@ GET_OBJECT_LIST (
   EArmObjSmmuV3,
   CM_ARM_SMMUV3_NODE
   );
+
+GET_OBJECT_LIST (
+  EObjNameSpaceArchCommon,
+  EArchCommonObjGenericInitiatorAffinityInfo,
+  CM_ARCH_COMMON_GENERIC_INITIATOR_AFFINITY_INFO
+  );
+
+GET_OBJECT_LIST (
+  EObjNameSpaceArm,
+  EArmObjMpamInterconnectDescriptor,
+  CM_ARM_MPAM_INTERCONNECT_DESCRIPTOR
+  );
+
+STATIC CONST EFI_GUID  mMpamInterconnectDescriptorTableGuid = {
+  0xFE2BD645, 0x033B, 0x49E6,
+  { 0x94,     0x79,   0x2E,  0x0B,0x8B, 0x21, 0xD1, 0xCD }
+};
 
 #define MPAM_GIC_PPI_FIRST           16
 #define MPAM_GIC_PPI_LAST            31
@@ -589,6 +607,148 @@ GetMpamSmmuIdentifier (
 }
 
 /**
+  Resolve a NUMA endpoint used by an enabled SRAT affinity entry.
+
+  @param [in]  CfgMgrProtocol       Configuration Manager protocol.
+  @param [in]  ProximityDomainToken Token identifying the proximity domain.
+  @param [out] ProximityDomain      Resolved proximity domain ID.
+
+  @retval EFI_SUCCESS           The NUMA endpoint was resolved.
+  @retval EFI_INVALID_PARAMETER An input is invalid.
+  @retval EFI_NOT_FOUND         SRAT or an enabled affinity entry is absent.
+  @retval Others                Configuration Manager lookup failed.
+**/
+STATIC
+EFI_STATUS
+EFIAPI
+GetMpamNumaProximityDomain (
+  IN  CONST EDKII_CONFIGURATION_MANAGER_PROTOCOL  *CONST   CfgMgrProtocol,
+  IN  CONST CM_OBJECT_TOKEN                                ProximityDomainToken,
+  OUT       UINT32                                 *CONST  ProximityDomain
+  )
+{
+  EFI_STATUS                                      Status;
+  CM_ARM_GICC_INFO                                *GicCInfo;
+  CM_ARCH_COMMON_GENERIC_INITIATOR_AFFINITY_INFO  *GenericInitiatorInfo;
+  UINT32                                          GicCCount;
+  UINT32                                          GenericInitiatorCount;
+  UINT32                                          AffinityDomain;
+  UINT32                                          Index;
+
+  if ((CfgMgrProtocol == NULL) ||
+      (ProximityDomainToken == CM_NULL_TOKEN) ||
+      (ProximityDomain == NULL))
+  {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  if (!CheckAcpiTablePresent (CfgMgrProtocol, EStdAcpiTableIdSrat)) {
+    return EFI_NOT_FOUND;
+  }
+
+  Status = GetProximityDomainId (
+             CfgMgrProtocol,
+             0,
+             ProximityDomainToken,
+             ProximityDomain
+             );
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  Status = GetMpamMemoryProximityDomain (
+             CfgMgrProtocol,
+             ProximityDomainToken,
+             &AffinityDomain
+             );
+  if (Status == EFI_SUCCESS) {
+    return EFI_SUCCESS;
+  }
+
+  if (Status != EFI_NOT_FOUND) {
+    return Status;
+  }
+
+  GicCInfo  = NULL;
+  GicCCount = 0;
+  Status    = GetEArmObjGicCInfo (
+                CfgMgrProtocol,
+                CM_NULL_TOKEN,
+                &GicCInfo,
+                &GicCCount
+                );
+  if (EFI_ERROR (Status) && (Status != EFI_NOT_FOUND)) {
+    return Status;
+  }
+
+  if ((GicCInfo == NULL) && (GicCCount != 0)) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  for (Index = 0; Index < GicCCount; Index++) {
+    if ((GicCInfo[Index].AffinityFlags &
+         EFI_ACPI_6_6_GICC_ENABLED) == 0)
+    {
+      continue;
+    }
+
+    Status = GetProximityDomainId (
+               CfgMgrProtocol,
+               GicCInfo[Index].ProximityDomain,
+               GicCInfo[Index].ProximityDomainToken,
+               &AffinityDomain
+               );
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+
+    if (AffinityDomain == *ProximityDomain) {
+      return EFI_SUCCESS;
+    }
+  }
+
+  GenericInitiatorInfo  = NULL;
+  GenericInitiatorCount = 0;
+  Status                = GetEArchCommonObjGenericInitiatorAffinityInfo (
+                            CfgMgrProtocol,
+                            CM_NULL_TOKEN,
+                            &GenericInitiatorInfo,
+                            &GenericInitiatorCount
+                            );
+  if (EFI_ERROR (Status) && (Status != EFI_NOT_FOUND)) {
+    return Status;
+  }
+
+  if ((GenericInitiatorInfo == NULL) && (GenericInitiatorCount != 0)) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  for (Index = 0; Index < GenericInitiatorCount; Index++) {
+    if ((GenericInitiatorInfo[Index].Flags &
+         EFI_ACPI_6_6_GENERIC_INITIATOR_AFFINITY_STRUCTURE_ENABLED) == 0)
+    {
+      continue;
+    }
+
+    Status = GetProximityDomainId (
+               CfgMgrProtocol,
+               GenericInitiatorInfo[Index].ProximityDomain,
+               GenericInitiatorInfo[Index].ProximityDomainToken,
+               &AffinityDomain
+               );
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+
+    if (AffinityDomain == *ProximityDomain) {
+      return EFI_SUCCESS;
+    }
+  }
+
+  return EFI_NOT_FOUND;
+}
+
+/**
   Validate the MSCs and resources and calculate the MPAM table size.
 
   @param [in]  CfgMgrProtocol  Configuration Manager protocol.
@@ -614,28 +774,33 @@ ValidateAndSizeMpamMscs (
   OUT       UINTN                                           *TotalResources
   )
 {
-  EFI_STATUS                         Status;
-  CM_ARM_MPAM_RESOURCE_INFO          *ResourceInfo;
-  CM_ARM_MPAM_FUNCTIONAL_DEPENDENCY  *DependencyInfo;
-  UINT32                             MscIndex;
-  UINT32                             ResourceIndex;
-  UINT32                             PreviousMsc;
-  UINT32                             ResourceCount;
-  UINT32                             CacheId;
-  UINT32                             ProximityDomain;
-  UINT32                             SmmuIdentifier;
-  UINT32                             OverflowGsiv;
-  UINT32                             OverflowFlags;
-  UINT32                             OverflowAffinity;
-  UINT32                             ErrorGsiv;
-  UINT32                             ErrorFlags;
-  UINT32                             ErrorAffinity;
-  UINT32                             DependencyCount;
-  UINTN                              NodeSize;
-  UINTN                              Size;
-  UINTN                              ResourceTotal;
-  UINT32                             PccMscCount;
-  UINT8                              PccSubspaceId;
+  EFI_STATUS                           Status;
+  CM_ARM_MPAM_RESOURCE_INFO            *ResourceInfo;
+  CM_ARM_MPAM_FUNCTIONAL_DEPENDENCY    *DependencyInfo;
+  CM_ARM_MPAM_INTERCONNECT_DESCRIPTOR  *InterconnectInfo;
+  UINT32                               MscIndex;
+  UINT32                               ResourceIndex;
+  UINT32                               PreviousMsc;
+  UINT32                               ResourceCount;
+  UINT32                               CacheId;
+  UINT32                               ProximityDomain;
+  UINT32                               SmmuIdentifier;
+  UINT32                               OverflowGsiv;
+  UINT32                               OverflowFlags;
+  UINT32                               OverflowAffinity;
+  UINT32                               ErrorGsiv;
+  UINT32                               ErrorFlags;
+  UINT32                               ErrorAffinity;
+  UINT32                               DependencyCount;
+  UINT32                               InterconnectCount;
+  UINT32                               SourceId;
+  UINT32                               DestinationId;
+  UINT32                               InterconnectIndex;
+  UINTN                                NodeSize;
+  UINTN                                Size;
+  UINTN                                ResourceTotal;
+  UINT32                               PccMscCount;
+  UINT8                                PccSubspaceId;
 
   Size          = sizeof (EFI_ACPI_DESCRIPTION_HEADER);
   ResourceTotal = 0;
@@ -828,6 +993,71 @@ ValidateAndSizeMpamMscs (
 
           break;
 
+        case EFI_ACPI_MPAM_LOCATION_INTERCONNECT:
+          if ((ResourceInfo[ResourceIndex].LocatorToken != CM_NULL_TOKEN) ||
+              (ResourceInfo[ResourceIndex].InterconnectDescriptorToken ==
+               CM_NULL_TOKEN))
+          {
+            Status = EFI_INVALID_PARAMETER;
+            return Status;
+          }
+
+          Status = GetEArmObjMpamInterconnectDescriptor (
+                     CfgMgrProtocol,
+                     ResourceInfo[ResourceIndex].InterconnectDescriptorToken,
+                     &InterconnectInfo,
+                     &InterconnectCount
+                     );
+          if (EFI_ERROR (Status)) {
+            return Status;
+          }
+
+          if ((InterconnectInfo == NULL) || (InterconnectCount == 0)) {
+            Status = EFI_INVALID_PARAMETER;
+            return Status;
+          }
+
+          for (InterconnectIndex = 0;
+               InterconnectIndex < InterconnectCount;
+               InterconnectIndex++)
+          {
+            if ((InterconnectInfo[InterconnectIndex].LinkType !=
+                 EFI_ACPI_MPAM_LINK_TYPE_NUMA) ||
+                (InterconnectInfo[InterconnectIndex].SourceToken ==
+                 CM_NULL_TOKEN) ||
+                (InterconnectInfo[InterconnectIndex].DestinationToken ==
+                 CM_NULL_TOKEN))
+            {
+              Status = EFI_INVALID_PARAMETER;
+              return Status;
+            }
+
+            Status = GetMpamNumaProximityDomain (
+                       CfgMgrProtocol,
+                       InterconnectInfo[InterconnectIndex].SourceToken,
+                       &SourceId
+                       );
+            if (EFI_ERROR (Status)) {
+              return Status;
+            }
+
+            Status = GetMpamNumaProximityDomain (
+                       CfgMgrProtocol,
+                       InterconnectInfo[InterconnectIndex].DestinationToken,
+                       &DestinationId
+                       );
+            if (EFI_ERROR (Status)) {
+              return Status;
+            }
+
+            if (SourceId == DestinationId) {
+              Status = EFI_INVALID_PARAMETER;
+              return Status;
+            }
+          }
+
+          break;
+
         default:
           Status = EFI_UNSUPPORTED;
           return Status;
@@ -857,6 +1087,26 @@ ValidateAndSizeMpamMscs (
 
         NodeSize += DependencyCount *
                     sizeof (EFI_ACPI_MPAM_FUNCTIONAL_DEPENDENCY_DESCRIPTOR);
+      }
+
+      if (ResourceInfo[ResourceIndex].LocatorType ==
+          EFI_ACPI_MPAM_LOCATION_INTERCONNECT)
+      {
+        if ((NodeSize >
+             MAX_UINT16 -
+             sizeof (EFI_ACPI_MPAM_INTERCONNECT_DESCRIPTOR_TABLE)) ||
+            (InterconnectCount >
+             (MAX_UINT16 - NodeSize -
+              sizeof (EFI_ACPI_MPAM_INTERCONNECT_DESCRIPTOR_TABLE)) /
+             sizeof (EFI_ACPI_MPAM_INTERCONNECT_DESCRIPTOR)))
+        {
+          Status = EFI_INVALID_PARAMETER;
+          return Status;
+        }
+
+        NodeSize += sizeof (EFI_ACPI_MPAM_INTERCONNECT_DESCRIPTOR_TABLE) +
+                    (InterconnectCount *
+                     sizeof (EFI_ACPI_MPAM_INTERCONNECT_DESCRIPTOR));
       }
     }
 
@@ -1087,9 +1337,12 @@ WriteMpamMscs (
   CM_ARM_MPAM_RESOURCE_INFO                       *ResourceInfo;
   CM_ARM_MPAM_RESOURCE_INFO                       *ProducerInfo;
   CM_ARM_MPAM_FUNCTIONAL_DEPENDENCY               *DependencyInfo;
+  CM_ARM_MPAM_INTERCONNECT_DESCRIPTOR             *InterconnectInfo;
   EFI_ACPI_MPAM_MSC_NODE_REVISION_3               *MscNode;
   EFI_ACPI_MPAM_MSC_RESOURCE                      *ResourceNode;
   EFI_ACPI_MPAM_FUNCTIONAL_DEPENDENCY_DESCRIPTOR  *DependencyNode;
+  EFI_ACPI_MPAM_INTERCONNECT_DESCRIPTOR_TABLE     *InterconnectTable;
+  EFI_ACPI_MPAM_INTERCONNECT_DESCRIPTOR           *InterconnectNode;
   UINT32                                          ResourceCount;
   UINT32                                          CacheId;
   UINT32                                          ProximityDomain;
@@ -1102,11 +1355,17 @@ WriteMpamMscs (
   UINT32                                          ErrorAffinity;
   UINT32                                          ProducerCount;
   UINT32                                          DependencyCount;
+  UINT32                                          InterconnectCount;
+  UINT32                                          SourceId;
+  UINT32                                          DestinationId;
+  UINT32                                          InterconnectIndex;
   UINT32                                          MscIndex;
   UINT32                                          ResourceIndex;
   UINT32                                          DependencyIndex;
   UINT8                                           *Next;
   UINT8                                           *NodeStart;
+  UINT8                                           *ResourceCursor;
+  UINT8                                           *ResourceDataStart;
   UINT8                                           PccSubspaceId;
 
   Next = *Cursor;
@@ -1271,6 +1530,79 @@ WriteMpamMscs (
       }
     }
 
+    // Resource-specific data follows the complete list of resource nodes.
+    ResourceCursor    = NodeStart + sizeof (*MscNode);
+    ResourceDataStart = Next;
+    for (ResourceIndex = 0; ResourceIndex < ResourceCount; ResourceIndex++) {
+      ResourceNode    = (EFI_ACPI_MPAM_MSC_RESOURCE *)ResourceCursor;
+      ResourceCursor += sizeof (*ResourceNode) +
+                        (ResourceNode->NumFunctionalDependencies *
+                         sizeof (EFI_ACPI_MPAM_FUNCTIONAL_DEPENDENCY_DESCRIPTOR));
+
+      if (ResourceInfo[ResourceIndex].LocatorType !=
+          EFI_ACPI_MPAM_LOCATION_INTERCONNECT)
+      {
+        continue;
+      }
+
+      Status = GetEArmObjMpamInterconnectDescriptor (
+                 CfgMgrProtocol,
+                 ResourceInfo[ResourceIndex].InterconnectDescriptorToken,
+                 &InterconnectInfo,
+                 &InterconnectCount
+                 );
+      if (EFI_ERROR (Status)) {
+        return Status;
+      }
+
+      ResourceNode->Locator.InterconnectIfcLocator.InterconnectDescTblOff =
+        (UINT64)(Next - NodeStart);
+
+      InterconnectTable = (EFI_ACPI_MPAM_INTERCONNECT_DESCRIPTOR_TABLE *)Next;
+      CopyMem (
+        InterconnectTable->Signature,
+        &mMpamInterconnectDescriptorTableGuid,
+        sizeof (mMpamInterconnectDescriptorTableGuid)
+        );
+      InterconnectTable->NumDescriptors = InterconnectCount;
+      Next                             += sizeof (*InterconnectTable);
+
+      for (InterconnectIndex = 0;
+           InterconnectIndex < InterconnectCount;
+           InterconnectIndex++)
+      {
+        InterconnectNode = (EFI_ACPI_MPAM_INTERCONNECT_DESCRIPTOR *)Next;
+
+        Status = GetMpamNumaProximityDomain (
+                   CfgMgrProtocol,
+                   InterconnectInfo[InterconnectIndex].SourceToken,
+                   &SourceId
+                   );
+        if (EFI_ERROR (Status)) {
+          return Status;
+        }
+
+        Status = GetMpamNumaProximityDomain (
+                   CfgMgrProtocol,
+                   InterconnectInfo[InterconnectIndex].DestinationToken,
+                   &DestinationId
+                   );
+        if (EFI_ERROR (Status)) {
+          return Status;
+        }
+
+        InterconnectNode->SourceId      = SourceId;
+        InterconnectNode->DestinationId = DestinationId;
+        InterconnectNode->LinkType      = EFI_ACPI_MPAM_LINK_TYPE_NUMA;
+        Next                           += sizeof (*InterconnectNode);
+      }
+    }
+
+    if (ResourceCursor != ResourceDataStart) {
+      Status = EFI_INVALID_PARAMETER;
+      return Status;
+    }
+
     MscNode->Length = (UINT16)(Next - NodeStart);
   }
 
@@ -1280,7 +1612,7 @@ WriteMpamMscs (
 
 /**
   Build an MPAM revision 2 or 3 table from MMIO or PCC MSCs with unknown,
-  processor-cache, memory, or SMMU resource locators.
+  processor-cache, memory, SMMU, or NUMA interconnect resource locators.
 
   @param [in]  This            Pointer to the table generator.
   @param [in]  AcpiTableInfo   Pointer to the ACPI table information.
