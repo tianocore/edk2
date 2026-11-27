@@ -749,6 +749,111 @@ GetMpamNumaProximityDomain (
 }
 
 /**
+  Resolve a processor-container token to its explicit ACPI _UID.
+
+  @param [in]  CfgMgrProtocol  Configuration Manager protocol.
+  @param [in]  ContainerToken  Token identifying the processor container.
+  @param [out] Uid             Processor-container _UID.
+
+  @retval EFI_SUCCESS           The UID was resolved.
+  @retval EFI_INVALID_PARAMETER The token does not identify a container with
+                                an explicit UID.
+  @retval EFI_NOT_FOUND         CPU topology SSDT is not scheduled.
+  @retval Others                Configuration Manager lookup failed.
+**/
+STATIC
+EFI_STATUS
+EFIAPI
+GetMpamProcessorContainerUid (
+  IN  CONST EDKII_CONFIGURATION_MANAGER_PROTOCOL  *CONST   CfgMgrProtocol,
+  IN  CONST CM_OBJECT_TOKEN                                ContainerToken,
+  OUT       UINT32                                 *CONST  Uid
+  )
+{
+  EFI_STATUS                          Status;
+  CM_ARCH_COMMON_PROC_HIERARCHY_INFO  *ProcHierarchyInfo;
+  UINT32                              ProcHierarchyCount;
+
+  if ((CfgMgrProtocol == NULL) || (ContainerToken == CM_NULL_TOKEN) ||
+      (Uid == NULL))
+  {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  if (!CheckAcpiTablePresent (
+         CfgMgrProtocol,
+         EStdAcpiTableIdSsdtCpuTopology
+         ))
+  {
+    return EFI_NOT_FOUND;
+  }
+
+  Status = GetEArchCommonObjProcHierarchyInfo (
+             CfgMgrProtocol,
+             ContainerToken,
+             &ProcHierarchyInfo,
+             &ProcHierarchyCount
+             );
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  if ((ProcHierarchyInfo == NULL) || (ProcHierarchyCount != 1) ||
+      (ProcHierarchyInfo->Token != ContainerToken) ||
+      (ProcHierarchyInfo->AcpiIdObjectToken != CM_NULL_TOKEN) ||
+      ((ProcHierarchyInfo->Flags & BIT3) != 0) ||
+      !ProcHierarchyInfo->OverrideNameUidEnabled)
+  {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  *Uid = ProcHierarchyInfo->OverrideUid;
+  return EFI_SUCCESS;
+}
+
+/**
+  Resolve either kind of MPAM interconnect endpoint.
+
+  @param [in]  CfgMgrProtocol  Configuration Manager protocol.
+  @param [in]  LinkType        NUMA or PROC link type.
+  @param [in]  EndpointToken   Token identifying the endpoint.
+  @param [out] EndpointId      Proximity-domain ID or container _UID.
+
+  @retval EFI_SUCCESS           The endpoint was resolved.
+  @retval EFI_UNSUPPORTED       The link type is unsupported.
+  @retval Others                Endpoint validation or lookup failed.
+**/
+STATIC
+EFI_STATUS
+EFIAPI
+GetMpamInterconnectEndpointId (
+  IN  CONST EDKII_CONFIGURATION_MANAGER_PROTOCOL  *CONST   CfgMgrProtocol,
+  IN        UINT8                                          LinkType,
+  IN  CONST CM_OBJECT_TOKEN                                EndpointToken,
+  OUT       UINT32                                 *CONST  EndpointId
+  )
+{
+  switch (LinkType) {
+    case EFI_ACPI_MPAM_LINK_TYPE_NUMA:
+      return GetMpamNumaProximityDomain (
+               CfgMgrProtocol,
+               EndpointToken,
+               EndpointId
+               );
+
+    case EFI_ACPI_MPAM_LINK_TYPE_PROC:
+      return GetMpamProcessorContainerUid (
+               CfgMgrProtocol,
+               EndpointToken,
+               EndpointId
+               );
+
+    default:
+      return EFI_UNSUPPORTED;
+  }
+}
+
+/**
   Validate the MSCs and resources and calculate the MPAM table size.
 
   @param [in]  CfgMgrProtocol  Configuration Manager protocol.
@@ -795,7 +900,9 @@ ValidateAndSizeMpamMscs (
   UINT32                               InterconnectCount;
   UINT32                               SourceId;
   UINT32                               DestinationId;
+  UINT32                               PreviousSourceId;
   UINT32                               InterconnectIndex;
+  UINT32                               PreviousInterconnectIndex;
   UINTN                                NodeSize;
   UINTN                                Size;
   UINTN                                ResourceTotal;
@@ -1021,9 +1128,7 @@ ValidateAndSizeMpamMscs (
                InterconnectIndex < InterconnectCount;
                InterconnectIndex++)
           {
-            if ((InterconnectInfo[InterconnectIndex].LinkType !=
-                 EFI_ACPI_MPAM_LINK_TYPE_NUMA) ||
-                (InterconnectInfo[InterconnectIndex].SourceToken ==
+            if ((InterconnectInfo[InterconnectIndex].SourceToken ==
                  CM_NULL_TOKEN) ||
                 (InterconnectInfo[InterconnectIndex].DestinationToken ==
                  CM_NULL_TOKEN))
@@ -1032,8 +1137,9 @@ ValidateAndSizeMpamMscs (
               return Status;
             }
 
-            Status = GetMpamNumaProximityDomain (
+            Status = GetMpamInterconnectEndpointId (
                        CfgMgrProtocol,
+                       InterconnectInfo[InterconnectIndex].LinkType,
                        InterconnectInfo[InterconnectIndex].SourceToken,
                        &SourceId
                        );
@@ -1041,8 +1147,9 @@ ValidateAndSizeMpamMscs (
               return Status;
             }
 
-            Status = GetMpamNumaProximityDomain (
+            Status = GetMpamInterconnectEndpointId (
                        CfgMgrProtocol,
+                       InterconnectInfo[InterconnectIndex].LinkType,
                        InterconnectInfo[InterconnectIndex].DestinationToken,
                        &DestinationId
                        );
@@ -1053,6 +1160,32 @@ ValidateAndSizeMpamMscs (
             if (SourceId == DestinationId) {
               Status = EFI_INVALID_PARAMETER;
               return Status;
+            }
+
+            for (PreviousInterconnectIndex = 0;
+                 PreviousInterconnectIndex < InterconnectIndex;
+                 PreviousInterconnectIndex++)
+            {
+              if (InterconnectInfo[PreviousInterconnectIndex].LinkType ==
+                  InterconnectInfo[InterconnectIndex].LinkType)
+              {
+                continue;
+              }
+
+              Status = GetMpamInterconnectEndpointId (
+                         CfgMgrProtocol,
+                         InterconnectInfo[PreviousInterconnectIndex].LinkType,
+                         InterconnectInfo[PreviousInterconnectIndex].SourceToken,
+                         &PreviousSourceId
+                         );
+              if (EFI_ERROR (Status)) {
+                return Status;
+              }
+
+              if (PreviousSourceId == SourceId) {
+                Status = EFI_INVALID_PARAMETER;
+                return Status;
+              }
             }
           }
 
@@ -1573,8 +1706,9 @@ WriteMpamMscs (
       {
         InterconnectNode = (EFI_ACPI_MPAM_INTERCONNECT_DESCRIPTOR *)Next;
 
-        Status = GetMpamNumaProximityDomain (
+        Status = GetMpamInterconnectEndpointId (
                    CfgMgrProtocol,
+                   InterconnectInfo[InterconnectIndex].LinkType,
                    InterconnectInfo[InterconnectIndex].SourceToken,
                    &SourceId
                    );
@@ -1582,8 +1716,9 @@ WriteMpamMscs (
           return Status;
         }
 
-        Status = GetMpamNumaProximityDomain (
+        Status = GetMpamInterconnectEndpointId (
                    CfgMgrProtocol,
+                   InterconnectInfo[InterconnectIndex].LinkType,
                    InterconnectInfo[InterconnectIndex].DestinationToken,
                    &DestinationId
                    );
@@ -1593,8 +1728,9 @@ WriteMpamMscs (
 
         InterconnectNode->SourceId      = SourceId;
         InterconnectNode->DestinationId = DestinationId;
-        InterconnectNode->LinkType      = EFI_ACPI_MPAM_LINK_TYPE_NUMA;
-        Next                           += sizeof (*InterconnectNode);
+        InterconnectNode->LinkType      =
+          InterconnectInfo[InterconnectIndex].LinkType;
+        Next += sizeof (*InterconnectNode);
       }
     }
 
@@ -1612,7 +1748,7 @@ WriteMpamMscs (
 
 /**
   Build an MPAM revision 2 or 3 table from MMIO or PCC MSCs with unknown,
-  processor-cache, memory, SMMU, or NUMA interconnect resource locators.
+  processor-cache, memory, SMMU, or interconnect resource locators.
 
   @param [in]  This            Pointer to the table generator.
   @param [in]  AcpiTableInfo   Pointer to the ACPI table information.
