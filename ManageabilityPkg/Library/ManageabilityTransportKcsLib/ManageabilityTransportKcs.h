@@ -18,6 +18,7 @@
 typedef struct {
   UINTN                            Signature;
   MANAGEABILITY_TRANSPORT_TOKEN    Token;
+  BOOLEAN                          TransportBusy;
 } MANAGEABILITY_TRANSPORT_KCS;
 
 #define MANAGEABILITY_TRANSPORT_KCS_FROM_LINK(a)  CR (a, MANAGEABILITY_TRANSPORT_KCS, Token, MANAGEABILITY_TRANSPORT_KCS_SIGNATURE)
@@ -28,6 +29,65 @@ typedef struct {
 #define MCTP_KCS_MTU_IN_POWER_OF_2  8
 
 #define IPMI_KCS_TIMEOUT_1MS  1000
+
+/**
+  Validate a token against the current phase and memory-generation owner.
+
+  @param[in] TransportToken  Caller-supplied token; never dereferenced on failure.
+  @retval TRUE   The token belongs to the current session.
+  @retval FALSE  The token is NULL, stale, or unowned.
+**/
+BOOLEAN
+KcsIsCurrentTransportToken (
+  IN MANAGEABILITY_TRANSPORT_TOKEN  *TransportToken
+  );
+
+/**
+  Poll status using a shared, decreasing delay budget.
+
+  Each unsuccessful poll consumes at most 1ms. State and flags may settle
+  independently; a register value of 0xFF always fails immediately.
+
+  @param[in]     HardwareInfo      KCS register configuration.
+  @param[in]     Mask              State/flag bits to match.
+  @param[in]     Value             Required masked value.
+  @param[in]     RejectErrorState  Fail on Error state once IBF is clear.
+  @param[in,out] RemainingTime     Remaining delay budget in microseconds.
+  @param[out]    RawStatus         Last raw status, initialized on all paths.
+  @retval EFI_SUCCESS            The requested state/flags were observed.
+  @retval EFI_INVALID_PARAMETER  A required pointer is NULL.
+  @retval EFI_DEVICE_ERROR       Inaccessible registers or rejected Error state.
+  @retval EFI_TIMEOUT            The shared budget was exhausted.
+**/
+EFI_STATUS
+KcsWaitForStatus (
+  IN     MANAGEABILITY_TRANSPORT_KCS_HARDWARE_INFO  *HardwareInfo,
+  IN     UINT8                                      Mask,
+  IN     UINT8                                      Value,
+  IN     BOOLEAN                                    RejectErrorState,
+  IN OUT UINT64                                     *RemainingTime,
+  OUT    UINT8                                      *RawStatus
+  );
+
+/**
+  Resynchronize the owned KCS interface without resetting the BMC or replaying
+  an IPMI command. Idle interfaces only drain pending output.
+
+  @param[in]  TransportToken             Current session token.
+  @param[out] TransportAdditionalStatus  Optional result, initialized on all paths.
+  @retval EFI_SUCCESS            Idle, IBF clear, and final OBF drained.
+  @retval EFI_INVALID_PARAMETER  Invalid, stale, or unowned token.
+  @retval EFI_OUT_OF_RESOURCES   Hardware information is unavailable.
+  @retval EFI_NOT_READY          The session is busy or registers are unconfigured.
+  @retval EFI_TIMEOUT            The shared recovery budget was exhausted.
+  @retval EFI_DEVICE_ERROR       Inaccessible registers, failed state, or abort error.
+**/
+EFI_STATUS
+EFIAPI
+KcsTransportReset (
+  IN  MANAGEABILITY_TRANSPORT_TOKEN              *TransportToken,
+  OUT MANAGEABILITY_TRANSPORT_ADDITIONAL_STATUS  *TransportAdditionalStatus OPTIONAL
+  );
 
 /**
   This service communicates with BMC using KCS protocol.

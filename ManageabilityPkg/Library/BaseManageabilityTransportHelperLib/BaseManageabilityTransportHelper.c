@@ -231,6 +231,10 @@ HelperInitManageabilityTransport (
 {
   EFI_STATUS  Status;
 
+  if (TransportAdditionalStatus != NULL) {
+    *TransportAdditionalStatus = MANAGEABILITY_TRANSPORT_ADDITIONAL_STATUS_NOT_AVAILABLE;
+  }
+
   if (TransportToken == NULL) {
     DEBUG ((DEBUG_ERROR, "%a: TransportToken is invalid.\n", __func__));
     return EFI_INVALID_PARAMETER;
@@ -238,6 +242,16 @@ HelperInitManageabilityTransport (
 
   // Initial transport interface.
   Status = TransportToken->Transport->Function.Version1_0->TransportInit (TransportToken, HardwareInfo);
+  if (CompareGuid (TransportToken->Transport->ManageabilityTransportSpecification, &gManageabilityTransportKcsGuid)) {
+    // KCS initialization already performs one bounded, owned resynchronization.
+    // Do not repeat abort or mask its explicit failure via the legacy fallback.
+    if (!EFI_ERROR (Status) && (TransportAdditionalStatus != NULL)) {
+      *TransportAdditionalStatus = MANAGEABILITY_TRANSPORT_ADDITIONAL_STATUS_NO_ERRORS;
+    }
+
+    return Status;
+  }
+
   if ((Status != EFI_SUCCESS) && (Status != EFI_ALREADY_STARTED)) {
     if (Status == EFI_DEVICE_ERROR) {
       // Try to reset the transport and initialize it again.

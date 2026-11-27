@@ -212,6 +212,20 @@ this setting in PEI, DXE, SMM and Standalone MM. Direct KCS transport consumers
 that provide explicit hardware information retain control of all register
 addresses; the PCDs are defaults only when that information is absent.
 
+KCS transport initialization recovers an unfinished exchange using the
+GET_STATUS/ABORT handshake before the provider's first status check or command.
+An idle interface only drains pending output. Recovery uses one shared delay
+budget from `gManageabilityPkgTokenSpaceGuid.PcdKcsStatusCheckTimeout` and succeeds
+only after observing Idle with both input and output buffers clear. It does not
+reset the BMC or replay an IPMI command. Inaccessible registers, an exhausted
+budget, or an unsuccessful handshake fail initialization instead of publishing
+an unusable interface.
+
+`TransportReset()` performs the same recovery for the current session. Reset,
+transmit/receive, initialization, and release reject a busy session with
+`EFI_NOT_READY`. The transport helper does not repeat KCS recovery after an
+initialization failure; other transports retain their existing reset fallback.
+
 ### IPMI platform initialization
 
 Each PEI, DXE, SMM and Standalone MM IPMI provider calls

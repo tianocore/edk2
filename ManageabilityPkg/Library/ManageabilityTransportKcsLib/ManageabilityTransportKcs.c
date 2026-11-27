@@ -3,6 +3,7 @@
   KCS instance of Manageability Transport Library
 
   Copyright (C) 2023-2026 Advanced Micro Devices, Inc. All rights reserved.<BR>
+  Copyright (c) Microsoft Corporation. All rights reserved.
   SPDX-License-Identifier: BSD-2-Clause-Patent
 
 **/
@@ -13,6 +14,8 @@
 #include <Library/BaseMemoryLib.h>
 #include <Library/DebugLib.h>
 #include <Library/MemoryAllocationLib.h>
+#include <Library/PcdLib.h>
+#include <Library/TimerLib.h>
 #include <Library/ManageabilityTransportLib.h>
 #include <Library/ManageabilityTransportIpmiLib.h>
 #include <Library/ManageabilityTransportHelperLib.h>
@@ -36,7 +39,6 @@ UINT8  NumberOfSupportedProtocol = (sizeof (SupportedManageabilityProtocol)/size
   @retval TRUE   The token belongs to the current session.
   @retval FALSE  NULL, stale, unowned, or unavailable session.
 **/
-STATIC
 BOOLEAN
 KcsIsCurrentTransportToken (
   IN MANAGEABILITY_TRANSPORT_TOKEN  *TransportToken
@@ -63,10 +65,10 @@ KcsIsCurrentTransportToken (
                                         does not belong to the current session.
   @retval      EFI_OUT_OF_RESOURCES     The KCS hardware information storage is
                                         not available.
-  @retval      EFI_NOT_READY            The transport interface works fine but
-  @retval                               is not ready.
+  @retval      EFI_NOT_READY            The session is busy or registers are
+                                        unconfigured.
+  @retval      EFI_TIMEOUT              The recovery delay budget was exhausted.
   @retval      EFI_DEVICE_ERROR         The transport interface has problems.
-  @retval      EFI_ALREADY_STARTED      Teh protocol interface has already initialized.
   @retval      Otherwise                Other errors.
 
 **/
@@ -80,6 +82,7 @@ KcsTransportInit (
   CHAR16                                     *ManageabilityProtocolName;
   UINT16                                     KcsIoCmdAddress;
   MANAGEABILITY_TRANSPORT_KCS_HARDWARE_INFO  *KcsHardwareInfo;
+  MANAGEABILITY_TRANSPORT_KCS                *SessionToken;
 
   if (!KcsIsCurrentTransportToken (TransportToken)) {
     DEBUG ((DEBUG_ERROR, "%a: Invalid transport token.\n", __func__));
@@ -93,8 +96,14 @@ KcsTransportInit (
     return EFI_OUT_OF_RESOURCES;
   }
 
+  SessionToken = KcsGetSessionToken ();
+  if ((SessionToken == NULL) || SessionToken->TransportBusy) {
+    DEBUG ((DEBUG_ERROR, "%a: KCS session is unavailable or busy.\n", __func__));
+    return EFI_NOT_READY;
+  }
+
   if (HardwareInfo.Kcs == NULL) {
-    DEBUG ((DEBUG_MANAGEABILITY_INFO, "%a: Hardware information is not provided, use dfault settings.\n", __func__));
+    DEBUG ((DEBUG_MANAGEABILITY_INFO, "%a: Hardware information is not provided, use default settings.\n", __func__));
     KcsHardwareInfo->MemoryMap                    = MANAGEABILITY_TRANSPORT_KCS_IO_MAP_IO;
     KcsHardwareInfo->IoBaseAddress.IoAddress16    = PcdGet16 (PcdIpmiKcsIoBaseAddress);
     KcsHardwareInfo->IoDataInAddress.IoAddress16  = KcsHardwareInfo->IoBaseAddress.IoAddress16 + IPMI_KCS_DATA_IN_REGISTER_OFFSET;
@@ -136,7 +145,272 @@ KcsTransportInit (
     DEBUG ((DEBUG_MANAGEABILITY_INFO, "Status I/O port  : 0x%04x\n", KcsHardwareInfo->IoStatusAddress.IoAddress16));
   }
 
-  return EFI_SUCCESS;
+  // Recover here, before the provider's first observational status check and
+  // Get Device ID. No arbitrary IPMI request has been submitted or replayed.
+  return KcsTransportReset (TransportToken, NULL);
+}
+
+/**
+  Poll state and flags with one budget shared by every recovery stage.
+
+  @param[in]     HardwareInfo      KCS register configuration.
+  @param[in]     Mask              State/flag bits to match.
+  @param[in]     Value             Required masked value.
+  @param[in]     RejectErrorState  Reject Error state after starting the handshake.
+  @param[in,out] RemainingTime     Remaining delay budget in microseconds.
+  @param[out]    RawStatus         Last observed raw status.
+  @retval EFI_SUCCESS            State/flags match.
+  @retval EFI_INVALID_PARAMETER  A required pointer is NULL.
+  @retval EFI_DEVICE_ERROR       Inaccessible registers or rejected Error state.
+  @retval EFI_TIMEOUT            The shared budget was exhausted.
+**/
+EFI_STATUS
+KcsWaitForStatus (
+  IN     MANAGEABILITY_TRANSPORT_KCS_HARDWARE_INFO  *HardwareInfo,
+  IN     UINT8                                      Mask,
+  IN     UINT8                                      Value,
+  IN     BOOLEAN                                    RejectErrorState,
+  IN OUT UINT64                                     *RemainingTime,
+  OUT    UINT8                                      *RawStatus
+  )
+{
+  UINTN  Delay;
+
+  if (RawStatus != NULL) {
+    *RawStatus = MAX_UINT8;
+  }
+
+  if ((HardwareInfo == NULL) || (RemainingTime == NULL) || (RawStatus == NULL)) {
+    DEBUG ((DEBUG_ERROR, "%a: A required polling argument is NULL.\n", __func__));
+    return EFI_INVALID_PARAMETER;
+  }
+
+  for ( ; ;) {
+    *RawStatus = KcsRegisterRead8 (HardwareInfo->IoStatusAddress, HardwareInfo->MemoryMap);
+    if ((*RawStatus == MAX_UINT8) ||
+        (RejectErrorState && ((*RawStatus & IPMI_KCS_IBF) == 0) &&
+         (IPMI_KCS_GET_STATE (*RawStatus) == IpmiKcsErrorState)))
+    {
+      return EFI_DEVICE_ERROR;
+    }
+
+    if ((*RawStatus & Mask) == Value) {
+      return EFI_SUCCESS;
+    }
+
+    if (*RemainingTime == 0) {
+      return EFI_TIMEOUT;
+    }
+
+    Delay = IPMI_KCS_TIMEOUT_1MS;
+    if (*RemainingTime < Delay) {
+      Delay = (UINTN)*RemainingTime;
+    }
+
+    MicroSecondDelay (Delay);
+    *RemainingTime -= Delay;
+  }
+}
+
+/**
+  Abort one stale exchange and prove the interface is ready for a new command.
+
+  This is the SMS GET_STATUS/ABORT flow, not a BMC reset. Abort completion
+  reports the previous exchange's KCS error code; it is not an IPMI response.
+  The session remains owned and busy throughout all synchronous polling.
+
+  @param[in]  TransportToken             Current session token.
+  @param[out] TransportAdditionalStatus  Optional result, initialized on all paths.
+  @retval EFI_SUCCESS            Idle, IBF clear, final OBF drained.
+  @retval EFI_INVALID_PARAMETER  Invalid, stale, or unowned token.
+  @retval EFI_OUT_OF_RESOURCES   Hardware information unavailable.
+  @retval EFI_NOT_READY          Session busy or register addresses unconfigured.
+  @retval EFI_TIMEOUT            Shared recovery delay budget exhausted.
+  @retval EFI_DEVICE_ERROR       Inaccessible registers, failed state or abort error.
+**/
+EFI_STATUS
+EFIAPI
+KcsTransportReset (
+  IN  MANAGEABILITY_TRANSPORT_TOKEN              *TransportToken,
+  OUT MANAGEABILITY_TRANSPORT_ADDITIONAL_STATUS  *TransportAdditionalStatus OPTIONAL
+  )
+{
+  EFI_STATUS                                 Status;
+  MANAGEABILITY_TRANSPORT_KCS                *SessionToken;
+  MANAGEABILITY_TRANSPORT_KCS_HARDWARE_INFO  *HardwareInfo;
+  UINT64                                     RemainingTime;
+  UINT8                                      RawStatus;
+  UINT8                                      AbortStatus;
+  BOOLEAN                                    Aborted;
+  CONST CHAR8                                *Stage;
+
+  if (TransportAdditionalStatus != NULL) {
+    *TransportAdditionalStatus = MANAGEABILITY_TRANSPORT_ADDITIONAL_STATUS_NOT_AVAILABLE;
+  }
+
+  // Do not dereference the caller's token or touch registers before validation.
+  if (!KcsIsCurrentTransportToken (TransportToken)) {
+    DEBUG ((DEBUG_ERROR, "%a: Invalid or stale transport token.\n", __func__));
+    return EFI_INVALID_PARAMETER;
+  }
+
+  SessionToken = KcsGetSessionToken ();
+  HardwareInfo = KcsGetHardwareInfo ();
+  if (HardwareInfo == NULL) {
+    DEBUG ((DEBUG_ERROR, "%a: KCS hardware information is unavailable.\n", __func__));
+    return EFI_OUT_OF_RESOURCES;
+  }
+
+  if ((SessionToken == NULL) || SessionToken->TransportBusy) {
+    DEBUG ((DEBUG_ERROR, "%a: KCS session is unavailable or busy.\n", __func__));
+    return EFI_NOT_READY;
+  }
+
+  if (HardwareInfo->MemoryMap) {
+    if ((HardwareInfo->IoStatusAddress.IoAddress32 == 0) ||
+        (HardwareInfo->IoCommandAddress.IoAddress32 == 0) ||
+        (HardwareInfo->IoDataInAddress.IoAddress32 == 0) ||
+        (HardwareInfo->IoDataOutAddress.IoAddress32 == 0))
+    {
+      DEBUG ((DEBUG_ERROR, "%a: KCS MMIO registers are unconfigured.\n", __func__));
+      return EFI_NOT_READY;
+    }
+  } else {
+    if ((HardwareInfo->IoStatusAddress.IoAddress16 == 0) ||
+        (HardwareInfo->IoCommandAddress.IoAddress16 == 0) ||
+        (HardwareInfo->IoDataInAddress.IoAddress16 == 0) ||
+        (HardwareInfo->IoDataOutAddress.IoAddress16 == 0))
+    {
+      DEBUG ((DEBUG_ERROR, "%a: KCS I/O registers are unconfigured.\n", __func__));
+      return EFI_NOT_READY;
+    }
+  }
+
+  SessionToken->TransportBusy = TRUE;
+  RemainingTime               = PcdGet64 (PcdKcsStatusCheckTimeout);
+  AbortStatus                 = IPMI_KCS_STATUS_NO_ERROR;
+  Aborted                     = FALSE;
+  Stage                       = "initial IBF";
+  Status                      = KcsWaitForStatus (HardwareInfo, IPMI_KCS_IBF, 0, FALSE, &RemainingTime, &RawStatus);
+  if (EFI_ERROR (Status)) {
+    goto Exit;
+  }
+
+  if (IPMI_KCS_GET_STATE (RawStatus) != IpmiKcsIdleState) {
+    Aborted = TRUE;
+    DEBUG ((DEBUG_WARN, "%a: KCS recovery BEGIN raw=0x%02x budget=%Lu us\n", __func__, RawStatus, RemainingTime));
+    KcsRegisterWrite8 (HardwareInfo->IoCommandAddress, IPMI_KCS_CONTROL_CODE_GET_STATUS_ABORT, HardwareInfo->MemoryMap);
+    Stage  = "abort IBF";
+    Status = KcsWaitForStatus (HardwareInfo, IPMI_KCS_IBF, 0, FALSE, &RemainingTime, &RawStatus);
+    if (EFI_ERROR (Status)) {
+      goto Exit;
+    }
+
+    // The abort command may supply a dummy output byte. Drain it before zero.
+    if ((RawStatus & IPMI_KCS_OBF) != 0) {
+      KcsRegisterRead8 (HardwareInfo->IoDataInAddress, HardwareInfo->MemoryMap);
+    }
+
+    Stage  = "abort dummy drain";
+    Status = KcsWaitForStatus (HardwareInfo, IPMI_KCS_IBF | IPMI_KCS_OBF, 0, FALSE, &RemainingTime, &RawStatus);
+    if (EFI_ERROR (Status)) {
+      goto Exit;
+    }
+
+    KcsRegisterWrite8 (HardwareInfo->IoDataOutAddress, 0, HardwareInfo->MemoryMap);
+    Stage  = "abort Read/status";
+    Status = KcsWaitForStatus (
+               HardwareInfo,
+               IPMI_KCS_S0 | IPMI_KCS_S1 | IPMI_KCS_IBF | IPMI_KCS_OBF,
+               IPMI_KCS_SET_STATE (IpmiKcsReadState) | IPMI_KCS_OBF,
+               TRUE,
+               &RemainingTime,
+               &RawStatus
+               );
+    if (EFI_ERROR (Status)) {
+      goto Exit;
+    }
+
+    AbortStatus = KcsRegisterRead8 (HardwareInfo->IoDataInAddress, HardwareInfo->MemoryMap);
+    DEBUG ((DEBUG_WARN, "%a: KCS previous exchange status=0x%02x\n", __func__, AbortStatus));
+    Stage  = "abort status drain";
+    Status = KcsWaitForStatus (
+               HardwareInfo,
+               IPMI_KCS_S0 | IPMI_KCS_S1 | IPMI_KCS_IBF | IPMI_KCS_OBF,
+               IPMI_KCS_SET_STATE (IpmiKcsReadState),
+               TRUE,
+               &RemainingTime,
+               &RawStatus
+               );
+    if (EFI_ERROR (Status)) {
+      goto Exit;
+    }
+
+    KcsRegisterWrite8 (HardwareInfo->IoDataOutAddress, IPMI_KCS_CONTROL_CODE_READ, HardwareInfo->MemoryMap);
+    Stage  = "abort Idle/dummy";
+    Status = KcsWaitForStatus (
+               HardwareInfo,
+               IPMI_KCS_S0 | IPMI_KCS_S1 | IPMI_KCS_IBF | IPMI_KCS_OBF,
+               IPMI_KCS_OBF,
+               TRUE,
+               &RemainingTime,
+               &RawStatus
+               );
+    if (EFI_ERROR (Status)) {
+      goto Exit;
+    }
+  }
+
+  // Idle may still have an output byte, including the final abort dummy.
+  if ((RawStatus & IPMI_KCS_OBF) != 0) {
+    KcsRegisterRead8 (HardwareInfo->IoDataInAddress, HardwareInfo->MemoryMap);
+  }
+
+  Stage  = "final Idle/drain";
+  Status = KcsWaitForStatus (
+             HardwareInfo,
+             IPMI_KCS_S0 | IPMI_KCS_S1 | IPMI_KCS_IBF | IPMI_KCS_OBF,
+             0,
+             TRUE,
+             &RemainingTime,
+             &RawStatus
+             );
+  if (!EFI_ERROR (Status) &&
+      (AbortStatus != IPMI_KCS_STATUS_NO_ERROR) &&
+      (AbortStatus != IPMI_KCS_STATUS_ABORT) &&
+      (AbortStatus != IPMI_KCS_STATUS_ILLEGAL) &&
+      (AbortStatus != IPMI_KCS_STATUS_LENGTH_ERROR))
+  {
+    // Complete the drain even for unspecified/unknown previous-exchange errors,
+    // but do not advertise a successful recovery for an unrecognized result.
+    Stage  = "abort error code";
+    Status = EFI_DEVICE_ERROR;
+  }
+
+Exit:
+  SessionToken->TransportBusy = FALSE;
+  if (TransportAdditionalStatus != NULL) {
+    if (EFI_ERROR (Status)) {
+      *TransportAdditionalStatus = MANAGEABILITY_TRANSPORT_ADDITIONAL_STATUS_ERROR;
+      if (IPMI_KCS_GET_STATE (RawStatus) == IpmiKcsReadState) {
+        *TransportAdditionalStatus |= MANAGEABILITY_TRANSPORT_ADDITIONAL_STATUS_BUSY_IN_READ;
+      } else if (IPMI_KCS_GET_STATE (RawStatus) == IpmiKcsWriteState) {
+        *TransportAdditionalStatus |= MANAGEABILITY_TRANSPORT_ADDITIONAL_STATUS_BUSY_IN_WRITE;
+      }
+    } else {
+      *TransportAdditionalStatus = MANAGEABILITY_TRANSPORT_ADDITIONAL_STATUS_NO_ERRORS;
+    }
+  }
+
+  if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_ERROR, "%a: KCS recovery FAIL stage=%a raw=0x%02x abort=0x%02x: %r\n", __func__, Stage, RawStatus, AbortStatus, Status));
+  } else if (Aborted) {
+    DEBUG ((DEBUG_INFO, "%a: KCS recovery PASS raw=0x%02x (Idle, IBF/OBF clear)\n", __func__, RawStatus));
+  } else {
+    DEBUG ((DEBUG_INFO, "%a: KCS ready raw=0x%02x (Idle, IBF/OBF clear)\n", __func__, RawStatus));
+  }
+
+  return Status;
 }
 
 /**
@@ -218,40 +492,6 @@ KcsTransportStatus (
 }
 
 /**
-  This function resets the transport interface.
-  The generic EFI_STATUS is returned to caller directly after reseting transport
-  interface. The additional information of transport interface could be optionally
-  returned in TransportAdditionalStatus to describes the status that can't be
-  described obviously through EFI_STATUS.
-  See the definition of MANAGEABILITY_TRANSPORT_ADDITIONAL_STATUS.
-
-  @param [in]   TransportToken             The transport token acquired through
-                                           AcquireTransportSession function.
-  @param [out]  TransportAdditionalStatus  The additional status of specific transport
-                                           interface after the reset.
-                                           NULL means no additional status of this
-                                           transport interface.
-
-  @retval      EFI_SUCCESS              Transport interface status is returned.
-  @retval      EFI_INVALID_PARAMETER    The invalid transport token.
-  @retval      EFI_TIMEOUT              The reset process is time out.
-  @retval      EFI_DEVICE_ERROR         The transport interface has problems to return
-                                        status.
-               EFI_UNSUPPORTED          This function is not supported.
-               Otherwise                Other errors.
-
-**/
-EFI_STATUS
-EFIAPI
-KcsTransportReset (
-  IN  MANAGEABILITY_TRANSPORT_TOKEN              *TransportToken,
-  OUT MANAGEABILITY_TRANSPORT_ADDITIONAL_STATUS  *TransportAdditionalStatus OPTIONAL
-  )
-{
-  return EFI_UNSUPPORTED;
-}
-
-/**
   This function transmit the request over target transport interface.
   The generic EFI_STATUS is returned to caller directly after reseting transport
   interface. The additional information of transport interface could be optionally
@@ -308,20 +548,27 @@ KcsTransportTransmitReceive (
     return;
   }
 
-  AdditionalStatus = MANAGEABILITY_TRANSPORT_ADDITIONAL_STATUS_NO_ERRORS;
-  Status           = KcsTransportSendCommand (
-                       TransferToken->TransmitHeader,
-                       TransferToken->TransmitHeaderSize,
-                       TransferToken->TransmitTrailer,
-                       TransferToken->TransmitTrailerSize,
-                       TransferToken->TransmitPackage.TransmitPayload,
-                       TransferToken->TransmitPackage.TransmitSizeInByte,
-                       SessionToken,
-                       KcsHardwareInfo,
-                       TransferToken->ReceivePackage.ReceiveBuffer,
-                       &TransferToken->ReceivePackage.ReceiveSizeInByte,
-                       &AdditionalStatus
-                       );
+  if (SessionToken->TransportBusy) {
+    DEBUG ((DEBUG_ERROR, "%a: KCS session is busy.\n", __func__));
+    TransferToken->TransferStatus = EFI_NOT_READY;
+    return;
+  }
+
+  SessionToken->TransportBusy = TRUE;
+  AdditionalStatus            = MANAGEABILITY_TRANSPORT_ADDITIONAL_STATUS_NO_ERRORS;
+  Status                      = KcsTransportSendCommand (
+                                  TransferToken->TransmitHeader,
+                                  TransferToken->TransmitHeaderSize,
+                                  TransferToken->TransmitTrailer,
+                                  TransferToken->TransmitTrailerSize,
+                                  TransferToken->TransmitPackage.TransmitPayload,
+                                  TransferToken->TransmitPackage.TransmitSizeInByte,
+                                  SessionToken,
+                                  KcsHardwareInfo,
+                                  TransferToken->ReceivePackage.ReceiveBuffer,
+                                  &TransferToken->ReceivePackage.ReceiveSizeInByte,
+                                  &AdditionalStatus
+                                  );
 
   TransferToken->TransferStatus = Status;
   Status                        = KcsTransportStatus (TransportToken, &TransferToken->TransportAdditionalStatus);
@@ -330,6 +577,7 @@ KcsTransportTransmitReceive (
   }
 
   TransferToken->TransportAdditionalStatus |= AdditionalStatus;
+  SessionToken->TransportBusy               = FALSE;
 }
 
 /**
@@ -485,6 +733,7 @@ GetTransportCapability (
   @retval      EFI_SUCCESS            Token is released successfully.
   @retval      EFI_INVALID_PARAMETER  Invalid TransportToken, or it is not the
                                       token of the current session.
+  @retval      EFI_NOT_READY          The current session is busy.
   @retval      Otherwise              Other errors.
 
 **/
@@ -509,7 +758,12 @@ ReleaseTransportSession (
   // Detach ownership before freeing. On failure keep the current graph intact
   // so its owner can retry; never derive a container from an untrusted pointer.
   KcsTransportToken = SessionToken;
-  Status            = KcsSetSessionToken (NULL);
+  if (KcsTransportToken->TransportBusy) {
+    DEBUG ((DEBUG_ERROR, "%a: KCS session is busy.\n", __func__));
+    return EFI_NOT_READY;
+  }
+
+  Status = KcsSetSessionToken (NULL);
   if (EFI_ERROR (Status)) {
     DEBUG ((DEBUG_ERROR, "%a: Fail to release KCS transport token (%r).\n", __func__, Status));
     return Status;
