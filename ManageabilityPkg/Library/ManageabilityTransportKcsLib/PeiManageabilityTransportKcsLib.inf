@@ -33,6 +33,7 @@
   DebugLib
   IoLib
   TimerLib
+  PcdLib
   MemoryAllocationLib
   HobLib
   BaseMemoryLib
