@@ -109,6 +109,12 @@ GET_OBJECT_LIST (
   CM_ARM_MPAM_INTERCONNECT_DESCRIPTOR
   );
 
+GET_OBJECT_LIST (
+  EObjNameSpaceArchCommon,
+  EArchCommonObjDeviceHandleAcpi,
+  CM_ARCH_COMMON_DEVICE_HANDLE_ACPI
+  );
+
 STATIC CONST EFI_GUID  mMpamInterconnectDescriptorTableGuid = {
   0xFE2BD645, 0x033B, 0x49E6,
   { 0x94,     0x79,   0x2E,  0x0B,0x8B, 0x21, 0xD1, 0xCD }
@@ -854,6 +860,59 @@ GetMpamInterconnectEndpointId (
 }
 
 /**
+  Resolve an ACPI device locator to its hardware and unique IDs.
+
+  @param [in]  CfgMgrProtocol  Configuration Manager protocol.
+  @param [in]  DeviceToken     Token identifying the ACPI device handle.
+  @param [out] Hid             ACPI hardware ID.
+  @param [out] Uid             ACPI unique ID.
+
+  @retval EFI_SUCCESS           The device IDs were resolved.
+  @retval EFI_INVALID_PARAMETER An input or device handle is invalid.
+  @retval Others                Configuration Manager lookup failed.
+**/
+STATIC
+EFI_STATUS
+EFIAPI
+GetMpamAcpiDeviceId (
+  IN  CONST EDKII_CONFIGURATION_MANAGER_PROTOCOL  *CONST   CfgMgrProtocol,
+  IN  CONST CM_OBJECT_TOKEN                                DeviceToken,
+  OUT       UINT64                                 *CONST  Hid,
+  OUT       UINT32                                 *CONST  Uid
+  )
+{
+  EFI_STATUS                         Status;
+  CM_ARCH_COMMON_DEVICE_HANDLE_ACPI  *DeviceHandle;
+  UINT32                             DeviceHandleCount;
+
+  if ((CfgMgrProtocol == NULL) || (DeviceToken == CM_NULL_TOKEN) ||
+      (Hid == NULL) || (Uid == NULL))
+  {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  Status = GetEArchCommonObjDeviceHandleAcpi (
+             CfgMgrProtocol,
+             DeviceToken,
+             &DeviceHandle,
+             &DeviceHandleCount
+             );
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  if ((DeviceHandle == NULL) || (DeviceHandleCount != 1) ||
+      (DeviceHandle->Hid == 0))
+  {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  *Hid = DeviceHandle->Hid;
+  *Uid = DeviceHandle->Uid;
+  return EFI_SUCCESS;
+}
+
+/**
   Validate the MSCs and resources and calculate the MPAM table size.
 
   @param [in]  CfgMgrProtocol  Configuration Manager protocol.
@@ -890,6 +949,8 @@ ValidateAndSizeMpamMscs (
   UINT32                               CacheId;
   UINT32                               ProximityDomain;
   UINT32                               SmmuIdentifier;
+  UINT64                               DeviceHid;
+  UINT32                               DeviceUid;
   UINT32                               OverflowGsiv;
   UINT32                               OverflowFlags;
   UINT32                               OverflowAffinity;
@@ -1093,6 +1154,27 @@ ValidateAndSizeMpamMscs (
                      CfgMgrProtocol,
                      ResourceInfo[ResourceIndex].LocatorToken,
                      &SmmuIdentifier
+                     );
+          if (EFI_ERROR (Status)) {
+            return Status;
+          }
+
+          break;
+
+        case EFI_ACPI_MPAM_LOCATION_ACPI_DEVICE:
+          if ((ResourceInfo[ResourceIndex].LocatorToken == CM_NULL_TOKEN) ||
+              (ResourceInfo[ResourceIndex].InterconnectDescriptorToken !=
+               CM_NULL_TOKEN))
+          {
+            Status = EFI_INVALID_PARAMETER;
+            return Status;
+          }
+
+          Status = GetMpamAcpiDeviceId (
+                     CfgMgrProtocol,
+                     ResourceInfo[ResourceIndex].LocatorToken,
+                     &DeviceHid,
+                     &DeviceUid
                      );
           if (EFI_ERROR (Status)) {
             return Status;
@@ -1480,6 +1562,8 @@ WriteMpamMscs (
   UINT32                                          CacheId;
   UINT32                                          ProximityDomain;
   UINT32                                          SmmuIdentifier;
+  UINT64                                          DeviceHid;
+  UINT32                                          DeviceUid;
   UINT32                                          OverflowGsiv;
   UINT32                                          OverflowFlags;
   UINT32                                          OverflowAffinity;
@@ -1623,6 +1707,21 @@ WriteMpamMscs (
         }
 
         ResourceNode->Locator.SmmuLocator.SmmuInterface = SmmuIdentifier;
+      } else if (ResourceNode->LocatorType ==
+                 EFI_ACPI_MPAM_LOCATION_ACPI_DEVICE)
+      {
+        Status = GetMpamAcpiDeviceId (
+                   CfgMgrProtocol,
+                   ResourceInfo[ResourceIndex].LocatorToken,
+                   &DeviceHid,
+                   &DeviceUid
+                   );
+        if (EFI_ERROR (Status)) {
+          return Status;
+        }
+
+        ResourceNode->Locator.AcpiLocator.AcpiHardwareId = DeviceHid;
+        ResourceNode->Locator.AcpiLocator.AcpiUniqueId   = DeviceUid;
       }
 
       if (ResourceInfo[ResourceIndex].FunctionalDependencyToken ==
@@ -1748,7 +1847,8 @@ WriteMpamMscs (
 
 /**
   Build an MPAM revision 2 or 3 table from MMIO or PCC MSCs with unknown,
-  processor-cache, memory, SMMU, or interconnect resource locators.
+  processor-cache, memory, SMMU, ACPI device, or interconnect resource
+  locators.
 
   @param [in]  This            Pointer to the table generator.
   @param [in]  AcpiTableInfo   Pointer to the ACPI table information.
