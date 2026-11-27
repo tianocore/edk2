@@ -77,6 +77,12 @@ GET_OBJECT_LIST (
   CM_ARCH_COMMON_CACHE_INFO
   );
 
+GET_OBJECT_LIST (
+  EObjNameSpaceArchCommon,
+  EArchCommonObjMemoryAffinityInfo,
+  CM_ARCH_COMMON_MEMORY_AFFINITY_INFO
+  );
+
 #define MPAM_GIC_PPI_FIRST           16
 #define MPAM_GIC_PPI_LAST            31
 #define MPAM_GIC_EXTENDED_PPI_FIRST  1056
@@ -363,6 +369,94 @@ GetMpamCacheId (
 }
 
 /**
+  Resolve a memory locator to an enabled SRAT memory proximity domain.
+
+  @param [in]  CfgMgrProtocol       Configuration Manager protocol.
+  @param [in]  ProximityDomainToken Token identifying the proximity domain.
+  @param [out] ProximityDomain      Resolved proximity domain ID.
+
+  @retval EFI_SUCCESS           The memory domain was resolved.
+  @retval EFI_INVALID_PARAMETER An input is invalid.
+  @retval EFI_NOT_FOUND         SRAT or enabled memory for the domain is absent.
+  @retval Others                Configuration Manager lookup failed.
+**/
+STATIC
+EFI_STATUS
+EFIAPI
+GetMpamMemoryProximityDomain (
+  IN  CONST EDKII_CONFIGURATION_MANAGER_PROTOCOL  *CONST   CfgMgrProtocol,
+  IN  CONST CM_OBJECT_TOKEN                                ProximityDomainToken,
+  OUT       UINT32                                 *CONST  ProximityDomain
+  )
+{
+  EFI_STATUS                           Status;
+  CM_ARCH_COMMON_MEMORY_AFFINITY_INFO  *MemoryAffinityInfo;
+  UINT32                               MemoryAffinityCount;
+  UINT32                               MemoryDomain;
+  UINT32                               Index;
+
+  if ((CfgMgrProtocol == NULL) ||
+      (ProximityDomainToken == CM_NULL_TOKEN) ||
+      (ProximityDomain == NULL))
+  {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  if (!CheckAcpiTablePresent (CfgMgrProtocol, EStdAcpiTableIdSrat)) {
+    return EFI_NOT_FOUND;
+  }
+
+  Status = GetProximityDomainId (
+             CfgMgrProtocol,
+             0,
+             ProximityDomainToken,
+             ProximityDomain
+             );
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  Status = GetEArchCommonObjMemoryAffinityInfo (
+             CfgMgrProtocol,
+             CM_NULL_TOKEN,
+             &MemoryAffinityInfo,
+             &MemoryAffinityCount
+             );
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  if ((MemoryAffinityInfo == NULL) || (MemoryAffinityCount == 0)) {
+    return EFI_NOT_FOUND;
+  }
+
+  for (Index = 0; Index < MemoryAffinityCount; Index++) {
+    if (((MemoryAffinityInfo[Index].Flags &
+          EFI_ACPI_6_6_MEMORY_ENABLED) == 0) ||
+        (MemoryAffinityInfo[Index].Length == 0))
+    {
+      continue;
+    }
+
+    Status = GetProximityDomainId (
+               CfgMgrProtocol,
+               MemoryAffinityInfo[Index].ProximityDomain,
+               MemoryAffinityInfo[Index].ProximityDomainToken,
+               &MemoryDomain
+               );
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+
+    if (MemoryDomain == *ProximityDomain) {
+      return EFI_SUCCESS;
+    }
+  }
+
+  return EFI_NOT_FOUND;
+}
+
+/**
   Validate the MSCs and resources and calculate the MPAM table size.
 
   @param [in]  CfgMgrProtocol  Configuration Manager protocol.
@@ -396,6 +490,7 @@ ValidateAndSizeMpamMscs (
   UINT32                             PreviousMsc;
   UINT32                             ResourceCount;
   UINT32                             CacheId;
+  UINT32                             ProximityDomain;
   UINT32                             OverflowGsiv;
   UINT32                             OverflowFlags;
   UINT32                             OverflowAffinity;
@@ -553,6 +648,26 @@ ValidateAndSizeMpamMscs (
                      CfgMgrProtocol,
                      ResourceInfo[ResourceIndex].LocatorToken,
                      &CacheId
+                     );
+          if (EFI_ERROR (Status)) {
+            return Status;
+          }
+
+          break;
+
+        case EFI_ACPI_MPAM_LOCATION_MEMORY:
+          if ((ResourceInfo[ResourceIndex].LocatorToken == CM_NULL_TOKEN) ||
+              (ResourceInfo[ResourceIndex].InterconnectDescriptorToken !=
+               CM_NULL_TOKEN))
+          {
+            Status = EFI_INVALID_PARAMETER;
+            return Status;
+          }
+
+          Status = GetMpamMemoryProximityDomain (
+                     CfgMgrProtocol,
+                     ResourceInfo[ResourceIndex].LocatorToken,
+                     &ProximityDomain
                      );
           if (EFI_ERROR (Status)) {
             return Status;
@@ -824,6 +939,7 @@ WriteMpamMscs (
   EFI_ACPI_MPAM_FUNCTIONAL_DEPENDENCY_DESCRIPTOR  *DependencyNode;
   UINT32                                          ResourceCount;
   UINT32                                          CacheId;
+  UINT32                                          ProximityDomain;
   UINT32                                          OverflowGsiv;
   UINT32                                          OverflowFlags;
   UINT32                                          OverflowAffinity;
@@ -935,6 +1051,19 @@ WriteMpamMscs (
         }
 
         ResourceNode->Locator.CacheLocator.CacheReference = CacheId;
+      } else if (ResourceNode->LocatorType ==
+                 EFI_ACPI_MPAM_LOCATION_MEMORY)
+      {
+        Status = GetMpamMemoryProximityDomain (
+                   CfgMgrProtocol,
+                   ResourceInfo[ResourceIndex].LocatorToken,
+                   &ProximityDomain
+                   );
+        if (EFI_ERROR (Status)) {
+          return Status;
+        }
+
+        ResourceNode->Locator.MemoryLocator.ProximityDomain = ProximityDomain;
       }
 
       if (ResourceInfo[ResourceIndex].FunctionalDependencyToken ==
@@ -983,8 +1112,8 @@ WriteMpamMscs (
 }
 
 /**
-  Build an MPAM revision 2 or 3 table from MMIO or PCC MSCs with unknown or
-  processor-cache resource locators.
+  Build an MPAM revision 2 or 3 table from MMIO or PCC MSCs with unknown,
+  processor-cache, or memory resource locators.
 
   @param [in]  This            Pointer to the table generator.
   @param [in]  AcpiTableInfo   Pointer to the ACPI table information.
