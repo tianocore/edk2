@@ -16,6 +16,7 @@
 #include <ConfigurationManagerHelper.h>
 #include <ConfigurationManagerObject.h>
 #include <IndustryStandard/Acpi66.h>
+#include <IndustryStandard/IoRemappingTable.h>
 #include <IndustryStandard/Mpam.h>
 #include <Library/CmObjHelperLib.h>
 #include <Library/DebugLib.h>
@@ -81,6 +82,18 @@ GET_OBJECT_LIST (
   EObjNameSpaceArchCommon,
   EArchCommonObjMemoryAffinityInfo,
   CM_ARCH_COMMON_MEMORY_AFFINITY_INFO
+  );
+
+GET_OBJECT_LIST (
+  EObjNameSpaceArm,
+  EArmObjSmmuV1SmmuV2,
+  CM_ARM_SMMUV1_SMMUV2_NODE
+  );
+
+GET_OBJECT_LIST (
+  EObjNameSpaceArm,
+  EArmObjSmmuV3,
+  CM_ARM_SMMUV3_NODE
   );
 
 #define MPAM_GIC_PPI_FIRST           16
@@ -457,6 +470,125 @@ GetMpamMemoryProximityDomain (
 }
 
 /**
+  Resolve an SMMU locator to its IORT node identifier.
+
+  @param [in]  CfgMgrProtocol  Configuration Manager protocol.
+  @param [in]  SmmuToken       Token identifying an SMMU node.
+  @param [out] SmmuIdentifier  Resolved IORT node identifier.
+
+  @retval EFI_SUCCESS           The SMMU identifier was resolved.
+  @retval EFI_INVALID_PARAMETER An input or SMMU token is invalid.
+  @retval EFI_NOT_FOUND         Suitable IORT or the SMMU node is absent.
+  @retval Others                Configuration Manager lookup failed.
+**/
+STATIC
+EFI_STATUS
+EFIAPI
+GetMpamSmmuIdentifier (
+  IN  CONST EDKII_CONFIGURATION_MANAGER_PROTOCOL  *CONST   CfgMgrProtocol,
+  IN  CONST CM_OBJECT_TOKEN                                SmmuToken,
+  OUT       UINT32                                 *CONST  SmmuIdentifier
+  )
+{
+  EFI_STATUS                  Status;
+  CM_STD_OBJ_ACPI_TABLE_INFO  *AcpiTableList;
+  CM_ARM_SMMUV1_SMMUV2_NODE   *SmmuV1V2Info;
+  CM_ARM_SMMUV3_NODE          *SmmuV3Info;
+  UINT32                      AcpiTableCount;
+  UINT32                      SmmuV1V2Count;
+  UINT32                      SmmuV3Count;
+  UINT32                      Index;
+  BOOLEAN                     Found;
+
+  if ((CfgMgrProtocol == NULL) || (SmmuToken == CM_NULL_TOKEN) ||
+      (SmmuIdentifier == NULL))
+  {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  Status = GetEStdObjAcpiTableList (
+             CfgMgrProtocol,
+             CM_NULL_TOKEN,
+             &AcpiTableList,
+             &AcpiTableCount
+             );
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  for (Index = 0; Index < AcpiTableCount; Index++) {
+    if ((AcpiTableList[Index].TableGeneratorId ==
+         CREATE_STD_ACPI_TABLE_GEN_ID (EStdAcpiTableIdIort)) &&
+        (AcpiTableList[Index].AcpiTableRevision >=
+         EFI_ACPI_IO_REMAPPING_TABLE_REVISION_05))
+    {
+      break;
+    }
+  }
+
+  if (Index == AcpiTableCount) {
+    return EFI_NOT_FOUND;
+  }
+
+  SmmuV1V2Info  = NULL;
+  SmmuV1V2Count = 0;
+  Status        = GetEArmObjSmmuV1SmmuV2 (
+                    CfgMgrProtocol,
+                    CM_NULL_TOKEN,
+                    &SmmuV1V2Info,
+                    &SmmuV1V2Count
+                    );
+  if (EFI_ERROR (Status) && (Status != EFI_NOT_FOUND)) {
+    return Status;
+  }
+
+  if ((SmmuV1V2Info == NULL) && (SmmuV1V2Count != 0)) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  SmmuV3Info  = NULL;
+  SmmuV3Count = 0;
+  Status      = GetEArmObjSmmuV3 (
+                  CfgMgrProtocol,
+                  CM_NULL_TOKEN,
+                  &SmmuV3Info,
+                  &SmmuV3Count
+                  );
+  if (EFI_ERROR (Status) && (Status != EFI_NOT_FOUND)) {
+    return Status;
+  }
+
+  if ((SmmuV3Info == NULL) && (SmmuV3Count != 0)) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  Found = FALSE;
+  for (Index = 0; Index < SmmuV1V2Count; Index++) {
+    if (SmmuV1V2Info[Index].Token == SmmuToken) {
+      if (Found) {
+        return EFI_INVALID_PARAMETER;
+      }
+
+      *SmmuIdentifier = SmmuV1V2Info[Index].Identifier;
+      Found           = TRUE;
+    }
+  }
+
+  for (Index = 0; Index < SmmuV3Count; Index++) {
+    if (SmmuV3Info[Index].Token == SmmuToken) {
+      if (Found) {
+        return EFI_INVALID_PARAMETER;
+      }
+
+      *SmmuIdentifier = SmmuV3Info[Index].Identifier;
+      Found           = TRUE;
+    }
+  }
+
+  return Found ? EFI_SUCCESS : EFI_NOT_FOUND;
+}
+
+/**
   Validate the MSCs and resources and calculate the MPAM table size.
 
   @param [in]  CfgMgrProtocol  Configuration Manager protocol.
@@ -491,6 +623,7 @@ ValidateAndSizeMpamMscs (
   UINT32                             ResourceCount;
   UINT32                             CacheId;
   UINT32                             ProximityDomain;
+  UINT32                             SmmuIdentifier;
   UINT32                             OverflowGsiv;
   UINT32                             OverflowFlags;
   UINT32                             OverflowAffinity;
@@ -668,6 +801,26 @@ ValidateAndSizeMpamMscs (
                      CfgMgrProtocol,
                      ResourceInfo[ResourceIndex].LocatorToken,
                      &ProximityDomain
+                     );
+          if (EFI_ERROR (Status)) {
+            return Status;
+          }
+
+          break;
+
+        case EFI_ACPI_MPAM_LOCATION_SMMU:
+          if ((ResourceInfo[ResourceIndex].LocatorToken == CM_NULL_TOKEN) ||
+              (ResourceInfo[ResourceIndex].InterconnectDescriptorToken !=
+               CM_NULL_TOKEN))
+          {
+            Status = EFI_INVALID_PARAMETER;
+            return Status;
+          }
+
+          Status = GetMpamSmmuIdentifier (
+                     CfgMgrProtocol,
+                     ResourceInfo[ResourceIndex].LocatorToken,
+                     &SmmuIdentifier
                      );
           if (EFI_ERROR (Status)) {
             return Status;
@@ -940,6 +1093,7 @@ WriteMpamMscs (
   UINT32                                          ResourceCount;
   UINT32                                          CacheId;
   UINT32                                          ProximityDomain;
+  UINT32                                          SmmuIdentifier;
   UINT32                                          OverflowGsiv;
   UINT32                                          OverflowFlags;
   UINT32                                          OverflowAffinity;
@@ -1064,6 +1218,19 @@ WriteMpamMscs (
         }
 
         ResourceNode->Locator.MemoryLocator.ProximityDomain = ProximityDomain;
+      } else if (ResourceNode->LocatorType ==
+                 EFI_ACPI_MPAM_LOCATION_SMMU)
+      {
+        Status = GetMpamSmmuIdentifier (
+                   CfgMgrProtocol,
+                   ResourceInfo[ResourceIndex].LocatorToken,
+                   &SmmuIdentifier
+                   );
+        if (EFI_ERROR (Status)) {
+          return Status;
+        }
+
+        ResourceNode->Locator.SmmuLocator.SmmuInterface = SmmuIdentifier;
       }
 
       if (ResourceInfo[ResourceIndex].FunctionalDependencyToken ==
@@ -1113,7 +1280,7 @@ WriteMpamMscs (
 
 /**
   Build an MPAM revision 2 or 3 table from MMIO or PCC MSCs with unknown,
-  processor-cache, or memory resource locators.
+  processor-cache, memory, or SMMU resource locators.
 
   @param [in]  This            Pointer to the table generator.
   @param [in]  AcpiTableInfo   Pointer to the ACPI table information.
