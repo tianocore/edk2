@@ -53,18 +53,36 @@ GET_OBJECT_LIST (
   CM_ARM_MPAM_INTERRUPT_INFO
   );
 
+GET_OBJECT_LIST (
+  EObjNameSpaceArm,
+  EArmObjGicCInfo,
+  CM_ARM_GICC_INFO
+  );
+
+GET_OBJECT_LIST (
+  EObjNameSpaceArchCommon,
+  EArchCommonObjProcHierarchyInfo,
+  CM_ARCH_COMMON_PROC_HIERARCHY_INFO
+  );
+
+#define MPAM_GIC_PPI_FIRST           16
+#define MPAM_GIC_PPI_LAST            31
+#define MPAM_GIC_EXTENDED_PPI_FIRST  1056
+#define MPAM_GIC_EXTENDED_PPI_LAST   1119
+
 /**
-  Resolve an optional wired MPAM interrupt without processor affinity.
+  Resolve an optional wired MPAM interrupt and its processor affinity.
 
   @param [in]  CfgMgrProtocol  Configuration Manager protocol.
   @param [in]  InterruptToken  Token identifying the interrupt, or
                                CM_NULL_TOKEN if absent.
   @param [out] Gsiv            Wired interrupt GSIV, or zero if absent.
   @param [out] Flags           MPAM interrupt flags.
+  @param [out] Affinity        Processor or processor-container UID.
 
   @retval EFI_SUCCESS           The interrupt was resolved.
   @retval EFI_INVALID_PARAMETER The interrupt information is invalid.
-  @retval EFI_UNSUPPORTED       Interrupt affinity is requested.
+  @retval EFI_NOT_FOUND         A required ACPI table is absent.
   @retval Others                Configuration Manager lookup failed.
 **/
 STATIC
@@ -74,19 +92,26 @@ GetMpamWiredInterrupt (
   IN  CONST EDKII_CONFIGURATION_MANAGER_PROTOCOL  *CONST   CfgMgrProtocol,
   IN  CONST CM_OBJECT_TOKEN                                InterruptToken,
   OUT       UINT32                                 *CONST  Gsiv,
-  OUT       UINT32                                 *CONST  Flags
+  OUT       UINT32                                 *CONST  Flags,
+  OUT       UINT32                                 *CONST  Affinity
   )
 {
-  EFI_STATUS                  Status;
-  CM_ARM_MPAM_INTERRUPT_INFO  *InterruptInfo;
-  UINT32                      InterruptCount;
+  EFI_STATUS                          Status;
+  CM_ARM_MPAM_INTERRUPT_INFO          *InterruptInfo;
+  CM_ARM_GICC_INFO                    *GicCInfo;
+  CM_ARCH_COMMON_PROC_HIERARCHY_INFO  *ProcHierarchyInfo;
+  UINT32                              InterruptCount;
+  UINT32                              AffinityCount;
 
-  if ((CfgMgrProtocol == NULL) || (Gsiv == NULL) || (Flags == NULL)) {
+  if ((CfgMgrProtocol == NULL) || (Gsiv == NULL) ||
+      (Flags == NULL) || (Affinity == NULL))
+  {
     return EFI_INVALID_PARAMETER;
   }
 
-  *Gsiv  = 0;
-  *Flags = 0;
+  *Gsiv     = 0;
+  *Flags    = 0;
+  *Affinity = 0;
   if (InterruptToken == CM_NULL_TOKEN) {
     return EFI_SUCCESS;
   }
@@ -103,16 +128,9 @@ GetMpamWiredInterrupt (
 
   if ((InterruptInfo == NULL) || (InterruptCount != 1) ||
       (InterruptInfo->Gsiv == 0) ||
-      (InterruptInfo->EdgeTriggered > TRUE))
+      (InterruptInfo->EdgeTriggered > TRUE) ||
+      (InterruptInfo->ProcessorContainerAffinity > TRUE))
   {
-    return EFI_INVALID_PARAMETER;
-  }
-
-  if (InterruptInfo->AffinityToken != CM_NULL_TOKEN) {
-    return EFI_UNSUPPORTED;
-  }
-
-  if (InterruptInfo->ProcessorContainerAffinity != FALSE) {
     return EFI_INVALID_PARAMETER;
   }
 
@@ -121,6 +139,79 @@ GetMpamWiredInterrupt (
     *Flags = EFI_ACPI_MPAM_INTERRUPT_EDGE_TRIGGERED <<
              EFI_ACPI_MPAM_INTERRUPT_MODE_SHIFT;
   }
+
+  if (InterruptInfo->AffinityToken == CM_NULL_TOKEN) {
+    if (InterruptInfo->ProcessorContainerAffinity != FALSE) {
+      return EFI_INVALID_PARAMETER;
+    }
+
+    return EFI_SUCCESS;
+  }
+
+  // MPAM interrupt affinity is valid only for a PPI.
+  if (((*Gsiv < MPAM_GIC_PPI_FIRST) ||
+       (*Gsiv > MPAM_GIC_PPI_LAST)) &&
+      ((*Gsiv < MPAM_GIC_EXTENDED_PPI_FIRST) ||
+       (*Gsiv > MPAM_GIC_EXTENDED_PPI_LAST)))
+  {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  if (InterruptInfo->ProcessorContainerAffinity) {
+    if (!CheckAcpiTablePresent (
+           CfgMgrProtocol,
+           EStdAcpiTableIdSsdtCpuTopology,
+           NULL
+           ))
+    {
+      return EFI_NOT_FOUND;
+    }
+
+    Status = GetEArchCommonObjProcHierarchyInfo (
+               CfgMgrProtocol,
+               InterruptInfo->AffinityToken,
+               &ProcHierarchyInfo,
+               &AffinityCount
+               );
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+
+    if ((ProcHierarchyInfo == NULL) || (AffinityCount != 1) ||
+        (ProcHierarchyInfo->AcpiIdObjectToken != CM_NULL_TOKEN) ||
+        ((ProcHierarchyInfo->Flags & BIT3) != 0) ||
+        !ProcHierarchyInfo->OverrideNameUidEnabled)
+    {
+      return EFI_INVALID_PARAMETER;
+    }
+
+    *Affinity = ProcHierarchyInfo->OverrideUid;
+    *Flags   |= EFI_ACPI_MPAM_INTERRUPT_PROCESSOR_CONTAINER_AFFINITY <<
+                EFI_ACPI_MPAM_INTERRUPT_AFFINITY_TYPE_SHIFT;
+  } else {
+    if (!CheckAcpiTablePresent (CfgMgrProtocol, EStdAcpiTableIdMadt, NULL)) {
+      return EFI_NOT_FOUND;
+    }
+
+    Status = GetEArmObjGicCInfo (
+               CfgMgrProtocol,
+               InterruptInfo->AffinityToken,
+               &GicCInfo,
+               &AffinityCount
+               );
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+
+    if ((GicCInfo == NULL) || (AffinityCount != 1)) {
+      return EFI_INVALID_PARAMETER;
+    }
+
+    *Affinity = GicCInfo->AcpiProcessorUid;
+  }
+
+  *Flags |= EFI_ACPI_MPAM_INTERRUPT_AFFINITY_VALID <<
+            EFI_ACPI_MPAM_INTERRUPT_AFFINITY_VALID_SHIFT;
 
   return EFI_SUCCESS;
 }
@@ -217,8 +308,10 @@ ValidateAndSizeMpamMscs (
   UINT32                             ResourceCount;
   UINT32                             OverflowGsiv;
   UINT32                             OverflowFlags;
+  UINT32                             OverflowAffinity;
   UINT32                             ErrorGsiv;
   UINT32                             ErrorFlags;
+  UINT32                             ErrorAffinity;
   UINT32                             DependencyCount;
   UINTN                              NodeSize;
   UINTN                              Size;
@@ -296,7 +389,8 @@ ValidateAndSizeMpamMscs (
                CfgMgrProtocol,
                MscInfo[MscIndex].OverflowInterruptToken,
                &OverflowGsiv,
-               &OverflowFlags
+               &OverflowFlags,
+               &OverflowAffinity
                );
     if (EFI_ERROR (Status)) {
       return Status;
@@ -306,7 +400,8 @@ ValidateAndSizeMpamMscs (
                CfgMgrProtocol,
                MscInfo[MscIndex].ErrorInterruptToken,
                &ErrorGsiv,
-               &ErrorFlags
+               &ErrorFlags,
+               &ErrorAffinity
                );
     if (EFI_ERROR (Status)) {
       return Status;
@@ -618,8 +713,10 @@ WriteMpamMscs (
   UINT32                                          ResourceCount;
   UINT32                                          OverflowGsiv;
   UINT32                                          OverflowFlags;
+  UINT32                                          OverflowAffinity;
   UINT32                                          ErrorGsiv;
   UINT32                                          ErrorFlags;
+  UINT32                                          ErrorAffinity;
   UINT32                                          ProducerCount;
   UINT32                                          DependencyCount;
   UINT32                                          MscIndex;
@@ -664,7 +761,8 @@ WriteMpamMscs (
                CfgMgrProtocol,
                MscInfo[MscIndex].OverflowInterruptToken,
                &OverflowGsiv,
-               &OverflowFlags
+               &OverflowFlags,
+               &OverflowAffinity
                );
     if (EFI_ERROR (Status)) {
       return Status;
@@ -674,16 +772,19 @@ WriteMpamMscs (
                CfgMgrProtocol,
                MscInfo[MscIndex].ErrorInterruptToken,
                &ErrorGsiv,
-               &ErrorFlags
+               &ErrorFlags,
+               &ErrorAffinity
                );
     if (EFI_ERROR (Status)) {
       return Status;
     }
 
-    MscNode->OverflowInterrupt      = OverflowGsiv;
-    MscNode->OverflowInterruptFlags = OverflowFlags;
-    MscNode->ErrorInterrupt         = ErrorGsiv;
-    MscNode->ErrorInterruptFlags    = ErrorFlags;
+    MscNode->OverflowInterrupt         = OverflowGsiv;
+    MscNode->OverflowInterruptFlags    = OverflowFlags;
+    MscNode->OverflowInterruptAffinity = OverflowAffinity;
+    MscNode->ErrorInterrupt            = ErrorGsiv;
+    MscNode->ErrorInterruptFlags       = ErrorFlags;
+    MscNode->ErrorInterruptAffinity    = ErrorAffinity;
 
     ResourceInfo  = NULL;
     ResourceCount = 0;
