@@ -83,6 +83,23 @@ struct MockUefiBootServicesTableLib {
 
   MOCK_FUNCTION_DECLARATION (
     EFI_STATUS,
+    gBS_ConnectController,
+    (IN  EFI_HANDLE                ControllerHandle,
+     IN  EFI_HANDLE                *DriverImageHandle    OPTIONAL,
+     IN  EFI_DEVICE_PATH_PROTOCOL  *RemainingDevicePath  OPTIONAL,
+     IN  BOOLEAN                   Recursive)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
+    gBS_DisconnectController,
+    (IN  EFI_HANDLE  ControllerHandle,
+     IN  EFI_HANDLE  DriverImageHandle  OPTIONAL,
+     IN  EFI_HANDLE  ChildHandle        OPTIONAL)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
     gBS_RegisterProtocolNotify,
     (IN  EFI_GUID  *Protocol,
      IN  EFI_EVENT Event,
@@ -152,6 +169,15 @@ struct MockUefiBootServicesTableLib {
 
   MOCK_FUNCTION_DECLARATION (
     EFI_STATUS,
+    gBS_AllocatePages,
+    (IN     EFI_ALLOCATE_TYPE     Type,
+     IN     EFI_MEMORY_TYPE       MemoryType,
+     IN     UINTN                 Pages,
+     IN OUT EFI_PHYSICAL_ADDRESS  *Memory)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
     gBS_AllocatePool,
     (IN  EFI_MEMORY_TYPE  PoolType,
      IN  UINTN            Size,
@@ -162,5 +188,11 @@ struct MockUefiBootServicesTableLib {
     EFI_STATUS,
     gBS_FreePool,
     (IN VOID  *Buffer)
+    );
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
+    gBS_FreePages,
+    (IN EFI_PHYSICAL_ADDRESS  Memory,
+     IN UINTN                 Pages)
     );
 };
