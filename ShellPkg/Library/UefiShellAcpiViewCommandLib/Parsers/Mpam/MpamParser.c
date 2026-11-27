@@ -1,11 +1,11 @@
 /** @file
   MPAM table parser
 
-  Copyright (c) 2024, Arm Limited. All rights reserved.
+  Copyright (c) 2024 - 2026, Arm Limited. All rights reserved.
   SPDX-License-Identifier: BSD-2-Clause-Patent
 
   @par Specification Reference:
-   - [1] ACPI for Memory System Resource Partitioning and Monitoring 2.0
+   - [1] ACPI for Memory System Resource Partitioning and Monitoring 2.0, 3.0, and 3.1
      (https://developer.arm.com/documentation/den0065/latest)
 
   @par Glossary:
@@ -17,6 +17,7 @@
  **/
 
 #include <IndustryStandard/Mpam.h>
+#include <Library/BaseMemoryLib.h>
 #include <Library/PrintLib.h>
 #include <Library/UefiLib.h>
 #include "AcpiParser.h"
@@ -25,6 +26,7 @@
 
 // Local variables
 STATIC CONST UINT8                   *MscInterfaceType;
+STATIC CONST UINT32                  *MscIdentifier;
 STATIC CONST UINT8                   *ResourceLocatorType;
 STATIC UINT32                        MpamMscNodeStart;
 STATIC CONST UINT16                  *MpamMscNodeLength;
@@ -71,16 +73,14 @@ MpamLengthError (
 }
 
 /**
-  This function validates the MMIO size within the MSC node body for MPAM ACPI
-  table. MPAM ACPI specification states that the MMIO size for an MSC having PCC
-  type interface should be zero.
+  Validate the MmioSize field of a PCC MSC node.
 
-  @param [in] Ptr        Pointer to the start of the field data.
-  @param [in] Length     Length of the field.
-  @param [in] Context    Pointer to context specific information. For this
-                         function, context holds the parent/double pointer to a
-                         variable holding the interface type. Make sure to call
-                         the function accordingly.
+  Table revision 1 requires zero. In revisions 2 and 3, the field encodes
+  whether the MSC is accessible to OSPM.
+
+  @param [in] Ptr        Pointer to the MmioSize field.
+  @param [in] Length     Length of the field in bytes.
+  @param [in] Context    Unused.
 **/
 STATIC
 VOID
@@ -91,21 +91,27 @@ ValidateMmioSize (
   IN VOID    *Context
   )
 {
-  UINT8   InterfaceType;
   UINT32  MmioSize;
+  UINT8   Revision;
 
-  InterfaceType = *MscInterfaceType;
+  if (*MscInterfaceType != EFI_ACPI_MPAM_INTERFACE_PCC) {
+    return;
+  }
 
-  if (InterfaceType == EFI_ACPI_MPAM_INTERFACE_PCC) {
-    MmioSize = *((UINT32 *)Ptr);
-
-    if (MmioSize > 1) {
+  CopyMem (&MmioSize, Ptr, sizeof (MmioSize));
+  Revision = *AcpiHdrInfo.Revision;
+  if (Revision == EFI_ACPI_MEMORY_SYSTEM_RESOURCE_PARTITIONING_AND_MONITORING_TABLE_REVISION_1) {
+    if (MmioSize != 0) {
       IncrementErrorCount ();
-      Print (
-        L"\nERROR: MMIO size must be 0 or 1 for PCC interface type. Size - %u\n",
-        MmioSize
-        );
+      Print (L"\nERROR: PCC MMIO size must be 0 for MPAM revision 1. Value - %u\n", MmioSize);
     }
+  } else if (MmioSize > EFI_ACPI_MPAM_PCC_INTERFACE_ACCESSIBLE) {
+    IncrementErrorCount ();
+    Print (
+      L"\nERROR: PCC accessibility must be 0 or 1 for MPAM revision %u. Value - %u\n",
+      Revision,
+      MmioSize
+      );
   }
 }
 
@@ -594,6 +600,69 @@ STATIC CONST ACPI_PARSER  MpamParser[] = {
 };
 
 /**
+  Validate the MPAM revision 3 MSC node type.
+
+  @param [in] Ptr         Pointer to the node type field.
+  @param [in] Length      Length of the field.
+  @param [in] Context     Pointer to context specific information. This
+                          function ignores the context.
+**/
+STATIC
+VOID
+EFIAPI
+ValidateMpamMscNodeType (
+  IN UINT8   *Ptr,
+  IN UINT32  Length,
+  IN VOID    *Context
+  )
+{
+  if (*Ptr != 0) {
+    IncrementErrorCount ();
+    Print (L"\nERROR: MPAM MSC node Type must be 0.\n");
+  }
+}
+
+/**
+  Validate the MPAM-Fb identifier offset in a revision 3 MSC node.
+
+  @param [in] Ptr         Pointer to the identifier offset field.
+  @param [in] Length      Length of the field.
+  @param [in] Context     Pointer to context specific information. This
+                          function ignores the context.
+**/
+STATIC
+VOID
+EFIAPI
+ValidateMpamFbIdentifierOffset (
+  IN UINT8   *Ptr,
+  IN UINT32  Length,
+  IN VOID    *Context
+  )
+{
+  UINT32  Identifier;
+  UINT32  IdentifierOffset;
+
+  if ((MscInterfaceType == NULL) || (MscIdentifier == NULL)) {
+    IncrementErrorCount ();
+    Print (L"\nERROR: MPAM MSC header fields are unavailable.\n");
+    return;
+  }
+
+  CopyMem (&Identifier, MscIdentifier, sizeof (Identifier));
+  CopyMem (&IdentifierOffset, Ptr, sizeof (IdentifierOffset));
+
+  if (*MscInterfaceType == EFI_ACPI_MPAM_INTERFACE_PCC) {
+    if (IdentifierOffset > Identifier) {
+      IncrementErrorCount ();
+      Print (L"\nERROR: MPAM-Fb identifier offset exceeds MSC Identifier.\n");
+    }
+  } else if (IdentifierOffset != 0) {
+    IncrementErrorCount ();
+    Print (L"\nERROR: MPAM-Fb identifier offset must be 0 for MMIO.\n");
+  }
+}
+
+/**
   ACPI_PARSER array describing the MPAM MSC node object.
 **/
 STATIC CONST ACPI_PARSER  MpamMscNodeParser[] = {
@@ -607,11 +676,11 @@ STATIC CONST ACPI_PARSER  MpamMscNodeParser[] = {
   { L"Reserved",                     1, 3,  NULL,     DumpReserved,
     NULL, ValidateReserved, NULL },
   { L"Identifier",                   4, 4,  L"%u",    NULL,
-    NULL, NULL, NULL },
+    (VOID **)&MscIdentifier, NULL, NULL },
   { L"Base address",                 8, 8,  L"0x%lx", NULL,
     NULL, NULL, NULL },
   { L"MMIO Size",                    4, 16, L"0x%x",  NULL,
-    NULL, ValidateMmioSize, (VOID **)&MscInterfaceType },
+    NULL, ValidateMmioSize, NULL },
   { L"Overflow interrupt",           4, 20, L"%u",    NULL,
     NULL, NULL, NULL },
   { L"Overflow interrupt flags",     4, 24, NULL,     DumpMpamMscInterruptFlags,
@@ -1065,6 +1134,7 @@ ParseMpamMscResources (
 
   @param [in] Ptr                Pointer to the start of the buffer.
   @param [in] AcpiTableLength    Length of the ACPI table.
+  @param [in] AcpiTableRevision  Revision of the ACPI table.
   @param [in, out] Offset        Pointer to the current offset within Ptr.
 
 Returns:
@@ -1081,11 +1151,30 @@ EFIAPI
 ParseMpamMscNodes (
   IN UINT8   *CONST      Ptr,
   IN CONST UINT32        AcpiTableLength,
+  IN CONST UINT8         AcpiTableRevision,
   IN OUT UINT32  *CONST  Offset
   )
 {
-  EFI_STATUS  Status;
-  UINT32      MscIndex;
+  EFI_STATUS         Status;
+  UINT32             MscIndex;
+  CONST ACPI_PARSER  *MscNodeParser;
+  ACPI_PARSER        MscNodeParserV3[ARRAY_SIZE (MpamMscNodeParser)];
+
+  MscNodeParser = MpamMscNodeParser;
+  if (AcpiTableRevision >=
+      EFI_ACPI_MEMORY_SYSTEM_RESOURCE_PARTITIONING_AND_MONITORING_TABLE_REVISION_3)
+  {
+    CopyMem (MscNodeParserV3, MpamMscNodeParser, sizeof (MscNodeParserV3));
+    MscNodeParserV3[2].NameStr         = L"Type";
+    MscNodeParserV3[2].Format          = L"0x%x";
+    MscNodeParserV3[2].PrintFormatter  = NULL;
+    MscNodeParserV3[2].FieldValidator  = ValidateMpamMscNodeType;
+    MscNodeParserV3[12].NameStr        = L"MPAM-Fb identifier offset";
+    MscNodeParserV3[12].Format         = L"%u";
+    MscNodeParserV3[12].PrintFormatter = NULL;
+    MscNodeParserV3[12].FieldValidator = ValidateMpamFbIdentifierOffset;
+    MscNodeParser                      = MscNodeParserV3;
+  }
 
   MscIndex = 0;
 
@@ -1100,7 +1189,8 @@ ParseMpamMscNodes (
                   NULL,
                   Ptr + *Offset,
                   AcpiTableLength - *Offset,
-                  PARSER_PARAMS (MpamMscNodeParser)
+                  MscNodeParser,
+                  ARRAY_SIZE (MpamMscNodeParser)
                   );
 
     if (MpamMscNodeLength == NULL) {
@@ -1166,6 +1256,7 @@ ParseAcpiMpam (
   Status = ParseMpamMscNodes (
              Ptr,
              AcpiTableLength,
+             AcpiTableRevision,
              &Offset
              );
 
