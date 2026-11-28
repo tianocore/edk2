@@ -1366,6 +1366,50 @@ STATIC CHAR8  EncodingTable[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
                                 "abcdefghijklmnopqrstuvwxyz"
                                 "0123456789+/";
 
+STATIC CHAR8  EncodingTableUrl[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+                                   "abcdefghijklmnopqrstuvwxyz"
+                                   "0123456789-_";
+
+/**
+  Decode one base64url alphabet character to its six-bit value.
+
+  @param[in]  Char  Character to decode.
+
+  @retval 0-63           Decoded six-bit value.
+  @retval MAX_UINT32     Character is outside the base64url alphabet.
+
+  @return The decoded six-bit value or MAX_UINT32 for an invalid character.
+**/
+STATIC
+UINT32
+EFIAPI
+Base64UrlCharToValue (
+  IN CHAR8  Char
+  )
+{
+  if (('A' <= Char) && (Char <= 'Z')) {
+    return Char - 'A';
+  }
+
+  if (('a' <= Char) && (Char <= 'z')) {
+    return 26 + (Char - 'a');
+  }
+
+  if (('0' <= Char) && (Char <= '9')) {
+    return 52 + (Char - '0');
+  }
+
+  if (Char == '-') {
+    return 62;
+  }
+
+  if (Char == '_') {
+    return 63;
+  }
+
+  return MAX_UINT32;
+}
+
 /**
   Convert binary data to a Base64 encoded ascii string based on RFC4648.
 
@@ -1484,6 +1528,480 @@ Base64Encode (
   // Add terminating NULL
   //
   *Destination = '\0';
+  return RETURN_SUCCESS;
+}
+
+/**
+  Convert binary data to an unpadded URL-safe Base64 ASCII string.
+
+  This variant uses the '-' and '_' characters from the base64url alphabet and
+  omits the '=' padding characters.
+
+  @param[in]      Source           Input binary data. May be NULL if
+                                   SourceLength is zero.
+  @param[in]      SourceLength     Number of UINT8 bytes in Source.
+  @param[out]     Destination      Pointer to the output ASCII string.
+                                   May be NULL for a size query.
+  @param[in,out]  DestinationSize  On input, size of Destination. On output,
+                                   required size including the terminating
+                                   NUL character.
+
+  @retval RETURN_SUCCESS            The string was encoded successfully.
+  @retval RETURN_INVALID_PARAMETER  DestinationSize is NULL, Source is NULL
+                                    while SourceLength is nonzero, or a
+                                    pointer range would overflow.
+  @retval RETURN_BUFFER_TOO_SMALL   Destination is NULL or too small.
+
+  @return  The encoded result status.
+**/
+RETURN_STATUS
+EFIAPI
+Base64UrlEncode (
+  IN  CONST UINT8  *Source,
+  IN        UINTN  SourceLength,
+  OUT       CHAR8  *Destination  OPTIONAL,
+  IN OUT    UINTN  *DestinationSize
+  )
+{
+  UINTN          FullGroups;
+  UINTN          Remainder;
+  UINTN          RequiredSize;
+  UINTN          EncodedSize;
+  UINTN          RemainingSize;
+  UINTN          Index;
+  UINTN          OutputIndex;
+  UINTN          OutputIndex1;
+  UINTN          OutputIndex2;
+  UINTN          OutputIndex3;
+  UINTN          SourceIndex;
+  UINTN          SourceIndex1;
+  UINTN          SourceIndex2;
+  UINTN          NullIndex;
+  RETURN_STATUS  Status;
+
+  if (DestinationSize == NULL) {
+    return RETURN_INVALID_PARAMETER;
+  }
+
+  if ((Source == NULL) && (SourceLength != 0)) {
+    return RETURN_INVALID_PARAMETER;
+  }
+
+  if ((Source != NULL) && (SourceLength > MAX_ADDRESS - (UINTN)Source)) {
+    return RETURN_INVALID_PARAMETER;
+  }
+
+  if (Destination == NULL) {
+    if (*DestinationSize != 0) {
+      //
+      // NULL Destination is permitted only for size calculation.
+      //
+    }
+  } else if (*DestinationSize > MAX_ADDRESS - (UINTN)Destination) {
+    return RETURN_INVALID_PARAMETER;
+  }
+
+  FullGroups = SourceLength / 3;
+  Remainder  = SourceLength % 3;
+
+  Status = SafeUintnMult (FullGroups, 4, &EncodedSize);
+  if (RETURN_ERROR (Status)) {
+    return RETURN_BUFFER_TOO_SMALL;
+  }
+
+  if (Remainder != 0) {
+    Status = SafeUintnAdd (Remainder, 1, &RemainingSize);
+    if (RETURN_ERROR (Status)) {
+      return RETURN_BUFFER_TOO_SMALL;
+    }
+
+    Status = SafeUintnAdd (EncodedSize, RemainingSize, &EncodedSize);
+    if (RETURN_ERROR (Status)) {
+      return RETURN_BUFFER_TOO_SMALL;
+    }
+  }
+
+  Status = SafeUintnAdd (EncodedSize, 1, &RequiredSize);
+  if (RETURN_ERROR (Status)) {
+    return RETURN_BUFFER_TOO_SMALL;
+  }
+
+  if ((Destination == NULL) || (*DestinationSize < RequiredSize)) {
+    *DestinationSize = RequiredSize;
+    return RETURN_BUFFER_TOO_SMALL;
+  }
+
+  OutputIndex = 0;
+  for (Index = 0; Index < FullGroups; Index++) {
+    if (Source == NULL) {
+      return RETURN_INVALID_PARAMETER;
+    }
+
+    Status = SafeUintnMult (Index, 3, &SourceIndex);
+    if (RETURN_ERROR (Status)) {
+      return RETURN_INVALID_PARAMETER;
+    }
+
+    Status = SafeUintnAdd (SourceIndex, 1, &SourceIndex1);
+    if (RETURN_ERROR (Status)) {
+      return RETURN_INVALID_PARAMETER;
+    }
+
+    Status = SafeUintnAdd (SourceIndex, 2, &SourceIndex2);
+    if (RETURN_ERROR (Status)) {
+      return RETURN_INVALID_PARAMETER;
+    }
+
+    Status = SafeUintnAdd (OutputIndex, 1, &OutputIndex1);
+    if (RETURN_ERROR (Status)) {
+      return RETURN_INVALID_PARAMETER;
+    }
+
+    Status = SafeUintnAdd (OutputIndex, 2, &OutputIndex2);
+    if (RETURN_ERROR (Status)) {
+      return RETURN_INVALID_PARAMETER;
+    }
+
+    Status = SafeUintnAdd (OutputIndex, 3, &OutputIndex3);
+    if (RETURN_ERROR (Status)) {
+      return RETURN_INVALID_PARAMETER;
+    }
+
+    Destination[OutputIndex]     = EncodingTableUrl[(Source[SourceIndex] & 0xfc) >> 2];
+    Destination[OutputIndex1] = EncodingTableUrl[((Source[SourceIndex] & 0x03) << 4) +
+                                                 ((Source[SourceIndex1] & 0xf0) >> 4)];
+    Destination[OutputIndex2] = EncodingTableUrl[((Source[SourceIndex1] & 0x0f) << 2) +
+                                                 ((Source[SourceIndex2] & 0xc0) >> 6)];
+    Destination[OutputIndex3] = EncodingTableUrl[Source[SourceIndex2] & 0x3f];
+    Status = SafeUintnAdd (OutputIndex, 4, &OutputIndex);
+    if (RETURN_ERROR (Status)) {
+      return RETURN_INVALID_PARAMETER;
+    }
+  }
+
+  if (Remainder == 1) {
+    Status = SafeUintnMult (FullGroups, 3, &SourceIndex);
+    if (RETURN_ERROR (Status)) {
+      return RETURN_INVALID_PARAMETER;
+    }
+
+    Status = SafeUintnAdd (OutputIndex, 1, &OutputIndex1);
+    if (RETURN_ERROR (Status)) {
+      return RETURN_INVALID_PARAMETER;
+    }
+
+    Destination[OutputIndex]     = EncodingTableUrl[(Source[SourceIndex] & 0xfc) >> 2];
+    Destination[OutputIndex1] = EncodingTableUrl[(Source[SourceIndex] & 0x03) << 4];
+  } else if (Remainder == 2) {
+    Status = SafeUintnMult (FullGroups, 3, &SourceIndex);
+    if (RETURN_ERROR (Status)) {
+      return RETURN_INVALID_PARAMETER;
+    }
+
+    Status = SafeUintnAdd (SourceIndex, 1, &SourceIndex1);
+    if (RETURN_ERROR (Status)) {
+      return RETURN_INVALID_PARAMETER;
+    }
+
+    Status = SafeUintnAdd (OutputIndex, 1, &OutputIndex1);
+    if (RETURN_ERROR (Status)) {
+      return RETURN_INVALID_PARAMETER;
+    }
+
+    Status = SafeUintnAdd (OutputIndex, 2, &OutputIndex2);
+    if (RETURN_ERROR (Status)) {
+      return RETURN_INVALID_PARAMETER;
+    }
+
+    Destination[OutputIndex]     = EncodingTableUrl[(Source[SourceIndex] & 0xfc) >> 2];
+    Destination[OutputIndex1] = EncodingTableUrl[((Source[SourceIndex] & 0x03) << 4) +
+                                                 ((Source[SourceIndex1] & 0xf0) >> 4)];
+    Destination[OutputIndex2] = EncodingTableUrl[(Source[SourceIndex1] & 0x0f) << 2];
+  }
+
+  Status = SafeUintnSub (RequiredSize, 1, &NullIndex);
+  if (RETURN_ERROR (Status)) {
+    return RETURN_INVALID_PARAMETER;
+  }
+
+  Destination[NullIndex] = '\0';
+  *DestinationSize = RequiredSize;
+  return RETURN_SUCCESS;
+}
+
+/**
+  Decode a URL-safe Base64 ASCII string to 8-bit binary data.
+
+  Both padded and unpadded base64url strings are accepted. Padding, when
+  present, must be at the end and consist of the minimum required characters.
+
+  @param[in]      Source           URL-safe Base64 ASCII data. May be NULL if
+                                   SourceSize is zero.
+  @param[in]      SourceSize       Number of CHAR8 elements in Source.
+  @param[out]     Destination      Output binary buffer. May be NULL for a
+                                   size query.
+  @param[in,out]  DestinationSize  On input, destination capacity. On output,
+                                   required or decoded byte count.
+
+  @retval RETURN_SUCCESS            The string was decoded successfully.
+  @retval RETURN_INVALID_PARAMETER  An argument is invalid or Source contains
+                                    invalid or non-canonical base64url data.
+  @retval RETURN_BUFFER_TOO_SMALL   Destination is too small.
+
+  @return  The decoded result status.
+**/
+RETURN_STATUS
+EFIAPI
+Base64UrlDecode (
+  IN  CONST CHAR8  *Source          OPTIONAL,
+  IN        UINTN  SourceSize,
+  OUT       UINT8  *Destination     OPTIONAL,
+  IN OUT    UINTN  *DestinationSize
+  )
+{
+  UINTN          OriginalDestinationSize;
+  UINTN          DataLength;
+  UINTN          PaddingLength;
+  UINTN          RequiredSize;
+  UINTN          RequiredFullSize;
+  UINTN          RemainderSize;
+  UINTN          SourceIndex;
+  UINTN          SourceIndexNext;
+  UINTN          SourceIndexMinusOne;
+  UINTN          QuantumIndex;
+  UINTN          QuantumSize;
+  UINTN          OutputIndex;
+  UINTN          OutputIndex1;
+  UINTN          OutputIndex2;
+  UINTN          SourceEnd;
+  UINTN          DestinationEnd;
+  UINT32         Values[4];
+  UINT32         Base64Value;
+  RETURN_STATUS  Status;
+
+  if (DestinationSize == NULL) {
+    return RETURN_INVALID_PARAMETER;
+  }
+
+  if (Source == NULL) {
+    if (SourceSize != 0) {
+      return RETURN_INVALID_PARAMETER;
+    }
+  } else if (SourceSize > MAX_ADDRESS - (UINTN)Source) {
+    return RETURN_INVALID_PARAMETER;
+  }
+
+  if (Destination == NULL) {
+    if (*DestinationSize != 0) {
+      return RETURN_INVALID_PARAMETER;
+    }
+  } else if (*DestinationSize > MAX_ADDRESS - (UINTN)Destination) {
+    return RETURN_INVALID_PARAMETER;
+  }
+
+  if ((Source != NULL) && (Destination != NULL)) {
+    Status = SafeUintnAdd ((UINTN)Source, SourceSize, &SourceEnd);
+    if (RETURN_ERROR (Status)) {
+      return RETURN_INVALID_PARAMETER;
+    }
+
+    Status = SafeUintnAdd ((UINTN)Destination, *DestinationSize, &DestinationEnd);
+    if (RETURN_ERROR (Status)) {
+      return RETURN_INVALID_PARAMETER;
+    }
+
+    if ((SourceEnd > (UINTN)Destination) &&
+        (DestinationEnd > (UINTN)Source))
+    {
+      return RETURN_INVALID_PARAMETER;
+    }
+  }
+
+  OriginalDestinationSize = *DestinationSize;
+  *DestinationSize        = 0;
+
+  PaddingLength = 0;
+  if (Source != NULL) {
+    SourceIndex = SourceSize;
+    while (SourceIndex != 0) {
+      Status = SafeUintnSub (SourceIndex, 1, &SourceIndexMinusOne);
+      if (RETURN_ERROR (Status)) {
+        return RETURN_INVALID_PARAMETER;
+      }
+
+      if (Source[SourceIndexMinusOne] != '=') {
+        break;
+      }
+
+      PaddingLength++;
+      SourceIndex = SourceIndexMinusOne;
+    }
+  }
+
+  if (PaddingLength > 2) {
+    return RETURN_INVALID_PARAMETER;
+  }
+
+  if (PaddingLength == 0) {
+    if ((SourceSize % 4) == 1) {
+      return RETURN_INVALID_PARAMETER;
+    }
+  } else if ((SourceSize % 4) != 0) {
+    return RETURN_INVALID_PARAMETER;
+  }
+
+  Status = SafeUintnSub (SourceSize, PaddingLength, &DataLength);
+  if (RETURN_ERROR (Status)) {
+    return RETURN_INVALID_PARAMETER;
+  }
+
+  if ((PaddingLength == 1) && ((DataLength % 4) != 3)) {
+    return RETURN_INVALID_PARAMETER;
+  }
+
+  if ((PaddingLength == 2) && ((DataLength % 4) != 2)) {
+    return RETURN_INVALID_PARAMETER;
+  }
+
+  SourceIndex = 0;
+  while (SourceIndex < DataLength) {
+    Base64Value = Base64UrlCharToValue (Source[SourceIndex]);
+    if (Base64Value == MAX_UINT32) {
+      return RETURN_INVALID_PARAMETER;
+    }
+
+    Status = SafeUintnAdd (SourceIndex, 1, &SourceIndexNext);
+    if (RETURN_ERROR (Status)) {
+      return RETURN_INVALID_PARAMETER;
+    }
+
+    SourceIndex = SourceIndexNext;
+  }
+
+  if ((DataLength % 4) == 2) {
+    Status = SafeUintnSub (DataLength, 1, &SourceIndex);
+    if (RETURN_ERROR (Status)) {
+      return RETURN_INVALID_PARAMETER;
+    }
+
+    Base64Value = Base64UrlCharToValue (Source[SourceIndex]);
+    if ((Base64Value & 0xF) != 0) {
+      return RETURN_INVALID_PARAMETER;
+    }
+  } else if ((DataLength % 4) == 3) {
+    Status = SafeUintnSub (DataLength, 1, &SourceIndex);
+    if (RETURN_ERROR (Status)) {
+      return RETURN_INVALID_PARAMETER;
+    }
+
+    Base64Value = Base64UrlCharToValue (Source[SourceIndex]);
+    if ((Base64Value & 0x3) != 0) {
+      return RETURN_INVALID_PARAMETER;
+    }
+  }
+
+  Status = SafeUintnMult (DataLength / 4, 3, &RequiredFullSize);
+  if (RETURN_ERROR (Status)) {
+    return RETURN_BUFFER_TOO_SMALL;
+  }
+
+  RequiredSize = RequiredFullSize;
+  RemainderSize = DataLength % 4;
+  if (RemainderSize == 2) {
+    Status = SafeUintnAdd (RequiredSize, 1, &RequiredSize);
+  } else if (RemainderSize == 3) {
+    Status = SafeUintnAdd (RequiredSize, 2, &RequiredSize);
+  }
+
+  if (RETURN_ERROR (Status)) {
+    return RETURN_BUFFER_TOO_SMALL;
+  }
+
+  *DestinationSize = RequiredSize;
+  if (RequiredSize > OriginalDestinationSize) {
+    return RETURN_BUFFER_TOO_SMALL;
+  }
+
+  OutputIndex = 0;
+  SourceIndex = 0;
+  while (SourceIndex < DataLength) {
+    QuantumSize = DataLength - SourceIndex;
+    if (QuantumSize > 4) {
+      QuantumSize = 4;
+    }
+
+    for (QuantumIndex = 0; QuantumIndex < QuantumSize; QuantumIndex++) {
+      Status = SafeUintnAdd (SourceIndex, QuantumIndex, &SourceIndexNext);
+      if (RETURN_ERROR (Status)) {
+        return RETURN_INVALID_PARAMETER;
+      }
+
+      Values[QuantumIndex] = Base64UrlCharToValue (Source[SourceIndexNext]);
+    }
+
+    if (QuantumSize == 2) {
+      if ((Values[1] & 0xF) != 0) {
+        return RETURN_INVALID_PARAMETER;
+      }
+
+      if (Destination != NULL) {
+        Destination[OutputIndex] =
+          (UINT8)((Values[0] << 2) | (Values[1] >> 4));
+      }
+
+      Status = SafeUintnAdd (OutputIndex, 1, &OutputIndex);
+    } else if (QuantumSize == 3) {
+      if ((Values[2] & 0x3) != 0) {
+        return RETURN_INVALID_PARAMETER;
+      }
+
+      if (Destination != NULL) {
+        Status = SafeUintnAdd (OutputIndex, 1, &OutputIndex1);
+        if (RETURN_ERROR (Status)) {
+          return RETURN_INVALID_PARAMETER;
+        }
+
+        Destination[OutputIndex] =
+          (UINT8)((Values[0] << 2) | (Values[1] >> 4));
+        Destination[OutputIndex1] =
+          (UINT8)(((Values[1] & 0xF) << 4) | (Values[2] >> 2));
+      }
+
+      Status = SafeUintnAdd (OutputIndex, 2, &OutputIndex);
+    } else {
+      if (Destination != NULL) {
+        Status = SafeUintnAdd (OutputIndex, 1, &OutputIndex1);
+        if (RETURN_ERROR (Status)) {
+          return RETURN_INVALID_PARAMETER;
+        }
+
+        Status = SafeUintnAdd (OutputIndex, 2, &OutputIndex2);
+        if (RETURN_ERROR (Status)) {
+          return RETURN_INVALID_PARAMETER;
+        }
+
+        Destination[OutputIndex] =
+          (UINT8)((Values[0] << 2) | (Values[1] >> 4));
+        Destination[OutputIndex1] =
+          (UINT8)(((Values[1] & 0xF) << 4) | (Values[2] >> 2));
+        Destination[OutputIndex2] =
+          (UINT8)(((Values[2] & 0x3) << 6) | Values[3]);
+      }
+
+      Status = SafeUintnAdd (OutputIndex, 3, &OutputIndex);
+    }
+
+    if (RETURN_ERROR (Status)) {
+      return RETURN_INVALID_PARAMETER;
+    }
+
+    Status = SafeUintnAdd (SourceIndex, QuantumSize, &SourceIndex);
+    if (RETURN_ERROR (Status)) {
+      return RETURN_INVALID_PARAMETER;
+    }
+  }
+
+  ASSERT (OutputIndex == RequiredSize);
   return RETURN_SUCCESS;
 }
 

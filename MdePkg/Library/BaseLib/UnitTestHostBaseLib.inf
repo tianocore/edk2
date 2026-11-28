@@ -212,6 +212,7 @@
   PcdLib
   DebugLib
   BaseMemoryLib
+  SafeIntLib
 
 [Pcd]
   gEfiMdePkgTokenSpaceGuid.PcdMaximumLinkedListLength      ## SOMETIMES_CONSUMES
