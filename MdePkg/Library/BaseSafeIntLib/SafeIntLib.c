@@ -11,7 +11,6 @@
 
 #include <Base.h>
 #include <Library/SafeIntLib.h>
-#include <Library/BaseLib.h>
 
 //
 // Magnitude of MIN_INT64 as expressed by a UINT64 number.
@@ -3356,8 +3355,8 @@ SafeUint64Mult (
   // b * c must be less than 2^32 or there would be bits in the high 64-bits
   // then there must be no overflow of the resulting values summed up.
   //
-  DwordA = (UINT32)RShiftU64 (Multiplicand, 32);
-  DwordC = (UINT32)RShiftU64 (Multiplier, 32);
+  DwordA = (UINT32)(Multiplicand >> 32);
+  DwordC = (UINT32)(Multiplier >> 32);
 
   //
   // common case -- if high dwords are both zero, no chance for overflow
@@ -3380,24 +3379,24 @@ SafeUint64Mult (
       //
       // a * d must be less than 2^32 or there would be bits set in the high 64-bits
       //
-      ProductAD = MultU64x64 ((UINT64)DwordA, (UINT64)DwordD);
+      ProductAD = (UINT64)DwordA * (UINT64)DwordD;
       if ((ProductAD & 0xffffffff00000000) == 0) {
         DwordB = (UINT32)Multiplicand;
 
         //
         // b * c must be less than 2^32 or there would be bits set in the high 64-bits
         //
-        ProductBC = MultU64x64 ((UINT64)DwordB, (UINT64)DwordC);
+        ProductBC = (UINT64)DwordB * (UINT64)DwordC;
         if ((ProductBC & 0xffffffff00000000) == 0) {
           //
           // now sum them all up checking for overflow.
           // shifting is safe because we already checked for overflow above
           //
-          if (!RETURN_ERROR (SafeUint64Add (LShiftU64 (ProductBC, 32), LShiftU64 (ProductAD, 32), &UnsignedResult))) {
+          if (!RETURN_ERROR (SafeUint64Add (ProductBC << 32, ProductAD << 32, &UnsignedResult))) {
             //
             // b * d
             //
-            ProductBD = MultU64x64 ((UINT64)DwordB, (UINT64)DwordD);
+            ProductBD = (UINT64)DwordB * (UINT64)DwordD;
 
             if (!RETURN_ERROR (SafeUint64Add (UnsignedResult, ProductBD, &UnsignedResult))) {
               *Result = UnsignedResult;
@@ -4065,7 +4064,10 @@ SafeInt32Mult (
   OUT INT32  *Result
   )
 {
-  return SafeInt64ToInt32 (MultS64x64 (Multiplicand, Multiplier), Result);
+  return SafeInt64ToInt32 (
+           ((INT64)Multiplicand) * ((INT64)Multiplier),
+           Result
+           );
 }
 
 /**
