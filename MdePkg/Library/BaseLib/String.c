@@ -1667,13 +1667,13 @@ Base64UrlEncode (
       return RETURN_INVALID_PARAMETER;
     }
 
-    Destination[OutputIndex]     = EncodingTableUrl[(Source[SourceIndex] & 0xfc) >> 2];
+    Destination[OutputIndex]  = EncodingTableUrl[(Source[SourceIndex] & 0xfc) >> 2];
     Destination[OutputIndex1] = EncodingTableUrl[((Source[SourceIndex] & 0x03) << 4) +
                                                  ((Source[SourceIndex1] & 0xf0) >> 4)];
     Destination[OutputIndex2] = EncodingTableUrl[((Source[SourceIndex1] & 0x0f) << 2) +
                                                  ((Source[SourceIndex2] & 0xc0) >> 6)];
     Destination[OutputIndex3] = EncodingTableUrl[Source[SourceIndex2] & 0x3f];
-    Status = SafeUintnAdd (OutputIndex, 4, &OutputIndex);
+    Status                    = SafeUintnAdd (OutputIndex, 4, &OutputIndex);
     if (RETURN_ERROR (Status)) {
       return RETURN_INVALID_PARAMETER;
     }
@@ -1690,7 +1690,7 @@ Base64UrlEncode (
       return RETURN_INVALID_PARAMETER;
     }
 
-    Destination[OutputIndex]     = EncodingTableUrl[(Source[SourceIndex] & 0xfc) >> 2];
+    Destination[OutputIndex]  = EncodingTableUrl[(Source[SourceIndex] & 0xfc) >> 2];
     Destination[OutputIndex1] = EncodingTableUrl[(Source[SourceIndex] & 0x03) << 4];
   } else if (Remainder == 2) {
     Status = SafeUintnMult (FullGroups, 3, &SourceIndex);
@@ -1713,7 +1713,7 @@ Base64UrlEncode (
       return RETURN_INVALID_PARAMETER;
     }
 
-    Destination[OutputIndex]     = EncodingTableUrl[(Source[SourceIndex] & 0xfc) >> 2];
+    Destination[OutputIndex]  = EncodingTableUrl[(Source[SourceIndex] & 0xfc) >> 2];
     Destination[OutputIndex1] = EncodingTableUrl[((Source[SourceIndex] & 0x03) << 4) +
                                                  ((Source[SourceIndex1] & 0xf0) >> 4)];
     Destination[OutputIndex2] = EncodingTableUrl[(Source[SourceIndex1] & 0x0f) << 2];
@@ -1725,7 +1725,7 @@ Base64UrlEncode (
   }
 
   Destination[NullIndex] = '\0';
-  *DestinationSize = RequiredSize;
+  *DestinationSize       = RequiredSize;
   return RETURN_SUCCESS;
 }
 
@@ -1905,7 +1905,7 @@ Base64UrlDecode (
     return RETURN_BUFFER_TOO_SMALL;
   }
 
-  RequiredSize = RequiredFullSize;
+  RequiredSize  = RequiredFullSize;
   RemainderSize = DataLength % 4;
   if (RemainderSize == 2) {
     Status = SafeUintnAdd (RequiredSize, 1, &RequiredSize);

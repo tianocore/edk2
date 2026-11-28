@@ -296,6 +296,13 @@ RfcDecodeTest (
   return UNIT_TEST_PASSED;
 }
 
+/**
+  Test URL-safe Base64 encoding and decoding using RFC 4648 vectors.
+
+  @param[in] Context  The unit test context.
+
+  @retval UNIT_TEST_PASSED  The test completed successfully.
+**/
 STATIC
 UNIT_TEST_STATUS
 EFIAPI
@@ -303,13 +310,13 @@ Base64UrlTest (
   IN UNIT_TEST_CONTEXT  Context
   )
 {
-  STATIC CONST UINT8  Binary[] = {0xfb, 0xff, 0xef};
-  STATIC CONST UINT8  F[] = {'f'};
-  STATIC CONST UINT8  Fo[] = {'f', 'o'};
-  STATIC CONST UINT8  Foo[] = {'f', 'o', 'o'};
-  STATIC CONST UINT8  Foob[] = {'f', 'o', 'o', 'b'};
-  STATIC CONST UINT8  Fooba[] = {'f', 'o', 'o', 'b', 'a'};
-  STATIC CONST UINT8  Foobar[] = {'f', 'o', 'o', 'b', 'a', 'r'};
+  STATIC CONST UINT8  Binary[]     = { 0xfb, 0xff, 0xef };
+  STATIC CONST UINT8  DataF[]      = { 'f' };
+  STATIC CONST UINT8  DataFo[]     = { 'f', 'o' };
+  STATIC CONST UINT8  DataFoo[]    = { 'f', 'o', 'o' };
+  STATIC CONST UINT8  DataFoob[]   = { 'f', 'o', 'o', 'b' };
+  STATIC CONST UINT8  DataFooba[]  = { 'f', 'o', 'o', 'b', 'a' };
+  STATIC CONST UINT8  DataFoobar[] = { 'f', 'o', 'o', 'b', 'a', 'r' };
   UINT8               Decoded[sizeof (Binary)];
   CHAR8               Encoded[20];
   UINTN               EncodedSize;
@@ -317,96 +324,96 @@ Base64UrlTest (
   RETURN_STATUS       Status;
 
   EncodedSize = 0;
-  Status = Base64UrlEncode (NULL, 0, NULL, &EncodedSize);
+  Status      = Base64UrlEncode (NULL, 0, NULL, &EncodedSize);
   UT_ASSERT_STATUS_EQUAL (Status, RETURN_BUFFER_TOO_SMALL);
   UT_ASSERT_EQUAL (EncodedSize, 1);
 
   EncodedSize = sizeof (Encoded);
-  Status = Base64UrlEncode (F, sizeof (F), Encoded, &EncodedSize);
+  Status      = Base64UrlEncode (DataF, sizeof (DataF), Encoded, &EncodedSize);
   UT_ASSERT_STATUS_EQUAL (Status, RETURN_SUCCESS);
   UT_ASSERT_MEM_EQUAL (Encoded, "Zg", sizeof ("Zg"));
 
   EncodedSize = sizeof (Encoded);
-  Status = Base64UrlEncode (Fo, sizeof (Fo), Encoded, &EncodedSize);
+  Status      = Base64UrlEncode (DataFo, sizeof (DataFo), Encoded, &EncodedSize);
   UT_ASSERT_STATUS_EQUAL (Status, RETURN_SUCCESS);
   UT_ASSERT_MEM_EQUAL (Encoded, "Zm8", sizeof ("Zm8"));
 
   EncodedSize = sizeof (Encoded);
-  Status = Base64UrlEncode (Foo, sizeof (Foo), Encoded, &EncodedSize);
+  Status      = Base64UrlEncode (DataFoo, sizeof (DataFoo), Encoded, &EncodedSize);
   UT_ASSERT_STATUS_EQUAL (Status, RETURN_SUCCESS);
   UT_ASSERT_MEM_EQUAL (Encoded, "Zm9v", sizeof ("Zm9v"));
 
   EncodedSize = sizeof (Encoded);
-  Status = Base64UrlEncode (Foob, sizeof (Foob), Encoded, &EncodedSize);
+  Status      = Base64UrlEncode (DataFoob, sizeof (DataFoob), Encoded, &EncodedSize);
   UT_ASSERT_STATUS_EQUAL (Status, RETURN_SUCCESS);
   UT_ASSERT_MEM_EQUAL (Encoded, "Zm9vYg", sizeof ("Zm9vYg"));
 
   EncodedSize = sizeof (Encoded);
-  Status = Base64UrlEncode (Fooba, sizeof (Fooba), Encoded, &EncodedSize);
+  Status      = Base64UrlEncode (DataFooba, sizeof (DataFooba), Encoded, &EncodedSize);
   UT_ASSERT_STATUS_EQUAL (Status, RETURN_SUCCESS);
   UT_ASSERT_MEM_EQUAL (Encoded, "Zm9vYmE", sizeof ("Zm9vYmE"));
 
   EncodedSize = sizeof (Encoded);
-  Status = Base64UrlEncode (Foobar, sizeof (Foobar), Encoded, &EncodedSize);
+  Status      = Base64UrlEncode (DataFoobar, sizeof (DataFoobar), Encoded, &EncodedSize);
   UT_ASSERT_STATUS_EQUAL (Status, RETURN_SUCCESS);
   UT_ASSERT_MEM_EQUAL (Encoded, "Zm9vYmFy", sizeof ("Zm9vYmFy"));
 
   EncodedSize = sizeof (Encoded);
-  Status = Base64UrlEncode (Binary, sizeof (Binary), Encoded, &EncodedSize);
+  Status      = Base64UrlEncode (Binary, sizeof (Binary), Encoded, &EncodedSize);
   UT_ASSERT_STATUS_EQUAL (Status, RETURN_SUCCESS);
   UT_ASSERT_EQUAL (EncodedSize, sizeof ("-__v"));
   UT_ASSERT_MEM_EQUAL (Encoded, "-__v", sizeof ("-__v"));
 
   DecodedSize = sizeof (Decoded);
-  Status = Base64UrlDecode ("-__v", 4, Decoded, &DecodedSize);
+  Status      = Base64UrlDecode ("-__v", 4, Decoded, &DecodedSize);
   UT_ASSERT_STATUS_EQUAL (Status, RETURN_SUCCESS);
   UT_ASSERT_EQUAL (DecodedSize, sizeof (Binary));
   UT_ASSERT_MEM_EQUAL (Decoded, Binary, sizeof (Binary));
 
   DecodedSize = 1;
-  Status = Base64UrlDecode ("_w", 2, Decoded, &DecodedSize);
+  Status      = Base64UrlDecode ("_w", 2, Decoded, &DecodedSize);
   UT_ASSERT_STATUS_EQUAL (Status, RETURN_SUCCESS);
   UT_ASSERT_EQUAL (DecodedSize, 1);
   UT_ASSERT_EQUAL (Decoded[0], 0xff);
 
   DecodedSize = 1;
-  Status = Base64UrlDecode ("_w==", 4, Decoded, &DecodedSize);
+  Status      = Base64UrlDecode ("_w==", 4, Decoded, &DecodedSize);
   UT_ASSERT_STATUS_EQUAL (Status, RETURN_SUCCESS);
   UT_ASSERT_EQUAL (DecodedSize, 1);
   UT_ASSERT_EQUAL (Decoded[0], 0xff);
 
   DecodedSize = sizeof (Decoded);
-  Status = Base64UrlDecode ("A", 1, Decoded, &DecodedSize);
+  Status      = Base64UrlDecode ("A", 1, Decoded, &DecodedSize);
   UT_ASSERT_STATUS_EQUAL (Status, RETURN_INVALID_PARAMETER);
 
   DecodedSize = sizeof (Decoded);
-  Status = Base64UrlDecode ("+w", 2, Decoded, &DecodedSize);
+  Status      = Base64UrlDecode ("+w", 2, Decoded, &DecodedSize);
   UT_ASSERT_STATUS_EQUAL (Status, RETURN_INVALID_PARAMETER);
 
   DecodedSize = sizeof (Decoded);
-  Status = Base64UrlDecode ("/w", 2, Decoded, &DecodedSize);
+  Status      = Base64UrlDecode ("/w", 2, Decoded, &DecodedSize);
   UT_ASSERT_STATUS_EQUAL (Status, RETURN_INVALID_PARAMETER);
 
   DecodedSize = sizeof (Decoded);
-  Status = Base64UrlDecode ("Zg=", 3, Decoded, &DecodedSize);
+  Status      = Base64UrlDecode ("Zg=", 3, Decoded, &DecodedSize);
   UT_ASSERT_STATUS_EQUAL (Status, RETURN_INVALID_PARAMETER);
 
   DecodedSize = 0;
-  Status = Base64UrlDecode (NULL, 0, NULL, &DecodedSize);
+  Status      = Base64UrlDecode (NULL, 0, NULL, &DecodedSize);
   UT_ASSERT_STATUS_EQUAL (Status, RETURN_SUCCESS);
   UT_ASSERT_EQUAL (DecodedSize, 0);
 
   DecodedSize = 0;
-  Status = Base64UrlDecode ("-__v", 4, NULL, &DecodedSize);
+  Status      = Base64UrlDecode ("-__v", 4, NULL, &DecodedSize);
   UT_ASSERT_STATUS_EQUAL (Status, RETURN_BUFFER_TOO_SMALL);
   UT_ASSERT_EQUAL (DecodedSize, 3);
 
   DecodedSize = sizeof (Decoded);
-  Status = Base64UrlDecode ("_x", 2, Decoded, &DecodedSize);
+  Status      = Base64UrlDecode ("_x", 2, Decoded, &DecodedSize);
   UT_ASSERT_STATUS_EQUAL (Status, RETURN_INVALID_PARAMETER);
 
   DecodedSize = 2;
-  Status = Base64UrlDecode ("-__v", 4, Decoded, &DecodedSize);
+  Status      = Base64UrlDecode ("-__v", 4, Decoded, &DecodedSize);
   UT_ASSERT_STATUS_EQUAL (Status, RETURN_BUFFER_TOO_SMALL);
   UT_ASSERT_EQUAL (DecodedSize, 3);
 
