@@ -881,6 +881,8 @@
   OvmfPkg/PlatformDxe/Platform.inf
   OvmfPkg/IoMmuDxe/IoMmuDxe.inf
 
+  OvmfPkg/AmdSevDxe/AmdSevDxe.inf
+
   #
   # Variable driver stack (non-SMM)
   #
