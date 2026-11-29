@@ -22,6 +22,7 @@ extern "C" {
   #include <Library/BaseMemoryLib.h>
   #include <Library/DebugLib.h>
   #include <Library/MemoryAllocationLib.h>
+  #include <Library/AcpiHelperLib.h>
   #include <Library/TableHelperLib.h>
   #include <Library/MetadataObjLib.h>
   #include <Library/MetadataHandlerLib.h>
@@ -97,9 +98,16 @@ using ::testing::Return;
 using ::testing::SetArgPointee;
 
 namespace {
-constexpr CM_OBJECT_TOKEN  kAddressMapRefToken = 0x100;
-constexpr CM_OBJECT_TOKEN  kAddressMapToken    = 0x101;
-constexpr CM_OBJECT_TOKEN  kProximityTokenBase = 0x200;
+constexpr CM_OBJECT_TOKEN  kAddressMapRefToken     = 0x100;
+constexpr CM_OBJECT_TOKEN  kAddressMapToken        = 0x101;
+constexpr CM_OBJECT_TOKEN  kProximityTokenBase     = 0x200;
+constexpr CM_OBJECT_TOKEN  kCxlHostBridgeTokenBase = 0x300;
+constexpr GUID             kPcieOscUuid            = {
+  0x33db4d5b, 0x1ff7, 0x401c, { 0x96, 0x57, 0x74, 0x41, 0xc0, 0x3d, 0xd7, 0x66 }
+};
+constexpr GUID             kCxlOscUuid = {
+  0x68f2d50b, 0xc469, 0x4d8a, { 0xbd, 0x3d, 0x94, 0x1a, 0x10, 0x3f, 0xd3, 0xfc }
+};
 } // namespace
 
 class SsdtPcieGeneratorTest : public ::testing::Test {
@@ -110,6 +118,7 @@ protected:
 
   std::vector<CM_ARCH_COMMON_PCI_CONFIG_SPACE_INFO> mPciConfigSpaceInfo;
   std::map<CM_OBJECT_TOKEN, CM_ARCH_COMMON_PROXIMITY_DOMAIN_INFO> mProximityDomainInfo;
+  std::map<CM_OBJECT_TOKEN, CM_ARCH_COMMON_CXL_HOST_BRIDGE_INFO> mCxlHostBridgeInfo;
   CM_ARCH_COMMON_OBJ_REF mAddressMapRef;
   CM_ARCH_COMMON_PCI_ADDRESS_MAP_INFO mAddressMapInfo;
 
@@ -230,6 +239,19 @@ protected:
          Invoke (WRAP_ACCESSOR (GetProximityDomainInfo))
          );
 
+    EXPECT_CALL (
+      MockConfigMgrProtocol,
+      GetObject (
+        _,
+        CREATE_CM_ARCH_COMMON_OBJECT_ID (EArchCommonObjCxlHostBridgeInfo),
+        _,
+        _
+        )
+      )
+      .WillRepeatedly (
+         Invoke (WRAP_ACCESSOR (GetCxlHostBridgeInfo))
+         );
+
     EXPECT_EQ (AcpiSsdtPcieLibConstructor (NULL, NULL), EFI_SUCCESS);
     ASSERT_NE (gSsdtPcieGenerator, nullptr);
 
@@ -279,9 +301,28 @@ protected:
   }
 
   VOID
+  AddCxlHostBridge (
+    CM_OBJECT_TOKEN  Token,
+    UINT32           Uid,
+    UINT32           Version               = 1,
+    UINT64           ComponentRegisterBase = 0x5000000000ULL
+    )
+  {
+    CM_ARCH_COMMON_CXL_HOST_BRIDGE_INFO  Info;
+
+    ZeroMem (&Info, sizeof (Info));
+    Info.Token                 = Token;
+    Info.Uid                   = Uid;
+    Info.Version               = Version;
+    Info.ComponentRegisterBase = ComponentRegisterBase;
+    mCxlHostBridgeInfo[Token]  = Info;
+  }
+
+  VOID
   AddPciSegment (
     UINT16           SegmentGroupNumber,
-    CM_OBJECT_TOKEN  ProximityDomainToken
+    CM_OBJECT_TOKEN  ProximityDomainToken,
+    CM_OBJECT_TOKEN  CxlHostBridgeToken = CM_NULL_TOKEN
     )
   {
     CM_ARCH_COMMON_PCI_CONFIG_SPACE_INFO  Info;
@@ -295,6 +336,7 @@ protected:
     Info.InterruptMapToken     = CM_NULL_TOKEN;
     Info.RootPortInfoToken     = CM_NULL_TOKEN;
     Info.ProximityDomainToken  = ProximityDomainToken;
+    Info.CxlHostBridgeToken    = CxlHostBridgeToken;
     mPciConfigSpaceInfo.push_back (Info);
   }
 
@@ -352,6 +394,37 @@ protected:
     *CmObject = CM_OBJ_DESCRIPTOR {
       CREATE_CM_ARCH_COMMON_OBJECT_ID (EArchCommonObjProximityDomainInfo),
       sizeof (CM_ARCH_COMMON_PROXIMITY_DOMAIN_INFO),
+      &It->second,
+      1
+    };
+
+    return EFI_SUCCESS;
+  }
+
+  EFI_STATUS
+  GetCxlHostBridgeInfo (
+    IN  CONST EDKII_CONFIGURATION_MANAGER_PROTOCOL  *This,
+    IN  CONST CM_OBJECT_ID                          CmObjectId,
+    IN  CONST CM_OBJECT_TOKEN                       Token,
+    IN  OUT   CM_OBJ_DESCRIPTOR                     *CmObject
+    )
+  {
+    (void)This;
+    (void)CmObjectId;
+
+    if (CmObject == nullptr) {
+      return EFI_INVALID_PARAMETER;
+    }
+
+    auto  It = mCxlHostBridgeInfo.find (Token);
+
+    if (It == mCxlHostBridgeInfo.end ()) {
+      return EFI_NOT_FOUND;
+    }
+
+    *CmObject = CM_OBJ_DESCRIPTOR {
+      CREATE_CM_ARCH_COMMON_OBJECT_ID (EArchCommonObjCxlHostBridgeInfo),
+      sizeof (CM_ARCH_COMMON_CXL_HOST_BRIDGE_INFO),
       &It->second,
       1
     };
@@ -541,6 +614,210 @@ TEST_F (SsdtPcieGeneratorTest, MixedProximityDomainTest) {
 
   ValidateSsdtHeader (mTableList[1]);
   ExpectAmlNameInteger (mTableList[1], "\\_SB_.PCI1._PXM", 3);
+}
+
+TEST_F (SsdtPcieGeneratorTest, StandardPcieHostBridgeTest) {
+  UINT32  Pnp0a08Id;
+  UINT32  Pnp0a03Id;
+
+  ASSERT_EQ (AmlGetEisaIdFromString ("PNP0A08", &Pnp0a08Id), EFI_SUCCESS);
+  ASSERT_EQ (AmlGetEisaIdFromString ("PNP0A03", &Pnp0a03Id), EFI_SUCCESS);
+
+  AddPciSegment (0, CM_NULL_TOKEN);
+
+  EXPECT_EQ (
+    gSsdtPcieGenerator->BuildAcpiTableEx (
+                          gSsdtPcieGenerator,
+                          &mAcpiTableInfo,
+                          gConfigurationManagerProtocol,
+                          &mTableList,
+                          &mTableCount
+                          ),
+    EFI_SUCCESS
+    );
+
+  ASSERT_EQ (mTableCount, 1U);
+  ValidateSsdtHeader (mTableList[0]);
+  ExpectAmlNameInteger (mTableList[0], "\\_SB_.PCI0._UID", 0);
+  ExpectAmlNameInteger (mTableList[0], "\\_SB_.PCI0._HID", Pnp0a08Id);
+  ExpectAmlNameInteger (mTableList[0], "\\_SB_.PCI0._CID", Pnp0a03Id);
+  ExpectAmlNodePresent (mTableList[0], "\\_SB_.PCI0._OSC");
+  ExpectAmlNodePresent (mTableList[0], "\\_SB_.PCI0._OSC.SUPP");
+  ExpectAmlNodePresent (mTableList[0], "\\_SB_.PCI0._OSC.CTRL");
+  ExpectAmlNodeAbsent (mTableList[0], "\\_SB_.PCI0._OSC.SUPC");
+  ExpectAmlNodeAbsent (mTableList[0], "\\_SB_.PCI0._OSC.CTRC");
+  ExpectAmlNodeAbsent (mTableList[0], "\\_SB_.PCI0._OSC.CMSK");
+  ExpectAmlNodeContainsGuid (mTableList[0], "\\_SB_.PCI0._OSC", &kPcieOscUuid);
+  ExpectAmlNodeAbsentGuid (mTableList[0], "\\_SB_.PCI0._OSC", &kCxlOscUuid);
+}
+
+TEST_F (SsdtPcieGeneratorTest, CxlHostBridgeTest) {
+  UINT32  Pnp0a08Id;
+  UINT32  Pnp0a03Id;
+  UINT64  ExpectedCid[2];
+
+  ASSERT_EQ (AmlGetEisaIdFromString ("PNP0A08", &Pnp0a08Id), EFI_SUCCESS);
+  ASSERT_EQ (AmlGetEisaIdFromString ("PNP0A03", &Pnp0a03Id), EFI_SUCCESS);
+  ExpectedCid[0] = Pnp0a08Id;
+  ExpectedCid[1] = Pnp0a03Id;
+
+  // Use a CXL host bridge UID distinct from both the table index (0) and
+  // the PCI segment group number (2) to verify _UID comes from CHBS.
+  AddCxlHostBridge (kCxlHostBridgeTokenBase + 0, 0x10);
+  AddPciSegment (2, CM_NULL_TOKEN, kCxlHostBridgeTokenBase + 0);
+
+  EXPECT_EQ (
+    gSsdtPcieGenerator->BuildAcpiTableEx (
+                          gSsdtPcieGenerator,
+                          &mAcpiTableInfo,
+                          gConfigurationManagerProtocol,
+                          &mTableList,
+                          &mTableCount
+                          ),
+    EFI_SUCCESS
+    );
+
+  ASSERT_EQ (mTableCount, 1U);
+  ValidateSsdtHeader (mTableList[0]);
+  ExpectAmlNameInteger (mTableList[0], "\\_SB_.PCI0._UID", 0x10);
+  ExpectAmlNameString (mTableList[0], "\\_SB_.PCI0._HID", "ACPI0016");
+  ExpectAmlNameIntegerPackage (mTableList[0], "\\_SB_.PCI0._CID", ExpectedCid, 2);
+  ExpectAmlNameInteger (mTableList[0], "\\_SB_.PCI0._SEG", 2);
+  ExpectAmlNameInteger (mTableList[0], "\\_SB_.PCI0._BBN", 0);
+  ExpectAmlNameInteger (mTableList[0], "\\_SB_.PCI0._CCA", 1);
+  ExpectAmlNodeAbsent (mTableList[0], "\\_SB_.PCI0._PXM");
+  ExpectAmlNodePresent (mTableList[0], "\\_SB_.PCI0._OSC");
+  ExpectAmlNodePresent (mTableList[0], "\\_SB_.PCI0._OSC.SUPP");
+  ExpectAmlNodePresent (mTableList[0], "\\_SB_.PCI0._OSC.CTRL");
+  ExpectAmlNodePresent (mTableList[0], "\\_SB_.PCI0._OSC.SUPC");
+  ExpectAmlNodePresent (mTableList[0], "\\_SB_.PCI0._OSC.CTRC");
+  ExpectAmlNameInteger (mTableList[0], "\\_SB_.PCI0._OSC.CMSK", 0x01);
+  ExpectAmlNodeContainsGuid (mTableList[0], "\\_SB_.PCI0._OSC", &kCxlOscUuid);
+  ExpectAmlNodeContainsGuid (mTableList[0], "\\_SB_.PCI0._OSC", &kPcieOscUuid);
+}
+
+TEST_F (SsdtPcieGeneratorTest, CxlHostBridgeWithProximityDomainTest) {
+  UINT32  Pnp0a08Id;
+  UINT32  Pnp0a03Id;
+  UINT64  ExpectedCid[2];
+
+  ASSERT_EQ (AmlGetEisaIdFromString ("PNP0A08", &Pnp0a08Id), EFI_SUCCESS);
+  ASSERT_EQ (AmlGetEisaIdFromString ("PNP0A03", &Pnp0a03Id), EFI_SUCCESS);
+  ExpectedCid[0] = Pnp0a08Id;
+  ExpectedCid[1] = Pnp0a03Id;
+
+  AddProximityDomain (kProximityTokenBase + 0, FALSE, 4);
+  AddCxlHostBridge (kCxlHostBridgeTokenBase + 0, 5);
+  AddPciSegment (1, kProximityTokenBase + 0, kCxlHostBridgeTokenBase + 0);
+
+  EXPECT_EQ (
+    gSsdtPcieGenerator->BuildAcpiTableEx (
+                          gSsdtPcieGenerator,
+                          &mAcpiTableInfo,
+                          gConfigurationManagerProtocol,
+                          &mTableList,
+                          &mTableCount
+                          ),
+    EFI_SUCCESS
+    );
+
+  ASSERT_EQ (mTableCount, 1U);
+  ValidateSsdtHeader (mTableList[0]);
+  ExpectAmlNameInteger (mTableList[0], "\\_SB_.PCI0._UID", 5);
+  ExpectAmlNameString (mTableList[0], "\\_SB_.PCI0._HID", "ACPI0016");
+  ExpectAmlNameIntegerPackage (mTableList[0], "\\_SB_.PCI0._CID", ExpectedCid, 2);
+  ExpectAmlNameInteger (mTableList[0], "\\_SB_.PCI0._SEG", 1);
+  ExpectAmlNameInteger (mTableList[0], "\\_SB_.PCI0._PXM", 4);
+  ExpectAmlNodeContainsGuid (mTableList[0], "\\_SB_.PCI0._OSC", &kCxlOscUuid);
+  ExpectAmlNodeContainsGuid (mTableList[0], "\\_SB_.PCI0._OSC", &kPcieOscUuid);
+}
+
+TEST_F (SsdtPcieGeneratorTest, MixedPcieAndCxlHostBridgesTest) {
+  UINT32  Pnp0a08Id;
+  UINT32  Pnp0a03Id;
+  UINT64  ExpectedCxlCid[2];
+
+  ASSERT_EQ (AmlGetEisaIdFromString ("PNP0A08", &Pnp0a08Id), EFI_SUCCESS);
+  ASSERT_EQ (AmlGetEisaIdFromString ("PNP0A03", &Pnp0a03Id), EFI_SUCCESS);
+  ExpectedCxlCid[0] = Pnp0a08Id;
+  ExpectedCxlCid[1] = Pnp0a03Id;
+
+  AddProximityDomain (kProximityTokenBase + 0, FALSE, 2);
+  AddProximityDomain (kProximityTokenBase + 1, FALSE, 3);
+  AddCxlHostBridge (kCxlHostBridgeTokenBase + 0, 0x11);
+  AddCxlHostBridge (kCxlHostBridgeTokenBase + 1, 0x22);
+
+  AddPciSegment (0, CM_NULL_TOKEN, CM_NULL_TOKEN);
+  AddPciSegment (1, CM_NULL_TOKEN, kCxlHostBridgeTokenBase + 0);
+  AddPciSegment (2, kProximityTokenBase + 0, CM_NULL_TOKEN);
+  AddPciSegment (3, kProximityTokenBase + 1, kCxlHostBridgeTokenBase + 1);
+
+  EXPECT_EQ (
+    gSsdtPcieGenerator->BuildAcpiTableEx (
+                          gSsdtPcieGenerator,
+                          &mAcpiTableInfo,
+                          gConfigurationManagerProtocol,
+                          &mTableList,
+                          &mTableCount
+                          ),
+    EFI_SUCCESS
+    );
+
+  ASSERT_EQ (mTableCount, 4U);
+
+  ValidateSsdtHeader (mTableList[0]);
+  ExpectAmlNameInteger (mTableList[0], "\\_SB_.PCI0._UID", 0);
+  ExpectAmlNameInteger (mTableList[0], "\\_SB_.PCI0._HID", Pnp0a08Id);
+  ExpectAmlNameInteger (mTableList[0], "\\_SB_.PCI0._CID", Pnp0a03Id);
+  ExpectAmlNodeAbsent (mTableList[0], "\\_SB_.PCI0._PXM");
+  ExpectAmlNodeContainsGuid (mTableList[0], "\\_SB_.PCI0._OSC", &kPcieOscUuid);
+  ExpectAmlNodeAbsentGuid (mTableList[0], "\\_SB_.PCI0._OSC", &kCxlOscUuid);
+
+  ValidateSsdtHeader (mTableList[1]);
+  ExpectAmlNameInteger (mTableList[1], "\\_SB_.PCI1._UID", 0x11);
+  ExpectAmlNameString (mTableList[1], "\\_SB_.PCI1._HID", "ACPI0016");
+  ExpectAmlNameIntegerPackage (mTableList[1], "\\_SB_.PCI1._CID", ExpectedCxlCid, 2);
+  ExpectAmlNodeAbsent (mTableList[1], "\\_SB_.PCI1._PXM");
+  ExpectAmlNodeContainsGuid (mTableList[1], "\\_SB_.PCI1._OSC", &kCxlOscUuid);
+  ExpectAmlNodeContainsGuid (mTableList[1], "\\_SB_.PCI1._OSC", &kPcieOscUuid);
+
+  ValidateSsdtHeader (mTableList[2]);
+  ExpectAmlNameInteger (mTableList[2], "\\_SB_.PCI2._UID", 2);
+  ExpectAmlNameInteger (mTableList[2], "\\_SB_.PCI2._HID", Pnp0a08Id);
+  ExpectAmlNameInteger (mTableList[2], "\\_SB_.PCI2._CID", Pnp0a03Id);
+  ExpectAmlNameInteger (mTableList[2], "\\_SB_.PCI2._PXM", 2);
+  ExpectAmlNodeContainsGuid (mTableList[2], "\\_SB_.PCI2._OSC", &kPcieOscUuid);
+  ExpectAmlNodeAbsentGuid (mTableList[2], "\\_SB_.PCI2._OSC", &kCxlOscUuid);
+
+  ValidateSsdtHeader (mTableList[3]);
+  ExpectAmlNameInteger (mTableList[3], "\\_SB_.PCI3._UID", 0x22);
+  ExpectAmlNameString (mTableList[3], "\\_SB_.PCI3._HID", "ACPI0016");
+  ExpectAmlNameIntegerPackage (mTableList[3], "\\_SB_.PCI3._CID", ExpectedCxlCid, 2);
+  ExpectAmlNameInteger (mTableList[3], "\\_SB_.PCI3._PXM", 3);
+  ExpectAmlNodeContainsGuid (mTableList[3], "\\_SB_.PCI3._OSC", &kCxlOscUuid);
+  ExpectAmlNodeContainsGuid (mTableList[3], "\\_SB_.PCI3._OSC", &kPcieOscUuid);
+}
+
+TEST_F (SsdtPcieGeneratorTest, DuplicateUidCollisionTest) {
+  // Segment 0 is a standard PCIe bridge (_UID = 0); segment 1 is a CXL host
+  // bridge whose CHBS also uses UID 0, violating ACPI 6.6 Section 6.1.12.
+  AddCxlHostBridge (kCxlHostBridgeTokenBase + 0, 0);
+  AddPciSegment (0, CM_NULL_TOKEN, CM_NULL_TOKEN);
+  AddPciSegment (1, CM_NULL_TOKEN, kCxlHostBridgeTokenBase + 0);
+
+  EXPECT_EQ (
+    gSsdtPcieGenerator->BuildAcpiTableEx (
+                          gSsdtPcieGenerator,
+                          &mAcpiTableInfo,
+                          gConfigurationManagerProtocol,
+                          &mTableList,
+                          &mTableCount
+                          ),
+    EFI_INVALID_PARAMETER
+    );
+
+  EXPECT_EQ (mTableCount, 0U);
+  EXPECT_EQ (mTableList, nullptr);
 }
 
 int
