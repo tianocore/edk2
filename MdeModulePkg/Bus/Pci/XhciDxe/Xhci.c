@@ -819,6 +819,9 @@ XhcTransfer (
       DEBUG ((DEBUG_INFO, "XhcTransfer[Type=%d]: pending URB is finished, Length = %d.\n", Type, Urb->Completed));
     } else if (EFI_ERROR (RecoveryStatus)) {
       DEBUG ((DEBUG_ERROR, "XhcTransfer[Type=%d]: XhcDequeueTrbFromEndpoint failed!\n", Type));
+      if ((Urb->Result != EFI_USB_NOERROR) && (Urb->Result != EFI_USB_ERR_TIMEOUT)) {
+        Status = EFI_DEVICE_ERROR;
+      }
     }
   }
 
