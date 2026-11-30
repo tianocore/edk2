@@ -233,6 +233,18 @@ protected:
          Invoke (WRAP_ACCESSOR (GetProximityDomainRelationInfo))
          );
 
+    // Cache data is optional for the existing cache-free HMAT tests.
+    EXPECT_CALL (
+      MockConfigMgrProtocol,
+      GetObject (
+        _,
+        CREATE_CM_ARCH_COMMON_OBJECT_ID (EArchCommonObjMemoryCacheInfo),
+        CM_NULL_TOKEN,
+        _
+        )
+      )
+      .WillRepeatedly (Return (EFI_NOT_FOUND));
+
     // Initialize the HMAT library with our mock protocol
     EXPECT_EQ (AcpiHmatLibConstructor (NULL, NULL), EFI_SUCCESS);
 
@@ -650,6 +662,129 @@ TEST_F (HmatGeneratorTest, InvalidRelationValueTest) {
                       ),
     EFI_INVALID_PARAMETER
     );
+}
+
+TEST_F (HmatGeneratorTest, MissingMemoryCacheLevelTest) {
+  SetupProximityDomainInfo (2);
+
+  CM_STD_OBJ_ACPI_TABLE_INFO  SratTableInfo = mAcpiTableInfo;
+
+  SratTableInfo.TableGeneratorId = CREATE_STD_ACPI_TABLE_GEN_ID (EStdAcpiTableIdSrat);
+  EXPECT_CALL (MockConfigMgrProtocol, GetObject (_, CREATE_CM_STD_OBJECT_ID (EStdObjAcpiTableList), CM_NULL_TOKEN, _))
+    .WillRepeatedly (
+       DoAll (
+         SetArgPointee<3>(
+           CM_OBJ_DESCRIPTOR {
+    CREATE_CM_STD_OBJECT_ID (EStdObjAcpiTableList),
+    sizeof (SratTableInfo),
+    &SratTableInfo,
+    1
+  }
+           ),
+         Return (EFI_SUCCESS)
+         )
+       );
+
+  CM_ARCH_COMMON_MEMORY_AFFINITY_INFO  MemoryAffinityInfo = { 0 };
+
+  MemoryAffinityInfo.Length               = 0x1000;
+  MemoryAffinityInfo.Flags                = EFI_ACPI_6_4_MEMORY_ENABLED;
+  MemoryAffinityInfo.ProximityDomainToken = (CM_OBJECT_TOKEN)2;
+  EXPECT_CALL (
+    MockConfigMgrProtocol,
+    GetObject (_, CREATE_CM_ARCH_COMMON_OBJECT_ID (EArchCommonObjMemoryAffinityInfo), CM_NULL_TOKEN, _)
+    )
+    .WillRepeatedly (
+       DoAll (
+         SetArgPointee<3>(
+           CM_OBJ_DESCRIPTOR {
+    CREATE_CM_ARCH_COMMON_OBJECT_ID (EArchCommonObjMemoryAffinityInfo),
+    sizeof (MemoryAffinityInfo),
+    &MemoryAffinityInfo,
+    1
+  }
+           ),
+         Return (EFI_SUCCESS)
+         )
+       );
+
+  CM_ARCH_COMMON_MEMORY_CACHE_INFO                                     MemoryCacheInfo = { 0 };
+  EFI_ACPI_6_4_HMAT_STRUCTURE_MEMORY_SIDE_CACHE_INFO_CACHE_ATTRIBUTES  CacheAttributes = { 0 };
+
+  MemoryCacheInfo.MemoryProximityDomain = (CM_OBJECT_TOKEN)2;
+  MemoryCacheInfo.MemorySideCacheSize   = 0x1000;
+  CacheAttributes.TotalCacheLevels      = 1;
+  CacheAttributes.CacheLevel            = 1;
+  CopyMem (&MemoryCacheInfo.CacheAttributes, &CacheAttributes, sizeof (CacheAttributes));
+  EXPECT_CALL (
+    MockConfigMgrProtocol,
+    GetObject (_, CREATE_CM_ARCH_COMMON_OBJECT_ID (EArchCommonObjMemoryCacheInfo), CM_NULL_TOKEN, _)
+    )
+    .WillRepeatedly (
+       DoAll (
+         SetArgPointee<3>(
+           CM_OBJ_DESCRIPTOR {
+    CREATE_CM_ARCH_COMMON_OBJECT_ID (EArchCommonObjMemoryCacheInfo),
+    sizeof (MemoryCacheInfo),
+    &MemoryCacheInfo,
+    1
+  }
+           ),
+         Return (EFI_SUCCESS)
+         )
+       );
+
+  CM_ARCH_COMMON_PROXIMITY_DOMAIN_RELATION_INFO  Relation = {
+    .FirstDomainToken  = (CM_OBJECT_TOKEN)1,
+    .SecondDomainToken = (CM_OBJECT_TOKEN)2,
+    .Relation          = 100
+  };
+
+  SetupProximityDomainRelationInfo ((CM_OBJECT_TOKEN)1, &Relation, 1);
+
+  CM_ARCH_COMMON_MEMORY_LAT_BW_INFO  LatBwInfo[2] = { 0 };
+
+  LatBwInfo[0].Flags                 = 1;
+  LatBwInfo[0].DataType              = EFI_ACPI_6_4_HMAT_SSLBI_DATA_TYPE_HIT_ACCESS_LATENCY;
+  LatBwInfo[0].EntryBaseUnit         = 1;
+  LatBwInfo[0].RelativeDistanceArray = (CM_OBJECT_TOKEN)1;
+  LatBwInfo[1]                       = LatBwInfo[0];
+  LatBwInfo[1].DataType              = EFI_ACPI_6_4_HMAT_SSLBI_DATA_TYPE_HIT_ACCESS_BANDWIDTH;
+  SetupMemLatBwInfo (LatBwInfo, 2);
+
+  ASSERT_EQ (
+    gHmatGenerator->BuildAcpiTable (
+                      gHmatGenerator,
+                      &mAcpiTableInfo,
+                      gConfigurationManagerProtocol,
+                      &mTableUnderTest
+                      ),
+    EFI_SUCCESS
+    );
+  ASSERT_NE (mTableUnderTest, nullptr);
+  EXPECT_EQ (
+    gHmatGenerator->FreeTableResources (
+                      gHmatGenerator,
+                      &mAcpiTableInfo,
+                      gConfigurationManagerProtocol,
+                      &mTableUnderTest
+                      ),
+    EFI_SUCCESS
+    );
+
+  // The same inputs are incomplete when the domain declares two cache levels.
+  CacheAttributes.TotalCacheLevels = 2;
+  CopyMem (&MemoryCacheInfo.CacheAttributes, &CacheAttributes, sizeof (CacheAttributes));
+  EXPECT_EQ (
+    gHmatGenerator->BuildAcpiTable (
+                      gHmatGenerator,
+                      &mAcpiTableInfo,
+                      gConfigurationManagerProtocol,
+                      &mTableUnderTest
+                      ),
+    EFI_INVALID_PARAMETER
+    );
+  EXPECT_EQ (mTableUnderTest, nullptr);
 }
 
 TEST_F (HmatGeneratorTest, ValidTableTest) {
