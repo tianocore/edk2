@@ -754,6 +754,7 @@ PeiAllocatePages (
   EFI_PEI_HOB_POINTERS  Hob;
   EFI_PHYSICAL_ADDRESS  *FreeMemoryTop;
   EFI_PHYSICAL_ADDRESS  *FreeMemoryBottom;
+  BOOLEAN               AllocatingFromBin;
   UINTN                 RemainingPages;
   UINTN                 RemainingMemory;
   UINTN                 Granularity;
@@ -773,7 +774,8 @@ PeiAllocatePages (
     return EFI_INVALID_PARAMETER;
   }
 
-  RemainingPages = 0;
+  RemainingPages    = 0;
+  AllocatingFromBin = FALSE;
 
   Granularity = DEFAULT_PAGE_ALLOCATION_GRANULARITY;
 
@@ -813,8 +815,9 @@ PeiAllocatePages (
     // if we are in permanent memory and have memory bins, we need to respect them. A maximum address
     // of 0 means the memory type is using the default bin, which is the PHIT here.
     if (PrivateData->MemoryTypeInformationInitialized && (PrivateData->MemoryTypeStatistics[MemoryType].MaximumAddress != 0)) {
-      FreeMemoryTop    = &(PrivateData->MemoryTypeStatistics[MemoryType].MaximumAddress);
-      FreeMemoryBottom = &(PrivateData->MemoryTypeStatistics[MemoryType].BaseAddress);
+      AllocatingFromBin = TRUE;
+      FreeMemoryTop     = &(PrivateData->MemoryTypeStatistics[MemoryType].MaximumAddress);
+      FreeMemoryBottom  = &(PrivateData->MemoryTypeStatistics[MemoryType].BaseAddress);
     } else {
       FreeMemoryTop    = &(Hob.HandoffInformationTable->EfiFreeMemoryTop);
       FreeMemoryBottom = &(Hob.HandoffInformationTable->EfiFreeMemoryBottom);
@@ -856,12 +859,13 @@ PeiAllocatePages (
         ((UINTN)(*FreeMemoryTop - *FreeMemoryBottom) < Padding) ||
         (*(FreeMemoryTop) - Padding == 0))
     {
-      if ((Index == 0) && PrivateData->MemoryTypeInformationInitialized && (PrivateData->MemoryTypeStatistics[MemoryType].MaximumAddress != 0)) {
+      if (AllocatingFromBin) {
         //
         // Try the default bin before searching memory allocation HOBs
         //
-        FreeMemoryTop    = &(Hob.HandoffInformationTable->EfiFreeMemoryTop);
-        FreeMemoryBottom = &(Hob.HandoffInformationTable->EfiFreeMemoryBottom);
+        AllocatingFromBin = FALSE;
+        FreeMemoryTop     = &(Hob.HandoffInformationTable->EfiFreeMemoryTop);
+        FreeMemoryBottom  = &(Hob.HandoffInformationTable->EfiFreeMemoryBottom);
         continue;
       }
 
@@ -929,12 +933,13 @@ PeiAllocatePages (
 
     // If this was the first allocation attempt, we are using memory bins, and this memory type lands in a bin,
     // retry allocation but target the PHIT free region.
-    if ((Index == 0) && PrivateData->MemoryTypeInformationInitialized && (PrivateData->MemoryTypeStatistics[MemoryType].MaximumAddress != 0)) {
+    if (AllocatingFromBin) {
       //
       // Try to the default bin before searching memory allocation HOBs
       //
-      FreeMemoryTop    = &(Hob.HandoffInformationTable->EfiFreeMemoryTop);
-      FreeMemoryBottom = &(Hob.HandoffInformationTable->EfiFreeMemoryBottom);
+      AllocatingFromBin = FALSE;
+      FreeMemoryTop     = &(Hob.HandoffInformationTable->EfiFreeMemoryTop);
+      FreeMemoryBottom  = &(Hob.HandoffInformationTable->EfiFreeMemoryBottom);
       continue;
     } else {
       goto NotEnoughFreeMemory;
