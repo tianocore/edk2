@@ -9,8 +9,10 @@
 **/
 
 #include <PiPei.h>
+#include <Uefi/UefiSpec.h>
 
 #include <Library/ArmCcaInitPeiLib.h>
+#include <Library/ArmMmuLib.h>
 #include <Library/BaseLib.h>
 #include <Library/BaseMemoryLib.h>
 #include <Library/MemoryAllocationLib.h>
@@ -273,6 +275,7 @@ PlatformPeim (
   CONST UINT64              *RegProp;
   CONST UINT32              *RangesProp;
   UINT64                    TpmBase;
+  UINT64                    TpmSize;
   EFI_STATUS                Status;
   CHAR8                     DebugLevelBuf[32];
   UINTN                     DebugLevelBufSize;
@@ -368,6 +371,7 @@ PlatformPeim (
                                  );
 
   TpmBase = 0;
+  TpmSize = 0;
 
   //
   // Set Parent to suppress incorrect compiler/analyzer warnings.
@@ -398,9 +402,11 @@ PlatformPeim (
         RegProp = FdtGetProp (Base, Node, "reg", &Len);
         ASSERT (Len == 8 || Len == 16);
         if (Len == 8) {
-          TpmBase = Fdt32ToCpu (RegProp[0]);
+          TpmBase = Fdt32ToCpu (((CONST UINT32 *)RegProp)[0]);
+          TpmSize = Fdt32ToCpu (((CONST UINT32 *)RegProp)[1]);
         } else if (Len == 16) {
-          TpmBase = Fdt64ToCpu (ReadUnaligned64 ((UINT64 *)RegProp));
+          TpmBase = Fdt64ToCpu (ReadUnaligned64 (RegProp));
+          TpmSize = Fdt64ToCpu (ReadUnaligned64 (RegProp + 1));
         }
 
         if (Depth > 1) {
@@ -452,9 +458,22 @@ PlatformPeim (
 
   if (FeaturePcdGet (PcdTpm2SupportEnabled)) {
     if (TpmBase != 0) {
-      DEBUG ((DEBUG_INFO, "%a: TPM @ 0x%lx\n", __func__, TpmBase));
+      DEBUG ((
+        DEBUG_INFO,
+        "%a: TPM @ 0x%lx (size 0x%lx)\n",
+        __func__,
+        TpmBase,
+        TpmSize
+        ));
 
       Status = (EFI_STATUS)PcdSet64S (PcdTpmBaseAddress, TpmBase);
+      ASSERT_EFI_ERROR (Status);
+
+      //
+      // The TPM is not covered by the PEI memory map, so map it before the
+      // TPM PEIMs access it.
+      //
+      Status = ArmSetMemoryAttributes (TpmBase, TpmSize, EFI_MEMORY_UC, 0);
       ASSERT_EFI_ERROR (Status);
 
       Status = PeiServicesInstallPpi (&mTpm2DiscoveredPpi);
