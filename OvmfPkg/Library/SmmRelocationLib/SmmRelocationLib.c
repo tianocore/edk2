@@ -13,24 +13,6 @@
 **/
 #include "InternalSmmRelocationLib.h"
 
-UINTN  mMaxNumberOfCpus = 1;
-UINTN  mNumberOfCpus    = 1;
-
-//
-// IDT used during SMM Init
-//
-IA32_DESCRIPTOR  gcSmmInitIdtr;
-
-//
-// Smbase for current CPU
-//
-UINT64  mSmBase;
-
-//
-// SmBase Rebased flag for current CPU
-//
-volatile BOOLEAN  mRebased;
-
 /**
   This function will get the SmBase for CpuIndex.
 
@@ -56,6 +38,7 @@ GetSmBase (
 /**
   This function will create SmBase for all CPUs.
 
+  @param[in]   MaxNumberOfCpus     The maximum number of processors.
   @param[in]   SmmRelocationStart  The start address of Smm relocated memory in SMRAM.
   @param[in]   TileSize            The total size required for a CPU save state, any
                                    additional CPU-specific context and the size of code
@@ -67,6 +50,7 @@ GetSmBase (
 **/
 EFI_STATUS
 CreateSmmBaseHob (
+  IN UINTN                 MaxNumberOfCpus,
   IN EFI_PHYSICAL_ADDRESS  SmmRelocationStart,
   IN UINTN                 TileSize
   )
@@ -93,8 +77,8 @@ CreateSmmBaseHob (
   //
   // Create Guided SMM Base HOB Instances.
   //
-  while (CpuCount != mMaxNumberOfCpus) {
-    NumberOfProcessorsInHob = MIN ((UINT32)mMaxNumberOfCpus - CpuCount, MaxCapOfProcessorsInHob);
+  while (CpuCount != MaxNumberOfCpus) {
+    NumberOfProcessorsInHob = MIN ((UINT32)MaxNumberOfCpus - CpuCount, MaxCapOfProcessorsInHob);
 
     SmmBaseHobData = BuildGuidHob (
                        &gSmmBaseHobGuid,
@@ -128,29 +112,54 @@ CreateSmmBaseHob (
 /**
   C function for SMI handler. To change all processor's SMMBase Register.
 
+  @param[in]   Context             The state of the SMBASE relocation.
+
 **/
 VOID
 EFIAPI
 SmmInitHandler (
-  VOID
+  IN SMM_RELOCATION_CONTEXT  *Context
   )
 {
   //
   // Update SMM IDT entries' code segment and load IDT
   //
-  AsmWriteIdtr (&gcSmmInitIdtr);
+  AsmWriteIdtr (&Context->SmmInitIdtr);
 
   //
   // Configure SmBase.
   //
-  ConfigureSmBase (mSmBase);
+  ConfigureSmBase (Context->SmBase);
 
   //
   // Hook return after RSM to set SMM re-based flag
   // SMM re-based flag can't be set before RSM, because SMM save state context might be override
   // by next AP flow before it take effect.
   //
-  SemaphoreHook (&mRebased);
+  SemaphoreHook (&Context->Rebased);
+}
+
+/**
+  Patch an instruction in the copy of gcSmmInitTemplate.
+
+  @param[in]   InstructionEnd      The patch label of the instruction in gcSmmInitTemplate.
+  @param[in]   PatchValue          The constant to write to the immediate operand.
+  @param[in]   ValueSize           The size of the operand in bytes.
+
+**/
+STATIC
+VOID
+PatchSmmInitTemplateCopy (
+  IN X86_ASSEMBLY_PATCH_LABEL  *InstructionEnd,
+  IN UINT64                    PatchValue,
+  IN UINTN                     ValueSize
+  )
+{
+  PatchInstructionX86 (
+    (X86_ASSEMBLY_PATCH_LABEL *)SMM_INIT_COPY (InstructionEnd),
+    PatchValue,
+    ValueSize
+    );
 }
 
 /**
@@ -158,17 +167,23 @@ SmmInitHandler (
   Execute on first boot and all S3 resumes
 
   @param[in]   MpServices2         Pointer to this instance of the MpServices.
+  @param[in]   NumberOfCpus        The number of processors.
   @param[in]   SmmRelocationStart  The start address of Smm relocated memory in SMRAM.
   @param[in]   TileSize            The total size required for a CPU save state, any
                                    additional CPU-specific context and the size of code
                                    for the SMI entry point.
+  @param[in]   SmmStackTop         The top of the stack for the SMI handler.
+  @param[in]   Context             The state of the SMBASE relocation.
 
 **/
 VOID
 SmmRelocateBases (
   IN EFI_PEI_MP_SERVICES2_PPI  *MpServices2,
+  IN UINTN                     NumberOfCpus,
   IN EFI_PHYSICAL_ADDRESS      SmmRelocationStart,
-  IN UINTN                     TileSize
+  IN UINTN                     TileSize,
+  IN UINTN                     SmmStackTop,
+  IN SMM_RELOCATION_CONTEXT    *Context
   )
 {
   EFI_STATUS                 Status;
@@ -186,14 +201,7 @@ SmmRelocateBases (
   //
   ASSERT (sizeof (BakBuf) >= gcSmmInitSize);
 
-  //
-  // Patch ASM code template with current CR0, CR3, and CR4 values
-  //
-  PatchInstructionX86 (gPatchSmmInitCr0, AsmReadCr0 (), 4);
-  PatchInstructionX86 (gPatchSmmInitCr3, AsmReadCr3 (), 4);
-  PatchInstructionX86 (gPatchSmmInitCr4, AsmReadCr4 () & (~CR4_CET_ENABLE), 4);
-
-  U8Ptr       = (UINT8 *)(UINTN)(SMM_DEFAULT_SMBASE + SMM_HANDLER_OFFSET);
+  U8Ptr       = (UINT8 *)(UINTN)SMM_INIT_TEMPLATE_COPY;
   CpuStatePtr = (SMRAM_SAVE_STATE_MAP *)(UINTN)(SMM_DEFAULT_SMBASE + SMRAM_SAVE_STATE_MAP_OFFSET);
 
   //
@@ -208,6 +216,27 @@ SmmRelocateBases (
   CopyMem (U8Ptr, gcSmmInitTemplate, gcSmmInitSize);
 
   //
+  // Patch the copy with current CR0, CR3, and CR4 values
+  //
+  PatchSmmInitTemplateCopy (gPatchSmmInitCr0, AsmReadCr0 (), 4);
+  PatchSmmInitTemplateCopy (gPatchSmmInitCr3, AsmReadCr3 (), 4);
+  PatchSmmInitTemplateCopy (gPatchSmmInitCr4, AsmReadCr4 () & (~CR4_CET_ENABLE), 4);
+
+  //
+  // Fix up the address of the function referred in the copy to be the
+  // absolute address
+  //
+  SmmInitFixupAddress (U8Ptr);
+
+  //
+  // Set the SMI stack and the argument of SmmInitHandler in the copy
+  // Note: No need allocate stack for all CPUs since the relocation
+  // occurs serially for each CPU
+  //
+  *(UINT64 *)SMM_INIT_COPY (&gcSmmInitStack)   = SmmStackTop;
+  *(UINT64 *)SMM_INIT_COPY (&gcSmmInitContext) = (UINTN)Context;
+
+  //
   // Retrieve the local APIC ID of current processor
   //
   BspApicId = GetApicId ();
@@ -217,18 +246,18 @@ SmmRelocateBases (
   // This is APs' 1st SMI - rebase will be done here, and APs' default SMI handler will be overridden by gcSmmInitTemplate
   //
   BspIndex = (UINTN)-1;
-  for (Index = 0; Index < mNumberOfCpus; Index++) {
+  for (Index = 0; Index < NumberOfCpus; Index++) {
     Status = MpServices2->GetProcessorInfo (MpServices2, Index | CPU_V2_EXTENDED_TOPOLOGY, &ProcessorInfo);
     ASSERT_EFI_ERROR (Status);
 
     if (BspApicId != (UINT32)ProcessorInfo.ProcessorId) {
-      mRebased = FALSE;
-      mSmBase  = GetSmBase (Index, SmmRelocationStart, TileSize);
+      Context->Rebased = FALSE;
+      Context->SmBase  = GetSmBase (Index, SmmRelocationStart, TileSize);
       SendSmiIpi ((UINT32)ProcessorInfo.ProcessorId);
       //
       // Wait for this AP to finish its 1st SMI
       //
-      while (!mRebased) {
+      while (!Context->Rebased) {
       }
     } else {
       //
@@ -242,14 +271,14 @@ SmmRelocateBases (
   // Relocate BSP's SMM base
   //
   ASSERT (BspIndex != (UINTN)-1);
-  mRebased = FALSE;
-  mSmBase  = GetSmBase (BspIndex, SmmRelocationStart, TileSize);
+  Context->Rebased = FALSE;
+  Context->SmBase  = GetSmBase (BspIndex, SmmRelocationStart, TileSize);
   SendSmiIpi (BspApicId);
 
   //
   // Wait for the BSP to finish its 1st SMI
   //
-  while (!mRebased) {
+  while (!Context->Rebased) {
   }
 
   //
@@ -262,10 +291,12 @@ SmmRelocateBases (
 /**
   Initialize IDT to setup exception handlers in SMM.
 
+  @param[out]  SmmInitIdtr         Return the IDT used during SMM Init.
+
 **/
 VOID
 InitSmmIdt (
-  VOID
+  OUT IA32_DESCRIPTOR  *SmmInitIdtr
   )
 {
   EFI_STATUS              Status;
@@ -277,15 +308,15 @@ InitSmmIdt (
   // Populate 256 entries to ensure that a known state occurs
   // for all possible exception vectors.
   //
-  gcSmmInitIdtr.Limit = (sizeof (IA32_IDT_GATE_DESCRIPTOR) * X86_CPU_INTERRUPT_NUM) - 1;
+  SmmInitIdtr->Limit = (sizeof (IA32_IDT_GATE_DESCRIPTOR) * X86_CPU_INTERRUPT_NUM) - 1;
 
   //
   // Allocate for IDT.
   // sizeof (UINTN) is for the PEI Services Table pointer.
   //
-  gcSmmInitIdtr.Base = (UINTN)AllocateZeroPool (gcSmmInitIdtr.Limit + 1 + sizeof (UINTN));
-  ASSERT (gcSmmInitIdtr.Base != 0);
-  gcSmmInitIdtr.Base += sizeof (UINTN);
+  SmmInitIdtr->Base = (UINTN)AllocateZeroPool (SmmInitIdtr->Limit + 1 + sizeof (UINTN));
+  ASSERT (SmmInitIdtr->Base != 0);
+  SmmInitIdtr->Base += sizeof (UINTN);
 
   //
   // Disable Interrupt, save InterruptState and save PEI IDT table
@@ -298,17 +329,17 @@ InitSmmIdt (
   // The PEI Services Table pointer will be stored in the sizeof (UINTN) bytes
   // immediately preceding the IDT in memory.
   //
-  PeiServices                                       = (CONST EFI_PEI_SERVICES **)(*(UINTN *)(PeiIdtr.Base - sizeof (UINTN)));
-  (*(UINTN *)(gcSmmInitIdtr.Base - sizeof (UINTN))) = (UINTN)PeiServices;
+  PeiServices                                      = (CONST EFI_PEI_SERVICES **)(*(UINTN *)(PeiIdtr.Base - sizeof (UINTN)));
+  (*(UINTN *)(SmmInitIdtr->Base - sizeof (UINTN))) = (UINTN)PeiServices;
 
   //
   // Load SMM temporary IDT table
   //
-  AsmWriteIdtr (&gcSmmInitIdtr);
+  AsmWriteIdtr (SmmInitIdtr);
 
   //
   // Setup SMM default exception handlers, SMM IDT table
-  // will be updated and saved in gcSmmInitIdtr
+  // will be updated and saved in SmmInitIdtr
   //
   Status = InitializeCpuExceptionHandlers (NULL);
   ASSERT_EFI_ERROR (Status);
@@ -427,13 +458,16 @@ SmmRelocationInit (
   IN EFI_PEI_MP_SERVICES2_PPI  *MpServices2
   )
 {
-  EFI_STATUS            Status;
-  UINTN                 NumberOfEnabledCpus;
-  UINTN                 TileSize;
-  UINT64                SmmRelocationSize;
-  EFI_PHYSICAL_ADDRESS  SmmRelocationStart;
-  UINTN                 SmmStackSize;
-  UINT8                 *SmmStacks;
+  EFI_STATUS              Status;
+  UINTN                   NumberOfCpus;
+  UINTN                   MaxNumberOfCpus;
+  UINTN                   NumberOfEnabledCpus;
+  UINTN                   TileSize;
+  UINT64                  SmmRelocationSize;
+  EFI_PHYSICAL_ADDRESS    SmmRelocationStart;
+  UINTN                   SmmStackSize;
+  UINT8                   *SmmStacks;
+  SMM_RELOCATION_CONTEXT  Context;
 
   SmmRelocationStart = 0;
   SmmStacks          = NULL;
@@ -448,7 +482,7 @@ SmmRelocationInit (
   //
   Status = MpServices2->GetNumberOfProcessors (
                           MpServices2,
-                          &mNumberOfCpus,
+                          &NumberOfCpus,
                           &NumberOfEnabledCpus
                           );
   if (EFI_ERROR (Status)) {
@@ -456,12 +490,12 @@ SmmRelocationInit (
   }
 
   if (FeaturePcdGet (PcdCpuHotPlugSupport)) {
-    mMaxNumberOfCpus = PcdGet32 (PcdCpuMaxLogicalProcessorNumber);
+    MaxNumberOfCpus = PcdGet32 (PcdCpuMaxLogicalProcessorNumber);
   } else {
-    mMaxNumberOfCpus = mNumberOfCpus;
+    MaxNumberOfCpus = NumberOfCpus;
   }
 
-  ASSERT (mNumberOfCpus <= mMaxNumberOfCpus);
+  ASSERT (NumberOfCpus <= MaxNumberOfCpus);
 
   //
   // Calculate SmmRelocationSize for all of the tiles.
@@ -480,7 +514,7 @@ SmmRelocationInit (
   // platform supports times the tile size.
   //
   TileSize          = SIZE_8KB;
-  SmmRelocationSize = EFI_PAGES_TO_SIZE (EFI_SIZE_TO_PAGES (SIZE_32KB + TileSize * (mMaxNumberOfCpus - 1)));
+  SmmRelocationSize = EFI_PAGES_TO_SIZE (EFI_SIZE_TO_PAGES (SIZE_32KB + TileSize * (MaxNumberOfCpus - 1)));
 
   //
   // Split SmramReserve HOB to reserve SmmRelocationSize for Smm relocated memory
@@ -498,15 +532,7 @@ SmmRelocationInit (
   DEBUG ((DEBUG_INFO, "SmmRelocationInit - SmmRelocationStart: 0x%08x\n", SmmRelocationStart));
 
   //
-  // Fix up the address of the global variable or function referred in
-  // SmmInit assembly files to be the absolute address
-  //
-  SmmInitFixupAddress ();
-
-  //
-  // Patch SMI stack for SMM base relocation
-  // Note: No need allocate stack for all CPUs since the relocation
-  // occurs serially for each CPU
+  // Allocate SMI stack for SMM base relocation
   //
   SmmStackSize = EFI_PAGE_SIZE;
   SmmStacks    = (UINT8 *)AllocatePages (EFI_SIZE_TO_PAGES (SmmStackSize));
@@ -518,26 +544,27 @@ SmmRelocationInit (
   DEBUG ((DEBUG_INFO, "SmmRelocationInit - SmmStackSize: 0x%08x\n", SmmStackSize));
   DEBUG ((DEBUG_INFO, "SmmRelocationInit - SmmStacks: 0x%08x\n", SmmStacks));
 
-  PatchInstructionX86 (
-    gPatchSmmInitStack,
-    (UINTN)(SmmStacks + SmmStackSize - sizeof (UINTN)),
-    sizeof (UINTN)
-    );
-
   //
   // Initialize the SMM IDT for SMM base relocation
   //
-  InitSmmIdt ();
+  InitSmmIdt (&Context.SmmInitIdtr);
 
   //
   // Relocate SmmBases for each processor.
   //
-  SmmRelocateBases (MpServices2, SmmRelocationStart, TileSize);
+  SmmRelocateBases (
+    MpServices2,
+    NumberOfCpus,
+    SmmRelocationStart,
+    TileSize,
+    (UINTN)(SmmStacks + SmmStackSize - sizeof (UINTN)),
+    &Context
+    );
 
   //
   // Create the SmBase HOB for all CPUs
   //
-  Status = CreateSmmBaseHob (SmmRelocationStart, TileSize);
+  Status = CreateSmmBaseHob (MaxNumberOfCpus, SmmRelocationStart, TileSize);
 
 ON_EXIT:
   if (SmmStacks != NULL) {
