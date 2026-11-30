@@ -86,6 +86,12 @@ GET_OBJECT_LIST (
   );
 
 GET_OBJECT_LIST (
+  EObjNameSpaceArchCommon,
+  EArchCommonObjMemoryCacheInfo,
+  CM_ARCH_COMMON_MEMORY_CACHE_INFO
+  );
+
+GET_OBJECT_LIST (
   EObjNameSpaceArm,
   EArmObjSmmuV1SmmuV2,
   CM_ARM_SMMUV1_SMMUV2_NODE
@@ -491,6 +497,132 @@ GetMpamMemoryProximityDomain (
   }
 
   return EFI_NOT_FOUND;
+}
+
+/**
+  Resolve a memory-side cache locator to an HMAT cache level and SRAT domain.
+
+  @param [in]  CfgMgrProtocol  Configuration Manager protocol.
+  @param [in]  MemoryCacheToken Token identifying the HMAT cache object.
+  @param [out] Level           Memory-side cache level.
+  @param [out] Reference       Target memory proximity domain.
+
+  @retval EFI_SUCCESS           The locator was resolved.
+  @retval EFI_INVALID_PARAMETER The cache object, input, or domain is invalid.
+  @retval EFI_NOT_FOUND         HMAT or enabled SRAT memory is absent.
+  @retval Others                Configuration Manager lookup failed.
+**/
+STATIC
+EFI_STATUS
+EFIAPI
+GetMpamMemoryCacheLocator (
+  IN  CONST EDKII_CONFIGURATION_MANAGER_PROTOCOL  *CONST   CfgMgrProtocol,
+  IN  CONST CM_OBJECT_TOKEN                                MemoryCacheToken,
+  OUT       UINT8                                  *CONST  Level,
+  OUT       UINT32                                 *CONST  Reference
+  )
+{
+  EFI_STATUS                                                           Status;
+  CM_ARCH_COMMON_MEMORY_CACHE_INFO                                     *MemoryCacheInfo;
+  CM_ARM_GICC_INFO                                                     *GicCInfo;
+  EFI_ACPI_6_4_HMAT_STRUCTURE_MEMORY_SIDE_CACHE_INFO_CACHE_ATTRIBUTES  CacheAttributes;
+  UINT32                                                               MemoryCacheCount;
+  UINT32                                                               GicCCount;
+  UINT32                                                               GicCDomain;
+  UINT32                                                               Index;
+
+  if ((CfgMgrProtocol == NULL) ||
+      (MemoryCacheToken == CM_NULL_TOKEN) ||
+      (Level == NULL) ||
+      (Reference == NULL))
+  {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  if (!CheckAcpiTablePresent (CfgMgrProtocol, EStdAcpiTableIdHmat)) {
+    return EFI_NOT_FOUND;
+  }
+
+  Status = GetEArchCommonObjMemoryCacheInfo (
+             CfgMgrProtocol,
+             MemoryCacheToken,
+             &MemoryCacheInfo,
+             &MemoryCacheCount
+             );
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  if ((MemoryCacheInfo == NULL) || (MemoryCacheCount != 1) ||
+      (MemoryCacheInfo->MemoryProximityDomain == CM_NULL_TOKEN) ||
+      (MemoryCacheInfo->MemorySideCacheSize == 0))
+  {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  CopyMem (
+    &CacheAttributes,
+    &MemoryCacheInfo->CacheAttributes,
+    sizeof (CacheAttributes)
+    );
+  if ((CacheAttributes.TotalCacheLevels == 0) ||
+      (CacheAttributes.TotalCacheLevels > 3) ||
+      (CacheAttributes.CacheLevel == 0) ||
+      (CacheAttributes.CacheLevel > CacheAttributes.TotalCacheLevels))
+  {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  Status = GetMpamMemoryProximityDomain (
+             CfgMgrProtocol,
+             MemoryCacheInfo->MemoryProximityDomain,
+             Reference
+             );
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  // A memory-side cache must not share its NUMA domain with an enabled CPU.
+  GicCInfo  = NULL;
+  GicCCount = 0;
+  Status    = GetEArmObjGicCInfo (
+                CfgMgrProtocol,
+                CM_NULL_TOKEN,
+                &GicCInfo,
+                &GicCCount
+                );
+  if (EFI_ERROR (Status) && (Status != EFI_NOT_FOUND)) {
+    return Status;
+  }
+
+  if ((GicCInfo == NULL) && (GicCCount != 0)) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  for (Index = 0; Index < GicCCount; Index++) {
+    if ((GicCInfo[Index].AffinityFlags &
+         EFI_ACPI_6_6_GICC_ENABLED) == 0)
+    {
+      continue;
+    }
+
+    Status = GetProximityDomainId (
+               CfgMgrProtocol,
+               GicCInfo[Index].ProximityDomain,
+               GicCInfo[Index].ProximityDomainToken,
+               &GicCDomain
+               );
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+
+    if (GicCDomain == *Reference) {
+      return EFI_INVALID_PARAMETER;
+    }
+  }
+
+  *Level = (UINT8)CacheAttributes.CacheLevel;
+  return EFI_SUCCESS;
 }
 
 /**
@@ -948,6 +1080,7 @@ ValidateAndSizeMpamMscs (
   UINT32                               ResourceCount;
   UINT32                               CacheId;
   UINT32                               ProximityDomain;
+  UINT32                               MemoryCacheReference;
   UINT32                               SmmuIdentifier;
   UINT64                               DeviceHid;
   UINT32                               DeviceUid;
@@ -969,6 +1102,7 @@ ValidateAndSizeMpamMscs (
   UINTN                                ResourceTotal;
   UINT32                               PccMscCount;
   UINT8                                PccSubspaceId;
+  UINT8                                MemoryCacheLevel;
 
   Size          = sizeof (EFI_ACPI_DESCRIPTION_HEADER);
   ResourceTotal = 0;
@@ -1141,6 +1275,27 @@ ValidateAndSizeMpamMscs (
                      CfgMgrProtocol,
                      ResourceInfo[ResourceIndex].LocatorToken,
                      &ProximityDomain
+                     );
+          if (EFI_ERROR (Status)) {
+            return Status;
+          }
+
+          break;
+
+        case EFI_ACPI_MPAM_LOCATION_MEMORY_CACHE:
+          if ((ResourceInfo[ResourceIndex].LocatorToken == CM_NULL_TOKEN) ||
+              (ResourceInfo[ResourceIndex].InterconnectDescriptorToken !=
+               CM_NULL_TOKEN))
+          {
+            Status = EFI_INVALID_PARAMETER;
+            return Status;
+          }
+
+          Status = GetMpamMemoryCacheLocator (
+                     CfgMgrProtocol,
+                     ResourceInfo[ResourceIndex].LocatorToken,
+                     &MemoryCacheLevel,
+                     &MemoryCacheReference
                      );
           if (EFI_ERROR (Status)) {
             return Status;
@@ -1568,6 +1723,7 @@ WriteMpamMscs (
   UINT32                                          ResourceCount;
   UINT32                                          CacheId;
   UINT32                                          ProximityDomain;
+  UINT32                                          MemoryCacheReference;
   UINT32                                          SmmuIdentifier;
   UINT64                                          DeviceHid;
   UINT32                                          DeviceUid;
@@ -1591,6 +1747,7 @@ WriteMpamMscs (
   UINT8                                           *ResourceCursor;
   UINT8                                           *ResourceDataStart;
   UINT8                                           PccSubspaceId;
+  UINT8                                           MemoryCacheLevel;
 
   Next = *Cursor;
   for (MscIndex = 0; MscIndex < MscCount; MscIndex++) {
@@ -1716,6 +1873,21 @@ WriteMpamMscs (
         }
 
         ResourceNode->Locator.MemoryLocator.ProximityDomain = ProximityDomain;
+      } else if (ResourceNode->LocatorType ==
+                 EFI_ACPI_MPAM_LOCATION_MEMORY_CACHE)
+      {
+        Status = GetMpamMemoryCacheLocator (
+                   CfgMgrProtocol,
+                   ResourceInfo[ResourceIndex].LocatorToken,
+                   &MemoryCacheLevel,
+                   &MemoryCacheReference
+                   );
+        if (EFI_ERROR (Status)) {
+          return Status;
+        }
+
+        ResourceNode->Locator.MemCacheLocator.Level     = MemoryCacheLevel;
+        ResourceNode->Locator.MemCacheLocator.Reference = MemoryCacheReference;
       } else if (ResourceNode->LocatorType ==
                  EFI_ACPI_MPAM_LOCATION_SMMU)
       {
@@ -1869,8 +2041,8 @@ WriteMpamMscs (
 
 /**
   Build an MPAM revision 2 or 3 table from MMIO or PCC MSCs with unknown,
-  processor-cache, memory, SMMU, ACPI device, or interconnect resource
-  locators.
+  processor-cache, memory, memory-side cache, SMMU, ACPI device, or
+  interconnect resource locators.
 
   @param [in]  This            Pointer to the table generator.
   @param [in]  AcpiTableInfo   Pointer to the ACPI table information.
