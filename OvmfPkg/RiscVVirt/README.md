@@ -158,6 +158,7 @@ How it fits together:
 | RHCT | AcpiRhctLibRiscV | `timebase-frequency`, `riscv,isa`, `mmu-type`, `riscv,cbo*-block-size` |
 | DSDT | AcpiRawLib | static, empty `\_SB` (`CfgMgrDxe/AslTables/Dsdt.asl`) |
 | SPCR + SSDT COM1 | AcpiSpcrLib | the `stdout-path` UART |
+| PPTT | AcpiPpttLib | `cpus/cpu-map` (generic topology parser) |
 | SSDT CPU topology | AcpiSsdtCpuTopologyLib | `cpus`, `cpus/cpu-map` (generic topology parser) |
 | SSDT APLIC/PLIC | AcpiSsdtPlicAplicLib | the S-level APLIC (or PLIC) |
 | MCFG, SSDT PCIe | AcpiMcfgLib, AcpiSsdtPcieLib | `pci-host-ecam-generic` (dropped when absent) |
@@ -166,8 +167,6 @@ How it fits together:
 
 Notes:
 
-* There is no PPTT yet: `AcpiPpttLib` takes the ACPI Processor UIDs of its
-  leaf nodes from GICC objects, which a RISC-V platform does not have.
 * The console UART's `_HID` is `RSCV0003` (the RISC-V generic 16550A ID,
   `PcdNonBsaCompliant16550SerialHid`): a `PNP0501` device is bound only
   through Linux's PNP bus, which enumerates before the APLIC that owns the
