@@ -250,7 +250,11 @@ auxiliary firmware revision field is not required.
 The IPMI providers accept both response arguments as `NULL` when the caller
 does not need the result. They still receive the reply into an internal
 256-byte buffer, so the KCS transaction can finish before the next command.
-Transport and completion-code errors are still returned. Passing only one
+Transport failures and unmapped completion codes are still returned. Recognized
+generic completion codes (`00`, `C0`-`D6`, and `FF`) pass transport validation;
+nonzero codes remain command failures and set additional error status. Callers
+needing to handle command failures must retain and inspect the response.
+Passing only one
 response argument as `NULL` returns `EFI_INVALID_PARAMETER`; a discarded
 response that fills the internal buffer returns `EFI_BUFFER_TOO_SMALL`.
 
