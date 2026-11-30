@@ -1058,7 +1058,7 @@ GetMpamAcpiDeviceId (
 
   @retval EFI_SUCCESS           The MSCs were validated.
   @retval EFI_INVALID_PARAMETER The CM data or table size is invalid.
-  @retval EFI_UNSUPPORTED       An interface or locator is unsupported.
+  @retval EFI_UNSUPPORTED       An interface, locator, or link type is unsupported.
   @retval Others                A CM object lookup failed.
 **/
 STATIC
@@ -1112,11 +1112,6 @@ ValidateAndSizeMpamMscs (
 
   // Validate each MSC and calculate its complete serialized size.
   for (MscIndex = 0; MscIndex < MscCount; MscIndex++) {
-    if (MscInfo[MscIndex].OverflowMsi || MscInfo[MscIndex].ErrorMsi) {
-      Status = EFI_UNSUPPORTED;
-      return Status;
-    }
-
     for (PreviousMsc = 0; PreviousMsc < MscIndex; PreviousMsc++) {
       if (MscInfo[PreviousMsc].Identifier == MscInfo[MscIndex].Identifier) {
         Status = EFI_INVALID_PARAMETER;
@@ -1167,6 +1162,20 @@ ValidateAndSizeMpamMscs (
         return EFI_UNSUPPORTED;
     }
 
+    if ((MscInfo[MscIndex].OverflowMsi > TRUE) ||
+        (MscInfo[MscIndex].ErrorMsi > TRUE) ||
+        (MscInfo[MscIndex].OverflowMsi &&
+         (MscInfo[MscIndex].OverflowInterruptToken != CM_NULL_TOKEN)) ||
+        (MscInfo[MscIndex].ErrorMsi &&
+         (MscInfo[MscIndex].ErrorInterruptToken != CM_NULL_TOKEN)) ||
+        ((MscInfo[MscIndex].OverflowMsi ||
+          MscInfo[MscIndex].ErrorMsi) &&
+         (MscInfo[MscIndex].LinkedDeviceToken == CM_NULL_TOKEN)))
+    {
+      Status = EFI_INVALID_PARAMETER;
+      return Status;
+    }
+
     if (MscInfo[MscIndex].LinkedDeviceToken != CM_NULL_TOKEN) {
       Status = GetMpamAcpiDeviceId (
                  CfgMgrProtocol,
@@ -1179,6 +1188,8 @@ ValidateAndSizeMpamMscs (
       }
     }
 
+    // MSI has no interrupt number, flags, or affinity in the MPAM table.
+    // The required null wired-interrupt token makes all three fields zero.
     Status = GetMpamWiredInterrupt (
                CfgMgrProtocol,
                MscInfo[MscIndex].OverflowInterruptToken,
@@ -2053,7 +2064,7 @@ WriteMpamMscs (
 
   @retval EFI_SUCCESS           The table was generated.
   @retval EFI_INVALID_PARAMETER The CM data or requested revision is invalid.
-  @retval EFI_UNSUPPORTED       A feature needs a later generator patch.
+  @retval EFI_UNSUPPORTED       An interface, locator, or link type is unsupported.
   @retval EFI_OUT_OF_RESOURCES  Memory allocation failed.
   @retval Others                An object lookup or header operation failed.
 **/
