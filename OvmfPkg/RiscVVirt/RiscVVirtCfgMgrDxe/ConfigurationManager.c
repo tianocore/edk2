@@ -6,7 +6,7 @@
   stage hands over (the FDT HOB): DynamicTablesPkg's FdtHwInfoParserLib turns
   it into Configuration Manager objects (harts and their RINTC/IMSIC, the
   APLIC or PLIC, the timer and ISA string for the RHCT, the cpu-map topology
-  for the CPU topology SSDT, the ECAM host bridge for the MCFG and the PCIe SSDT, the
+  for the PPTT and the CPU topology SSDT, the ECAM host bridge for the MCFG and the PCIe SSDT, the
   console UART for the SPCR, whose generator also emits the UART's SSDT
   device). This driver adds the few platform policy
   objects a Device Tree does not carry (the table list, the power management
@@ -76,6 +76,12 @@ EDKII_PLATFORM_REPOSITORY_INFO  mRiscVVirtPlatRepositoryInfo = {
       EFI_ACPI_6_5_SERIAL_PORT_CONSOLE_REDIRECTION_TABLE_SIGNATURE,
       EFI_ACPI_SERIAL_PORT_CONSOLE_REDIRECTION_TABLE_REVISION_4,
       CREATE_STD_ACPI_TABLE_GEN_ID (EStdAcpiTableIdSpcr),
+      NULL
+    },
+    {
+      EFI_ACPI_6_5_PROCESSOR_PROPERTIES_TOPOLOGY_TABLE_STRUCTURE_SIGNATURE,
+      EFI_ACPI_6_5_PROCESSOR_PROPERTIES_TOPOLOGY_TABLE_REVISION,
+      CREATE_STD_ACPI_TABLE_GEN_ID (EStdAcpiTableIdPptt),
       NULL
     },
     {
