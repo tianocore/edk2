@@ -1,7 +1,7 @@
 /** @file
   A HashLib instance for Arm CCA.
 
-  Copyright (c) 2025, Arm Limited. All rights reserved.<BR>
+  Copyright (c) 2025 - 2026, Arm Limited. All rights reserved.<BR>
   Copyright (c) 2021 - 2022, Intel Corporation. All rights reserved. <BR>
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
@@ -16,6 +16,7 @@
 #include <Library/HashLib.h>
 #include <Library/MemoryAllocationLib.h>
 #include <Library/PcdLib.h>
+#include <Library/Tpm2HelpLib.h>
 #include <Protocol/CcMeasurement.h>
 
 /**
@@ -49,30 +50,14 @@ typedef struct {
   EFI_GUID         HashGuid;
   /// The algorithm ID for the hash function.
   TPMI_ALG_HASH    HashAlgo;
-  /// The hash size.
-  UINT16           HashSize;
-  /// The hash mask.
-  UINT32           HashMask;
 } ARMCCA_HASH_INFO;
 
 /**
   A map of the hash algorithms supported by a Realm.
 */
 STATIC ARMCCA_HASH_INFO  mHashInfo[] = {
-  {
-    ARM_CCA_RSI_HASH_SHA_256,
-    HASH_ALGORITHM_SHA256_GUID,
-    TPM_ALG_SHA256,
-    SHA256_DIGEST_SIZE,
-    HASH_ALG_SHA256
-  },
-  {
-    ARM_CCA_RSI_HASH_SHA_512,
-    HASH_ALGORITHM_SHA512_GUID,
-    TPM_ALG_SHA512,
-    SHA512_DIGEST_SIZE,
-    HASH_ALG_SHA512
-  }
+  { ARM_CCA_RSI_HASH_SHA_256, HASH_ALGORITHM_SHA256_GUID, TPM_ALG_SHA256 },
+  { ARM_CCA_RSI_HASH_SHA_512, HASH_ALGORITHM_SHA512_GUID, TPM_ALG_SHA512 }
 };
 
 /**
@@ -123,30 +108,6 @@ GetHashInfoFromAlgo (
 
   ASSERT (FALSE);
   return NULL;
-}
-
-/**
-  Get hash size based on Algo
-
-  @param[in]     HashAlgo           Hash Algorithm Id.
-
-  @return Size of the hash.
-**/
-STATIC
-UINT16
-GetHashSizeFromAlgo (
-  IN TPMI_ALG_HASH  HashAlgo
-  )
-{
-  ARMCCA_HASH_INFO  *HashInfo;
-
-  HashInfo = GetHashInfoFromAlgo (HashAlgo);
-  if (HashInfo != NULL) {
-    return HashInfo->HashSize;
-  }
-
-  ASSERT (FALSE);
-  return 0;
 }
 
 /**
@@ -323,7 +284,7 @@ HashCompleteAndExtend (
   Status = ArmCcaRsiExtendMeasurement (
              (UINTN)PcrIndex,
              (UINT8 *)&DigestList->digests[0].digest,
-             GetHashSizeFromAlgo (mAlgoId)
+             Tpm2GetHashSizeFromAlgo (mAlgoId)
              );
 
   ASSERT_EFI_ERROR (Status);
