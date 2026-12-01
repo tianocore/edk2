@@ -22,7 +22,7 @@
 /**
   Hash Interface for Arm CCA.
   This depends on the hash algorithm
-  for the Realm i.e. SHA256 or SHA512.
+  for the Realm i.e. SHA256, SHA512 or SHA384.
 */
 HASH_INTERFACE  mHashInterface =  {
   { 0 }, NULL, NULL, NULL
@@ -36,7 +36,7 @@ UINTN  mHashInterfaceCount = 0;
 /**
   The hash algorithm ID for the Realm.
   This is discovered by reading the Realm Config
-  and can either be SHA256 or SHA512.
+  and can either be SHA256, SHA512 or SHA384.
 */
 TPM_ALG_ID  mAlgoId = TPM_ALG_ERROR;
 
@@ -57,7 +57,8 @@ typedef struct {
 */
 STATIC ARMCCA_HASH_INFO  mHashInfo[] = {
   { ARM_CCA_RSI_HASH_SHA_256, HASH_ALGORITHM_SHA256_GUID, TPM_ALG_SHA256 },
-  { ARM_CCA_RSI_HASH_SHA_512, HASH_ALGORITHM_SHA512_GUID, TPM_ALG_SHA512 }
+  { ARM_CCA_RSI_HASH_SHA_512, HASH_ALGORITHM_SHA512_GUID, TPM_ALG_SHA512 },
+  { ARM_CCA_RSI_HASH_SHA_384, HASH_ALGORITHM_SHA384_GUID, TPM_ALG_SHA384 },
 };
 
 /**
@@ -156,7 +157,8 @@ GetRealmHashAlgorithm (
   FreeAlignedPages (Config, EFI_SIZE_TO_PAGES (sizeof (ARM_CCA_REALM_CONFIG)));
 
   if ((HashAlgorithm != ARM_CCA_RSI_HASH_SHA_256) &&
-      (HashAlgorithm != ARM_CCA_RSI_HASH_SHA_512))
+      (HashAlgorithm != ARM_CCA_RSI_HASH_SHA_512) &&
+      (HashAlgorithm != ARM_CCA_RSI_HASH_SHA_384))
   {
     ASSERT (0);
     return EFI_UNSUPPORTED;
@@ -383,7 +385,7 @@ RegisterHashInterfaceLib (
   }
 
   //
-  // Only SHA256 & SHA512 is allowed.
+  // Only SHA256, SHA512 or SHA384 is allowed.
   //
   if (!CompareGuid (&HashInfo->HashGuid, &HashInterface->HashGuid)) {
     // Unsupported means platform policy does not need this instance enabled.
