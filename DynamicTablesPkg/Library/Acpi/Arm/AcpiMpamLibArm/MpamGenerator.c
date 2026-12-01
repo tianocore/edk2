@@ -17,6 +17,7 @@
 #include <ConfigurationManagerObject.h>
 #include <IndustryStandard/Acpi66.h>
 #include <IndustryStandard/Mpam.h>
+#include <Library/CmObjHelperLib.h>
 #include <Library/DebugLib.h>
 #include <Library/MemoryAllocationLib.h>
 #include <Library/TableHelperLib.h>
@@ -40,10 +41,74 @@ GET_OBJECT_LIST (
   CM_ARM_MPAM_FUNCTIONAL_DEPENDENCY
   );
 
+GET_OBJECT_LIST (
+  EObjNameSpaceArchCommon,
+  EArchCommonObjPccSubspaceType3Info,
+  CM_ARCH_COMMON_PCC_SUBSPACE_TYPE3_INFO
+  );
+
+/**
+  Resolve an MPAM PCC interface to a PCCT Type 3 subspace ID.
+
+  @param [in]  CfgMgrProtocol   Configuration Manager protocol.
+  @param [in]  PccSubspaceToken Token identifying the PCC subspace.
+  @param [out] PccSubspaceId    Resolved PCCT subspace ID.
+
+  @retval EFI_SUCCESS           The subspace ID was resolved.
+  @retval EFI_INVALID_PARAMETER The input or subspace object is invalid.
+  @retval EFI_NOT_FOUND         PCCT is absent or the token was not found.
+  @retval Others                Configuration Manager lookup failed.
+**/
+STATIC
+EFI_STATUS
+EFIAPI
+GetMpamPccSubspaceId (
+  IN  CONST EDKII_CONFIGURATION_MANAGER_PROTOCOL  *CONST   CfgMgrProtocol,
+  IN  CONST CM_OBJECT_TOKEN                                PccSubspaceToken,
+  OUT       UINT8                                  *CONST  PccSubspaceId
+  )
+{
+  EFI_STATUS                              Status;
+  CM_ARCH_COMMON_PCC_SUBSPACE_TYPE3_INFO  *PccInfo;
+  UINT32                                  PccCount;
+
+  if ((CfgMgrProtocol == NULL) ||
+      (PccSubspaceToken == CM_NULL_TOKEN) ||
+      (PccSubspaceId == NULL))
+  {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  if (!CheckAcpiTablePresent (CfgMgrProtocol, EStdAcpiTableIdPcct)) {
+    return EFI_NOT_FOUND;
+  }
+
+  Status = GetEArchCommonObjPccSubspaceType3Info (
+             CfgMgrProtocol,
+             PccSubspaceToken,
+             &PccInfo,
+             &PccCount
+             );
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  if ((PccInfo == NULL) || (PccCount != 1) ||
+      (PccInfo->GenericPccInfo.Type !=
+       EFI_ACPI_6_6_PCCT_SUBSPACE_TYPE_3_EXTENDED_PCC))
+  {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  *PccSubspaceId = PccInfo->GenericPccInfo.SubspaceId;
+  return EFI_SUCCESS;
+}
+
 /**
   Validate the MSCs and resources and calculate the MPAM table size.
 
   @param [in]  CfgMgrProtocol  Configuration Manager protocol.
+  @param [in]  AcpiTableInfo   ACPI table information.
   @param [in]  MscInfo         Array of MSC information objects.
   @param [in]  MscCount        Number of MSCs.
   @param [out] TableSize       Required table size.
@@ -58,6 +123,7 @@ STATIC
 EFI_STATUS
 ValidateAndSizeMpamMscs (
   IN  CONST EDKII_CONFIGURATION_MANAGER_PROTOCOL  *CONST    CfgMgrProtocol,
+  IN  CONST CM_STD_OBJ_ACPI_TABLE_INFO            *CONST    AcpiTableInfo,
   IN  CONST CM_ARM_MPAM_MSC_INFO                    *CONST  MscInfo,
   IN        UINT32                                          MscCount,
   OUT       UINTN                                           *TableSize,
@@ -75,9 +141,12 @@ ValidateAndSizeMpamMscs (
   UINTN                              NodeSize;
   UINTN                              Size;
   UINTN                              ResourceTotal;
+  UINT32                             PccMscCount;
+  UINT8                              PccSubspaceId;
 
   Size          = sizeof (EFI_ACPI_DESCRIPTION_HEADER);
   ResourceTotal = 0;
+  PccMscCount   = 0;
 
   // Validate each MSC and calculate its complete serialized size.
   for (MscIndex = 0; MscIndex < MscCount; MscIndex++) {
@@ -93,20 +162,47 @@ ValidateAndSizeMpamMscs (
       }
     }
 
-    if (MscInfo[MscIndex].InterfaceType != EFI_ACPI_MPAM_INTERFACE_MMIO) {
-      Status = EFI_UNSUPPORTED;
-      return Status;
-    }
+    switch (MscInfo[MscIndex].InterfaceType) {
+      case EFI_ACPI_MPAM_INTERFACE_MMIO:
+        if ((MscInfo[MscIndex].BaseAddress == 0) ||
+            (MscInfo[MscIndex].MmioSize == 0) ||
+            (MscInfo[MscIndex].BaseAddress >
+             MAX_UINT64 - (MscInfo[MscIndex].MmioSize - 1)) ||
+            (MscInfo[MscIndex].PccSubspaceToken != CM_NULL_TOKEN) ||
+            (MscInfo[MscIndex].MpamFbIdentifierOffset != 0))
+        {
+          return EFI_INVALID_PARAMETER;
+        }
 
-    if ((MscInfo[MscIndex].BaseAddress == 0) ||
-        (MscInfo[MscIndex].MmioSize == 0) ||
-        (MscInfo[MscIndex].BaseAddress >
-         MAX_UINT64 - (MscInfo[MscIndex].MmioSize - 1)) ||
-        (MscInfo[MscIndex].PccSubspaceToken != CM_NULL_TOKEN) ||
-        (MscInfo[MscIndex].MpamFbIdentifierOffset != 0))
-    {
-      Status = EFI_INVALID_PARAMETER;
-      return Status;
+        break;
+
+      case EFI_ACPI_MPAM_INTERFACE_PCC:
+        if ((MscInfo[MscIndex].BaseAddress != 0) ||
+            (MscInfo[MscIndex].MmioSize > 1) ||
+            (MscInfo[MscIndex].PccSubspaceToken == CM_NULL_TOKEN) ||
+            ((AcpiTableInfo->AcpiTableRevision ==
+              EFI_ACPI_MEMORY_SYSTEM_RESOURCE_PARTITIONING_AND_MONITORING_TABLE_REVISION_2) &&
+             (MscInfo[MscIndex].MpamFbIdentifierOffset != 0)) ||
+            (MscInfo[MscIndex].MpamFbIdentifierOffset >
+             MscInfo[MscIndex].Identifier))
+        {
+          return EFI_INVALID_PARAMETER;
+        }
+
+        Status = GetMpamPccSubspaceId (
+                   CfgMgrProtocol,
+                   MscInfo[MscIndex].PccSubspaceToken,
+                   &PccSubspaceId
+                   );
+        if (EFI_ERROR (Status)) {
+          return Status;
+        }
+
+        PccMscCount++;
+        break;
+
+      default:
+        return EFI_UNSUPPORTED;
     }
 
     if ((MscInfo[MscIndex].OverflowInterruptToken != CM_NULL_TOKEN) ||
@@ -199,6 +295,21 @@ ValidateAndSizeMpamMscs (
 
     ResourceTotal += ResourceCount;
     Size          += NodeSize;
+  }
+
+  // Revision 2 PCC identifiers start at zero and precede MMIO identifiers.
+  if (AcpiTableInfo->AcpiTableRevision ==
+      EFI_ACPI_MEMORY_SYSTEM_RESOURCE_PARTITIONING_AND_MONITORING_TABLE_REVISION_2)
+  {
+    for (MscIndex = 0; MscIndex < MscCount; MscIndex++) {
+      if (((MscInfo[MscIndex].InterfaceType == EFI_ACPI_MPAM_INTERFACE_PCC) &&
+           (MscInfo[MscIndex].Identifier >= PccMscCount)) ||
+          ((MscInfo[MscIndex].InterfaceType == EFI_ACPI_MPAM_INTERFACE_MMIO) &&
+           (MscInfo[MscIndex].Identifier < PccMscCount)))
+      {
+        return EFI_INVALID_PARAMETER;
+      }
+    }
   }
 
   *TableSize      = Size;
@@ -380,6 +491,7 @@ Exit:
   Write all validated MSCs and their resources to the MPAM table.
 
   @param [in]     CfgMgrProtocol  Configuration Manager protocol.
+  @param [in]     AcpiTableInfo   ACPI table information.
   @param [in]     MscInfo         Array of MSC information objects.
   @param [in]     MscCount        Number of MSCs.
   @param [in, out] Cursor         Next free byte in the table.
@@ -391,6 +503,7 @@ STATIC
 EFI_STATUS
 WriteMpamMscs (
   IN      CONST EDKII_CONFIGURATION_MANAGER_PROTOCOL  *CONST    CfgMgrProtocol,
+  IN      CONST CM_STD_OBJ_ACPI_TABLE_INFO            *CONST    AcpiTableInfo,
   IN      CONST CM_ARM_MPAM_MSC_INFO                    *CONST  MscInfo,
   IN            UINT32                                          MscCount,
   IN OUT        UINT8                                           **Cursor
@@ -411,6 +524,7 @@ WriteMpamMscs (
   UINT32                                          DependencyIndex;
   UINT8                                           *Next;
   UINT8                                           *NodeStart;
+  UINT8                                           PccSubspaceId;
 
   Next = *Cursor;
   for (MscIndex = 0; MscIndex < MscCount; MscIndex++) {
@@ -418,11 +532,30 @@ WriteMpamMscs (
     MscNode   = (EFI_ACPI_MPAM_MSC_NODE_REVISION_3 *)Next;
     Next     += sizeof (*MscNode);
 
-    MscNode->InterfaceType = EFI_ACPI_MPAM_INTERFACE_MMIO;
+    MscNode->InterfaceType = MscInfo[MscIndex].InterfaceType;
     MscNode->Identifier    = MscInfo[MscIndex].Identifier;
-    MscNode->BaseAddress   = MscInfo[MscIndex].BaseAddress;
     MscNode->MmioSize      = MscInfo[MscIndex].MmioSize;
     MscNode->MaxNrdyUsec   = MscInfo[MscIndex].MaxNrdyUsec;
+
+    if (MscInfo[MscIndex].InterfaceType == EFI_ACPI_MPAM_INTERFACE_PCC) {
+      Status = GetMpamPccSubspaceId (
+                 CfgMgrProtocol,
+                 MscInfo[MscIndex].PccSubspaceToken,
+                 &PccSubspaceId
+                 );
+      if (EFI_ERROR (Status)) {
+        return Status;
+      }
+
+      MscNode->BaseAddress = PccSubspaceId;
+      if (AcpiTableInfo->AcpiTableRevision ==
+          EFI_ACPI_MEMORY_SYSTEM_RESOURCE_PARTITIONING_AND_MONITORING_TABLE_REVISION_3)
+      {
+        MscNode->MpamFbIdentifierOffset = MscInfo[MscIndex].MpamFbIdentifierOffset;
+      }
+    } else {
+      MscNode->BaseAddress = MscInfo[MscIndex].BaseAddress;
+    }
 
     ResourceInfo  = NULL;
     ResourceCount = 0;
@@ -493,8 +626,8 @@ WriteMpamMscs (
 }
 
 /**
-  Build an MPAM revision 2 or 3 table from MMIO MSCs with unknown resource
-  locators.
+  Build an MPAM revision 2 or 3 table from MMIO or PCC MSCs with unknown
+  resource locators.
 
   @param [in]  This            Pointer to the table generator.
   @param [in]  AcpiTableInfo   Pointer to the ACPI table information.
@@ -560,6 +693,7 @@ BuildMpamTable (
 
   Status = ValidateAndSizeMpamMscs (
              CfgMgrProtocol,
+             AcpiTableInfo,
              MscInfo,
              MscCount,
              &TableSize,
@@ -596,7 +730,13 @@ BuildMpamTable (
   }
 
   Cursor = (UINT8 *)(MpamTable + 1);
-  Status = WriteMpamMscs (CfgMgrProtocol, MscInfo, MscCount, &Cursor);
+  Status = WriteMpamMscs (
+             CfgMgrProtocol,
+             AcpiTableInfo,
+             MscInfo,
+             MscCount,
+             &Cursor
+             );
   if (EFI_ERROR (Status)) {
     goto Exit;
   }
