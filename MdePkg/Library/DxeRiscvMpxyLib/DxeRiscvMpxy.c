@@ -19,14 +19,40 @@
 #include <Library/MemoryAllocationLib.h>
 #include <Library/PcdLib.h>
 #include <Library/SafeIntLib.h>
+#include <Library/SynchronizationLib.h>
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/UefiRuntimeServicesTableLib.h>
 
+//
+// The SBI MPXY disabled address has all bits set in both XLEN-wide words.
+//
 #define MPXY_INVALID_SHMEM_ADDR  MAX_UINTN
 #define MAX_MPXY_OPEN_CHANNELS   32
 
-STATIC VOID  *mNonChanTempShmem     = NULL;
-STATIC VOID  *mNonChanTempShmemPhys = NULL;
+typedef struct {
+  UINTN    Lo;
+  UINTN    Hi;
+} MPXY_SHMEM_ADDRESS;
+
+typedef struct {
+  VOID                  *TempVirt;
+  VOID                  *TempPhys;
+  UINTN                 TempPages;
+  MPXY_SHMEM_ADDRESS    Previous;
+  VOID                  *RegisteredPhys;
+  BOOLEAN               Busy;
+  BOOLEAN               RestorePending;
+} MPXY_SHMEM_CONTEXT;
+
+// A failed restore must still be recovered on the registering hart.
+STATIC MPXY_SHMEM_CONTEXT  mMpxyShmem;
+
+//
+// Serialize every operation that changes SBI shared memory or the library's
+// shared channel state.  SBI registrations are per hart, but the transfer
+// buffer and recovery context are shared by this library instance.
+//
+STATIC SPIN_LOCK  mMpxyLock;
 
 typedef struct {
   BOOLEAN    InUse;
@@ -48,6 +74,40 @@ STATIC EFI_EVENT  mDxeRiscVMpxyLibVirtualNotifyEvent = NULL;
 STATIC BOOLEAN  mMpxyLibraryInitialized = FALSE;
 
 /**
+  Constructor for the MPXY library.
+
+  Initialize the inter-hart transaction lock before any public MPXY API can
+  access the shared transfer or channel state.
+
+  @retval EFI_SUCCESS  The lock was initialized.
+**/
+EFI_STATUS
+EFIAPI
+DxeRiscvMpxyLibConstructor (
+  IN EFI_HANDLE        ImageHandle,
+  IN EFI_SYSTEM_TABLE  *SystemTable
+  )
+{
+  InitializeSpinLock (&mMpxyLock);
+  return EFI_SUCCESS;
+}
+
+/**
+  Acquire the MPXY transaction lock without waiting.
+
+  @retval EFI_SUCCESS    The caller owns the transaction lock.
+  @retval EFI_NOT_READY  Another MPXY operation is in progress.
+**/
+STATIC
+EFI_STATUS
+SbiMpxyAcquireLock (
+  VOID
+  )
+{
+  return AcquireSpinLockOrFail (&mMpxyLock) ? EFI_SUCCESS : EFI_NOT_READY;
+}
+
+/**
   Convert the physical channel shared memory address.
 
   @param[in]    Event   The event that is being processed.
@@ -65,7 +125,7 @@ DxeRiscVMpxyLibVirtualNotify (
   //
   // If there have been no runtime registrations, then just return
   //
-  if (mNonChanTempShmem == NULL) {
+  if (mMpxyShmem.TempVirt == NULL) {
     return;
   }
 
@@ -75,7 +135,7 @@ DxeRiscVMpxyLibVirtualNotify (
     }
   }
 
-  gRT->ConvertPointer (0, (VOID **)&mNonChanTempShmem);
+  gRT->ConvertPointer (0, (VOID **)&mMpxyShmem.TempVirt);
 }
 
 /**
@@ -160,73 +220,178 @@ SbiMpxyGetShmemSize (
 }
 
 /**
-   Set shared memory for communication over MPXY channel. Optionally
-   previous address can be read.
+  Set an SBI shared-memory address, preserving both XLEN-wide address words.
 
-   @param[in]  ShmemPhys        Physical address of shared memory
-   @param[in]  ShmemVirt        Virtual address of shared memory
-   @param[out] PrevShmemPhys    Physical address previously set
-   @param[in]  ReadBackOldShmem Flag to read the previous physical address
+  @param[in]  Address   Address to register.
+  @param[in]  ShmemVirt Virtual address for the returned previous address.
+  @param[out] Previous  Previous address, or NULL when no readback is requested.
 
-   @retval EFI_SUCCESS On success
-   @retval Error returned by SBI translated to corresponding EFI error
- **/
+  @retval EFI_SUCCESS            The address was registered.
+  @retval EFI_INVALID_PARAMETER  Invalid readback buffer or SBI parameters.
+  @retval EFI_LOAD_ERROR         SBI rejected the shared-memory address.
+  @retval EFI_DEVICE_ERROR       SBI could not set shared memory.
+**/
 STATIC
 EFI_STATUS
-EFIAPI
 SbiMpxySetShmem (
-  IN UINTN   ShmemPhys,
-  IN UINTN   ShmemVirt,
-  OUT UINTN  *PrevShmemPhys,
-  BOOLEAN    ReadBackOldShmem
+  IN CONST MPXY_SHMEM_ADDRESS  *Address,
+  IN VOID                     *ShmemVirt OPTIONAL,
+  OUT MPXY_SHMEM_ADDRESS       *Previous OPTIONAL
   )
 {
   SBI_RET  Ret;
   UINTN    Flags;
-  UINTN    ShmemPhysLo;
-  UINTN    ShmemPhysHi;
-  UINTN    *PrevMemDet;
+  UINTN    *Readback;
 
-  if (ReadBackOldShmem && ((PrevShmemPhys == NULL) || (ShmemVirt == 0))) {
+  if ((Address == NULL) || ((Previous != NULL) && (ShmemVirt == NULL))) {
     return EFI_INVALID_PARAMETER;
   }
 
-  Flags = ReadBackOldShmem ?
+  Flags = (Previous != NULL) ?
           SBI_EXT_MPXY_SHMEM_FLAG_OVERWRITE_RETURN :
           SBI_EXT_MPXY_SHMEM_FLAG_OVERWRITE;
-
-  if (ShmemPhys == MPXY_INVALID_SHMEM_ADDR) {
-    ShmemPhysLo = MAX_UINTN;
-    ShmemPhysHi = MAX_UINTN;
-  } else {
-    ShmemPhysLo = ShmemPhys;
-    /* Upper XLEN bits are unused for native-width addresses. */
-    ShmemPhysHi = 0;
-  }
 
   Ret = SbiCall (
           SBI_EXT_MPXY,
           SBI_EXT_MPXY_SET_SHMEM,
           3,
-          ShmemPhysLo,
-          ShmemPhysHi,
+          Address->Lo,
+          Address->Hi,
           Flags
           );
-
   if (Ret.Error != SBI_SUCCESS) {
     return TranslateError (Ret.Error);
   }
 
-  if (ReadBackOldShmem) {
-    PrevMemDet = (UINTN *)ShmemVirt;
-    if ((PrevMemDet[0] == MAX_UINTN) && (PrevMemDet[1] == MAX_UINTN)) {
-      *PrevShmemPhys = MPXY_INVALID_SHMEM_ADDR;
-    } else {
-      *PrevShmemPhys = PrevMemDet[0];
-    }
+  if (Previous != NULL) {
+    Readback     = ShmemVirt;
+    Previous->Lo = Readback[0];
+    Previous->Hi = Readback[1];
   }
 
   return EFI_SUCCESS;
+}
+
+/**
+  Restore a pending registration on the hart that registered it.
+
+  Keep the saved address and allocation intact if SBI still references them.
+  Call only after the active transfer has completed.
+
+  @retval EFI_SUCCESS  No restoration remains pending.
+  @return An EFI error translated from the SBI SET_SHMEM result.
+**/
+STATIC
+EFI_STATUS
+SbiMpxyRestoreShmem (
+  VOID
+  )
+{
+  EFI_STATUS  Status;
+
+  if (!mMpxyShmem.RestorePending) {
+    return EFI_SUCCESS;
+  }
+
+  Status = SbiMpxySetShmem (&mMpxyShmem.Previous, NULL, NULL);
+  if (!EFI_ERROR (Status)) {
+    mMpxyShmem.RestorePending = FALSE;
+    mMpxyShmem.RegisteredPhys = NULL;
+    mMpxyShmem.Previous.Lo    = MPXY_INVALID_SHMEM_ADDR;
+    mMpxyShmem.Previous.Hi    = MPXY_INVALID_SHMEM_ADDR;
+  }
+
+  return Status;
+}
+
+/**
+  Begin a serialized shared-memory transaction.
+
+  Recover the previous transaction before replacing the SBI registration.
+  Saved addresses are private to this context, not passed through callers.
+
+  @param[in] ShmemPhys  Native physical address of the transfer buffer.
+  @param[in] ShmemVirt  Virtual address of the transfer buffer.
+
+  @retval EFI_SUCCESS    The transfer buffer was registered.
+  @retval EFI_NOT_READY  A transfer is already active.
+  @return An EFI error translated from the SBI SET_SHMEM result.
+**/
+STATIC
+EFI_STATUS
+SbiMpxyRegisterShmem (
+  IN VOID  *ShmemPhys,
+  IN VOID  *ShmemVirt
+  )
+{
+  EFI_STATUS          Status;
+  MPXY_SHMEM_ADDRESS  Address;
+
+  if (mMpxyShmem.Busy) {
+    return EFI_NOT_READY;
+  }
+
+  mMpxyShmem.Busy = TRUE;
+  Status          = SbiMpxyRestoreShmem ();
+  if (EFI_ERROR (Status)) {
+    mMpxyShmem.Busy = FALSE;
+    return Status;
+  }
+
+  Address.Lo = (UINTN)ShmemPhys;
+  Address.Hi = 0;
+  Status     = SbiMpxySetShmem (&Address, ShmemVirt, &mMpxyShmem.Previous);
+  if (EFI_ERROR (Status)) {
+    mMpxyShmem.Busy = FALSE;
+    return Status;
+  }
+
+  if ((mMpxyShmem.Previous.Lo == Address.Lo) &&
+      (mMpxyShmem.Previous.Hi == Address.Hi))
+  {
+    // Restoring our own buffer would not detach it.
+    mMpxyShmem.Previous.Lo = MPXY_INVALID_SHMEM_ADDR;
+    mMpxyShmem.Previous.Hi = MPXY_INVALID_SHMEM_ADDR;
+  }
+
+  mMpxyShmem.RegisteredPhys = ShmemPhys;
+  mMpxyShmem.RestorePending = TRUE;
+  return EFI_SUCCESS;
+}
+
+/**
+  Register the library's temporary buffer for a non-channel transfer.
+
+  @retval EFI_SUCCESS    The temporary buffer was registered.
+  @retval EFI_NOT_READY  A transfer is already active.
+  @return An EFI error translated from the SBI SET_SHMEM result.
+**/
+STATIC
+EFI_STATUS
+SbiMpxyRegisterTempShmem (
+  VOID
+  )
+{
+  return SbiMpxyRegisterShmem (mMpxyShmem.TempPhys, mMpxyShmem.TempVirt);
+}
+
+/**
+  Finish a transfer and retain recovery state if restoration fails.
+
+  @retval EFI_SUCCESS  The previous registration was restored.
+  @return An EFI error translated from the SBI SET_SHMEM result.
+**/
+STATIC
+EFI_STATUS
+SbiMpxyFinishShmem (
+  VOID
+  )
+{
+  EFI_STATUS  Status;
+
+  Status           = SbiMpxyRestoreShmem ();
+  mMpxyShmem.Busy = FALSE;
+  return Status;
 }
 
 /**
@@ -241,16 +406,15 @@ SbiMpxySetShmem (
    @retval EFI_NOT_READY if library is not initialised
    @retval EFI error translated from error returned by SBI
 **/
+STATIC
 EFI_STATUS
-EFIAPI
-SbiMpxyGetChannelList (
+SbiMpxyGetChannelListLocked (
   IN  UINTN  StartIndex,
   OUT UINTN  *ChannelList,
   OUT UINTN  *Remaining,
   OUT UINTN  *Returned
   )
 {
-  UINTN       OldShmemPhys;
   EFI_STATUS  Status;
   EFI_STATUS  RestoreStatus;
   SBI_RET     Ret;
@@ -261,19 +425,14 @@ SbiMpxyGetChannelList (
     return EFI_INVALID_PARAMETER;
   }
 
-  if (mNonChanTempShmem == NULL) {
+  if (mMpxyShmem.TempVirt == NULL) {
     return EFI_NOT_READY;
   }
 
-  Shmem = mNonChanTempShmem;
+  Shmem = mMpxyShmem.TempVirt;
 
   /* Set the shared memory to memory allocated for non-channel specific reads */
-  Status = SbiMpxySetShmem (
-             (UINTN)mNonChanTempShmemPhys,
-             (UINTN)mNonChanTempShmem,
-             &OldShmemPhys,
-             TRUE /* Read back the old address */
-             );
+  Status = SbiMpxyRegisterTempShmem ();
 
   if (EFI_ERROR (Status)) {
     return Status;
@@ -307,16 +466,32 @@ SbiMpxyGetChannelList (
   Status = EFI_SUCCESS;
 
 RestoreShmem:
-  RestoreStatus = SbiMpxySetShmem (
-                    OldShmemPhys,
-                    MPXY_INVALID_SHMEM_ADDR,
-                    NULL,
-                    FALSE /* Read back the old address */
-                    );
+  RestoreStatus = SbiMpxyFinishShmem ();
   if (EFI_ERROR (RestoreStatus)) {
     return RestoreStatus;
   }
 
+  return Status;
+}
+
+EFI_STATUS
+EFIAPI
+SbiMpxyGetChannelList (
+  IN  UINTN  StartIndex,
+  OUT UINTN  *ChannelList,
+  OUT UINTN  *Remaining,
+  OUT UINTN  *Returned
+  )
+{
+  EFI_STATUS  Status;
+
+  Status = SbiMpxyAcquireLock ();
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  Status = SbiMpxyGetChannelListLocked (StartIndex, ChannelList, Remaining, Returned);
+  ReleaseSpinLock (&mMpxyLock);
   return Status;
 }
 
@@ -332,16 +507,15 @@ RestoreShmem:
    @retval EFI_NOT_READY if MPXY library is not initialized
    @retval EFI error translated from SBI error code
  **/
+STATIC
 EFI_STATUS
-EFIAPI
-SbiMpxyReadChannelAttrs (
+SbiMpxyReadChannelAttrsLocked (
   IN UINTN    ChannelId,
   IN UINT32   BaseAttrId,
   IN UINT32   NrAttrs,
   OUT UINT32  *Attrs
   )
 {
-  UINTN       OldShmemPhys;
   EFI_STATUS  Status;
   EFI_STATUS  RestoreStatus;
   SBI_RET     Ret;
@@ -350,17 +524,12 @@ SbiMpxyReadChannelAttrs (
     return EFI_INVALID_PARAMETER;
   }
 
-  if (mNonChanTempShmem == NULL) {
+  if (mMpxyShmem.TempVirt == NULL) {
     return EFI_NOT_READY;
   }
 
   /* Set the shared memory to memory allocated for non-channel specific reads */
-  Status = SbiMpxySetShmem (
-             (UINTN)mNonChanTempShmemPhys,
-             (UINTN)mNonChanTempShmem,
-             &OldShmemPhys,
-             TRUE /* Read back the old address */
-             );
+  Status = SbiMpxyRegisterTempShmem ();
 
   if (EFI_ERROR (Status)) {
     return Status;
@@ -382,23 +551,39 @@ SbiMpxyReadChannelAttrs (
 
   CopyMem (
     Attrs,
-    mNonChanTempShmem,
+    mMpxyShmem.TempVirt,
     sizeof (UINT32) * NrAttrs
     );
 
   Status = EFI_SUCCESS;
 
 RestoreShmem:
-  RestoreStatus = SbiMpxySetShmem (
-                    OldShmemPhys,
-                    MPXY_INVALID_SHMEM_ADDR,
-                    NULL,
-                    FALSE /* Read back the old address */
-                    );
+  RestoreStatus = SbiMpxyFinishShmem ();
   if (EFI_ERROR (RestoreStatus)) {
     return RestoreStatus;
   }
 
+  return Status;
+}
+
+EFI_STATUS
+EFIAPI
+SbiMpxyReadChannelAttrs (
+  IN UINTN    ChannelId,
+  IN UINT32   BaseAttrId,
+  IN UINT32   NrAttrs,
+  OUT UINT32  *Attrs
+  )
+{
+  EFI_STATUS  Status;
+
+  Status = SbiMpxyAcquireLock ();
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  Status = SbiMpxyReadChannelAttrsLocked (ChannelId, BaseAttrId, NrAttrs, Attrs);
+  ReleaseSpinLock (&mMpxyLock);
   return Status;
 }
 
@@ -413,9 +598,9 @@ RestoreShmem:
    @retval EFI_OUT_OF_RESOURCES if new channel cannot be allocated or allocation
            of the shared memory fails
 **/
+STATIC
 EFI_STATUS
-EFIAPI
-SbiMpxyChannelOpen (
+SbiMpxyChannelOpenLocked (
   IN UINTN  ChannelId
   )
 {
@@ -426,7 +611,7 @@ SbiMpxyChannelOpen (
   UINTN                 NrEfiPages;
   EFI_STATUS            Status;
 
-  if (mNonChanTempShmem == NULL) {
+  if (mMpxyShmem.TempVirt == NULL) {
     return EFI_NOT_READY;
   }
 
@@ -436,7 +621,7 @@ SbiMpxyChannelOpen (
     return EFI_SUCCESS;
   }
 
-  Status = SbiMpxyReadChannelAttrs (
+  Status = SbiMpxyReadChannelAttrsLocked (
              ChannelId,
              0,
              MpxyChanAttrMax,
@@ -476,6 +661,24 @@ SbiMpxyChannelOpen (
   return EFI_SUCCESS;
 }
 
+EFI_STATUS
+EFIAPI
+SbiMpxyChannelOpen (
+  IN UINTN  ChannelId
+  )
+{
+  EFI_STATUS  Status;
+
+  Status = SbiMpxyAcquireLock ();
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  Status = SbiMpxyChannelOpenLocked (ChannelId);
+  ReleaseSpinLock (&mMpxyLock);
+  return Status;
+}
+
 /**
    Close a given MPXY channel.
 
@@ -484,13 +687,18 @@ SbiMpxyChannelOpen (
    @retval EFI_SUCCESS on success
    @retval EFI_NOT_FOUND is context related to ChannelId could not be found
 **/
+STATIC
 EFI_STATUS
-EFIAPI
-SbiMpxyChannelClose (
+SbiMpxyChannelCloseLocked (
   IN UINTN  ChannelId
   )
 {
   MPXY_CHANNEL_CONTEXT  *ChannelCtx;
+  EFI_STATUS            Status;
+
+  if (mMpxyShmem.Busy) {
+    return EFI_NOT_READY;
+  }
 
   ChannelCtx = FindChannelContext (ChannelId);
   if (ChannelCtx == NULL) {
@@ -502,12 +710,37 @@ SbiMpxyChannelClose (
     return EFI_SUCCESS;
   }
 
+  if (mMpxyShmem.RegisteredPhys == ChannelCtx->ShmemPhys) {
+    Status = SbiMpxyRestoreShmem ();
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+  }
+
   if ((ChannelCtx->ShmemVirt != NULL) && (ChannelCtx->NrEfiPages != 0)) {
     FreeAlignedPages (ChannelCtx->ShmemVirt, ChannelCtx->NrEfiPages);
   }
 
   ZeroMem (ChannelCtx, sizeof (*ChannelCtx));
   return EFI_SUCCESS;
+}
+
+EFI_STATUS
+EFIAPI
+SbiMpxyChannelClose (
+  IN UINTN  ChannelId
+  )
+{
+  EFI_STATUS  Status;
+
+  Status = SbiMpxyAcquireLock ();
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  Status = SbiMpxyChannelCloseLocked (ChannelId);
+  ReleaseSpinLock (&mMpxyLock);
+  return Status;
 }
 
 /**
@@ -525,9 +758,9 @@ SbiMpxyChannelClose (
    @retval EFI_INVALID_PARAMETER if length of the message data is more than channel can carry
    @retval EFI error translated from error returned by SBI
 **/
+STATIC
 EFI_STATUS
-EFIAPI
-SbiMpxySendMessage (
+SbiMpxySendMessageLocked (
   IN UINTN   ChannelId,
   IN UINTN   MessageId,
   IN VOID    *Message,
@@ -540,10 +773,9 @@ SbiMpxySendMessage (
   SBI_RET               Ret;
   EFI_STATUS            Status;
   EFI_STATUS            RestoreStatus;
-  UINTN                 PrevShmemPhys;
   UINTN                 Virt;
 
-  if (mNonChanTempShmem == NULL) {
+  if (mMpxyShmem.TempVirt == NULL) {
     return EFI_NOT_READY;
   }
 
@@ -556,11 +788,9 @@ SbiMpxySendMessage (
     return EFI_INVALID_PARAMETER;
   }
 
-  Status = SbiMpxySetShmem (
-             (UINTN)ChannelCtx->ShmemPhys,
-             (UINTN)ChannelCtx->ShmemVirt,
-             &PrevShmemPhys,
-             TRUE
+  Status = SbiMpxyRegisterShmem (
+             ChannelCtx->ShmemPhys,
+             ChannelCtx->ShmemVirt
              );
   if (EFI_ERROR (Status)) {
     return Status;
@@ -596,18 +826,43 @@ SbiMpxySendMessage (
     }
   }
 
-  RestoreStatus = SbiMpxySetShmem (
-                    PrevShmemPhys,
-                    MPXY_INVALID_SHMEM_ADDR,
-                    NULL,
-                    FALSE
-                    );
+  RestoreStatus = SbiMpxyFinishShmem ();
 
   if (EFI_ERROR (RestoreStatus)) {
     return RestoreStatus;
   }
 
   return TranslateError (Ret.Error);
+}
+
+EFI_STATUS
+EFIAPI
+SbiMpxySendMessage (
+  IN UINTN   ChannelId,
+  IN UINTN   MessageId,
+  IN VOID    *Message,
+  IN UINTN   MessageDataLen,
+  OUT VOID   *Response,
+  OUT UINTN  *ResponseLen
+  )
+{
+  EFI_STATUS  Status;
+
+  Status = SbiMpxyAcquireLock ();
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  Status = SbiMpxySendMessageLocked (
+             ChannelId,
+             MessageId,
+             Message,
+             MessageDataLen,
+             Response,
+             ResponseLen
+             );
+  ReleaseSpinLock (&mMpxyLock);
+  return Status;
 }
 
 /**
@@ -617,9 +872,9 @@ SbiMpxySendMessage (
   @retval  EFI_ALREADY_STARTED    Library is already initialized.
   @retval  EFI_OUT_OF_RESOURCES   Not enough memory to allocate.
 **/
+STATIC
 RETURN_STATUS
-EFIAPI
-SbiMpxyLibInit (
+SbiMpxyLibInitLocked (
   VOID
   )
 {
@@ -642,19 +897,22 @@ SbiMpxyLibInit (
   }
 
   //
-  // Allocate memory to be shared with OpenSBI for initial MPXY communications
-  // until channels are initialized by their respective drivers.
+  // Allocate memory shared with the SBI implementation for initial MPXY
+  // communications until channels are initialized by their respective drivers.
   //
-  mNonChanTempShmem = AllocateAlignedRuntimePages (
-                        EFI_SIZE_TO_PAGES (ShmemSize),
-                        ShmemSize // Align
-                        );
+  mMpxyShmem.TempVirt = AllocateAlignedRuntimePages (
+                         EFI_SIZE_TO_PAGES (ShmemSize),
+                         ShmemSize // Align
+                         );
 
-  if (mNonChanTempShmem == NULL) {
+  if (mMpxyShmem.TempVirt == NULL) {
     return EFI_OUT_OF_RESOURCES;
   }
 
-  mNonChanTempShmemPhys = mNonChanTempShmem;
+  mMpxyShmem.Previous.Lo = MPXY_INVALID_SHMEM_ADDR;
+  mMpxyShmem.Previous.Hi = MPXY_INVALID_SHMEM_ADDR;
+  mMpxyShmem.TempPages   = EFI_SIZE_TO_PAGES (ShmemSize);
+  mMpxyShmem.TempPhys    = mMpxyShmem.TempVirt;
 
   //
   // Register SetVirtualAddressMap () notify function
@@ -667,13 +925,106 @@ SbiMpxyLibInit (
                   &mDxeRiscVMpxyLibVirtualNotifyEvent
                   );
   if (EFI_ERROR (Status)) {
-    FreeAlignedPages (mNonChanTempShmem, EFI_SIZE_TO_PAGES (ShmemSize));
-    mNonChanTempShmem     = NULL;
-    mNonChanTempShmemPhys = NULL;
+    FreeAlignedPages (mMpxyShmem.TempVirt, mMpxyShmem.TempPages);
+    mMpxyShmem.TempVirt  = NULL;
+    mMpxyShmem.TempPhys  = NULL;
+    mMpxyShmem.TempPages = 0;
     return Status;
   }
 
   mMpxyLibraryInitialized = TRUE;
 
+  return Status;
+}
+
+RETURN_STATUS
+EFIAPI
+SbiMpxyLibInit (
+  VOID
+  )
+{
+  RETURN_STATUS  Status;
+
+  Status = SbiMpxyAcquireLock ();
+  if (RETURN_ERROR (Status)) {
+    return Status;
+  }
+
+  Status = SbiMpxyLibInitLocked ();
+  ReleaseSpinLock (&mMpxyLock);
+  return Status;
+}
+
+/**
+  Deinitialize the MPXY library before ExitBootServices().
+
+  A pending restore must succeed on the registering hart before the temporary
+  buffer or event can be released.
+
+  @retval EFI_SUCCESS            Resources were released, or already absent.
+  @retval EFI_NOT_READY          A shared-memory transfer is active.
+  @retval EFI_ACCESS_DENIED      Open channel contexts still need the library.
+  @retval EFI_INVALID_PARAMETER  SBI parameters or the event handle are invalid.
+  @retval EFI_LOAD_ERROR         SBI rejected the previous shared-memory address.
+  @retval EFI_DEVICE_ERROR       SBI restoration failed; resources are retained.
+  @return Any other EFI error translated from the SBI SET_SHMEM result.
+**/
+STATIC
+RETURN_STATUS
+SbiMpxyLibDeinitLocked (
+  VOID
+  )
+{
+  EFI_STATUS  Status;
+  UINTN       Index;
+
+  if (mMpxyShmem.Busy) {
+    return EFI_NOT_READY;
+  }
+
+  for (Index = 0; Index < MAX_MPXY_OPEN_CHANNELS; Index++) {
+    if (mMpxyChannelCtx[Index].InUse) {
+      return EFI_ACCESS_DENIED;
+    }
+  }
+
+  Status = SbiMpxyRestoreShmem ();
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  if (mDxeRiscVMpxyLibVirtualNotifyEvent != NULL) {
+    Status = gBS->CloseEvent (mDxeRiscVMpxyLibVirtualNotifyEvent);
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+
+    mDxeRiscVMpxyLibVirtualNotifyEvent = NULL;
+  }
+
+  if ((mMpxyShmem.TempVirt != NULL) && (mMpxyShmem.TempPages != 0)) {
+    FreeAlignedPages (mMpxyShmem.TempVirt, mMpxyShmem.TempPages);
+  }
+
+  ZeroMem (&mMpxyShmem, sizeof (mMpxyShmem));
+  mMpxyLibraryInitialized = FALSE;
+  return EFI_SUCCESS;
+}
+
+RETURN_STATUS
+EFIAPI
+SbiMpxyLibDeinit (
+  VOID
+  )
+{
+  RETURN_STATUS  Status;
+
+  Status = SbiMpxyAcquireLock ();
+  if (RETURN_ERROR (Status)) {
+    return Status;
+  }
+
+  Status = SbiMpxyLibDeinitLocked ();
+  ReleaseSpinLock (&mMpxyLock);
   return Status;
 }

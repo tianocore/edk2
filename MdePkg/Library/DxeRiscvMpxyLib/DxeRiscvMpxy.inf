@@ -15,6 +15,7 @@
   MODULE_TYPE     = DXE_DRIVER
   VERSION_STRING  = 1.0
   LIBRARY_CLASS   = DxeRiscvMpxyLib|DXE_DRIVER DXE_RUNTIME_DRIVER UEFI_APPLICATION UEFI_DRIVER
+  CONSTRUCTOR     = DxeRiscvMpxyLibConstructor
 
 [Packages]
   MdePkg/MdePkg.dec
@@ -27,3 +28,4 @@
   UefiBootServicesTableLib
   RiscVSbiLib
   SafeIntLib
+  SynchronizationLib

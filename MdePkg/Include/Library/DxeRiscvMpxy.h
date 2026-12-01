@@ -1,6 +1,11 @@
 /** @file
   This module implements functions used by MPXY clients.
 
+  MPXY shared-memory registration is per hart, while this library has one
+  recovery context. The library serializes concurrent API calls. After a
+  shared-memory restore fails, recovery must run on the hart that registered
+  the transfer buffer.
+
   @par Glossary:
     - MPXY - Message Proxy extension in the RISC-V SBI specification
 
@@ -42,6 +47,28 @@ typedef enum {
 RETURN_STATUS
 EFIAPI
 SbiMpxyLibInit (
+  VOID
+  );
+
+/**
+  Deinitialize the MPXY library before ExitBootServices().
+
+  The library serializes concurrent API calls. A failed shared-memory restore
+  must be recovered on the hart that registered the buffer. Resources remain
+  allocated if restoration or event closure fails. Close all channels before
+  deinit.
+
+  @retval EFI_SUCCESS            Resources were released, or already absent.
+  @retval EFI_NOT_READY          A shared-memory transfer is active.
+  @retval EFI_ACCESS_DENIED      Open channel contexts still need the library.
+  @retval EFI_INVALID_PARAMETER  SBI parameters or the event handle are invalid.
+  @retval EFI_LOAD_ERROR         SBI rejected the previous shared-memory address.
+  @retval EFI_DEVICE_ERROR       SBI restoration failed; resources are retained.
+  @return Any other EFI error translated from the SBI SET_SHMEM result.
+**/
+RETURN_STATUS
+EFIAPI
+SbiMpxyLibDeinit (
   VOID
   );
 
