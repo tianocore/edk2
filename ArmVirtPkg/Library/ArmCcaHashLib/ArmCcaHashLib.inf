@@ -40,3 +40,4 @@
   DebugLib
   MemoryAllocationLib
   PcdLib
+  Tpm2HelpLib
