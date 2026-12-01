@@ -1,0 +1,714 @@
+/** @file
+  MPAM Table Generator.
+
+  Copyright (c) 2026, Arm Limited. All rights reserved.
+
+  SPDX-License-Identifier: BSD-2-Clause-Patent
+
+  @par Reference(s):
+  - ACPI for Memory System Resource Partitioning and Monitoring 3.0,
+    Arm DEN0065B
+  - ACPI for Memory System Resource Partitioning and Monitoring 3.1,
+    Arm DEN0065C
+**/
+
+#include <AcpiTableGenerator.h>
+#include <ConfigurationManagerHelper.h>
+#include <ConfigurationManagerObject.h>
+#include <IndustryStandard/Acpi66.h>
+#include <IndustryStandard/Mpam.h>
+#include <Library/DebugLib.h>
+#include <Library/MemoryAllocationLib.h>
+#include <Library/TableHelperLib.h>
+#include <Protocol/ConfigurationManagerProtocol.h>
+
+GET_OBJECT_LIST (
+  EObjNameSpaceArm,
+  EArmObjMpamMscInfo,
+  CM_ARM_MPAM_MSC_INFO
+  );
+
+GET_OBJECT_LIST (
+  EObjNameSpaceArm,
+  EArmObjMpamResourceInfo,
+  CM_ARM_MPAM_RESOURCE_INFO
+  );
+
+GET_OBJECT_LIST (
+  EObjNameSpaceArm,
+  EArmObjMpamFunctionalDependency,
+  CM_ARM_MPAM_FUNCTIONAL_DEPENDENCY
+  );
+
+/**
+  Validate the MSCs and resources and calculate the MPAM table size.
+
+  @param [in]  CfgMgrProtocol  Configuration Manager protocol.
+  @param [in]  MscInfo         Array of MSC information objects.
+  @param [in]  MscCount        Number of MSCs.
+  @param [out] TableSize       Required table size.
+  @param [out] TotalResources  Number of resources in the table.
+
+  @retval EFI_SUCCESS           The MSCs were validated.
+  @retval EFI_INVALID_PARAMETER The CM data or table size is invalid.
+  @retval EFI_UNSUPPORTED       An interface or locator is unsupported.
+  @retval Others                A CM object lookup failed.
+**/
+STATIC
+EFI_STATUS
+ValidateAndSizeMpamMscs (
+  IN  CONST EDKII_CONFIGURATION_MANAGER_PROTOCOL  *CONST    CfgMgrProtocol,
+  IN  CONST CM_ARM_MPAM_MSC_INFO                    *CONST  MscInfo,
+  IN        UINT32                                          MscCount,
+  OUT       UINTN                                           *TableSize,
+  OUT       UINTN                                           *TotalResources
+  )
+{
+  EFI_STATUS                         Status;
+  CM_ARM_MPAM_RESOURCE_INFO          *ResourceInfo;
+  CM_ARM_MPAM_FUNCTIONAL_DEPENDENCY  *DependencyInfo;
+  UINT32                             MscIndex;
+  UINT32                             ResourceIndex;
+  UINT32                             PreviousMsc;
+  UINT32                             ResourceCount;
+  UINT32                             DependencyCount;
+  UINTN                              NodeSize;
+  UINTN                              Size;
+  UINTN                              ResourceTotal;
+
+  Size          = sizeof (EFI_ACPI_DESCRIPTION_HEADER);
+  ResourceTotal = 0;
+
+  // Validate each MSC and calculate its complete serialized size.
+  for (MscIndex = 0; MscIndex < MscCount; MscIndex++) {
+    if (MscInfo[MscIndex].OverflowMsi || MscInfo[MscIndex].ErrorMsi) {
+      Status = EFI_UNSUPPORTED;
+      return Status;
+    }
+
+    for (PreviousMsc = 0; PreviousMsc < MscIndex; PreviousMsc++) {
+      if (MscInfo[PreviousMsc].Identifier == MscInfo[MscIndex].Identifier) {
+        Status = EFI_INVALID_PARAMETER;
+        return Status;
+      }
+    }
+
+    if (MscInfo[MscIndex].InterfaceType != EFI_ACPI_MPAM_INTERFACE_MMIO) {
+      Status = EFI_UNSUPPORTED;
+      return Status;
+    }
+
+    if ((MscInfo[MscIndex].BaseAddress == 0) ||
+        (MscInfo[MscIndex].MmioSize == 0) ||
+        (MscInfo[MscIndex].BaseAddress >
+         MAX_UINT64 - (MscInfo[MscIndex].MmioSize - 1)) ||
+        (MscInfo[MscIndex].PccSubspaceToken != CM_NULL_TOKEN) ||
+        (MscInfo[MscIndex].MpamFbIdentifierOffset != 0))
+    {
+      Status = EFI_INVALID_PARAMETER;
+      return Status;
+    }
+
+    if ((MscInfo[MscIndex].OverflowInterruptToken != CM_NULL_TOKEN) ||
+        (MscInfo[MscIndex].ErrorInterruptToken != CM_NULL_TOKEN) ||
+        (MscInfo[MscIndex].LinkedDeviceToken != CM_NULL_TOKEN))
+    {
+      Status = EFI_UNSUPPORTED;
+      return Status;
+    }
+
+    ResourceInfo  = NULL;
+    ResourceCount = 0;
+    if (MscInfo[MscIndex].ResourceInfoToken != CM_NULL_TOKEN) {
+      Status = GetEArmObjMpamResourceInfo (
+                 CfgMgrProtocol,
+                 MscInfo[MscIndex].ResourceInfoToken,
+                 &ResourceInfo,
+                 &ResourceCount
+                 );
+      if (EFI_ERROR (Status)) {
+        return Status;
+      }
+
+      if ((ResourceInfo == NULL) || (ResourceCount == 0)) {
+        Status = EFI_INVALID_PARAMETER;
+        return Status;
+      }
+    }
+
+    if (ResourceCount >
+        (MAX_UINT16 - sizeof (EFI_ACPI_MPAM_MSC_NODE_REVISION_3)) /
+        sizeof (EFI_ACPI_MPAM_MSC_RESOURCE))
+    {
+      Status = EFI_INVALID_PARAMETER;
+      return Status;
+    }
+
+    NodeSize = sizeof (EFI_ACPI_MPAM_MSC_NODE_REVISION_3) +
+               (ResourceCount * sizeof (EFI_ACPI_MPAM_MSC_RESOURCE));
+
+    for (ResourceIndex = 0; ResourceIndex < ResourceCount; ResourceIndex++) {
+      if (ResourceInfo[ResourceIndex].LocatorType !=
+          EFI_ACPI_MPAM_LOCATION_UNKNOWN)
+      {
+        Status = EFI_UNSUPPORTED;
+        return Status;
+      }
+
+      if ((ResourceInfo[ResourceIndex].LocatorToken != CM_NULL_TOKEN) ||
+          (ResourceInfo[ResourceIndex].InterconnectDescriptorToken !=
+           CM_NULL_TOKEN))
+      {
+        Status = EFI_INVALID_PARAMETER;
+        return Status;
+      }
+
+      if (ResourceInfo[ResourceIndex].FunctionalDependencyToken !=
+          CM_NULL_TOKEN)
+      {
+        Status = GetEArmObjMpamFunctionalDependency (
+                   CfgMgrProtocol,
+                   ResourceInfo[ResourceIndex].FunctionalDependencyToken,
+                   &DependencyInfo,
+                   &DependencyCount
+                   );
+        if (EFI_ERROR (Status)) {
+          return Status;
+        }
+
+        if ((DependencyInfo == NULL) || (DependencyCount == 0) ||
+            (DependencyCount >
+             (MAX_UINT16 - NodeSize) /
+             sizeof (EFI_ACPI_MPAM_FUNCTIONAL_DEPENDENCY_DESCRIPTOR)))
+        {
+          Status = EFI_INVALID_PARAMETER;
+          return Status;
+        }
+
+        NodeSize += DependencyCount *
+                    sizeof (EFI_ACPI_MPAM_FUNCTIONAL_DEPENDENCY_DESCRIPTOR);
+      }
+    }
+
+    if ((ResourceTotal > MAX_UINT32 - ResourceCount) ||
+        (Size > MAX_UINT32 - NodeSize))
+    {
+      Status = EFI_INVALID_PARAMETER;
+      return Status;
+    }
+
+    ResourceTotal += ResourceCount;
+    Size          += NodeSize;
+  }
+
+  *TableSize      = Size;
+  *TotalResources = ResourceTotal;
+  return EFI_SUCCESS;
+}
+
+/**
+  Validate resource identifiers and functional dependency targets.
+
+  @param [in] CfgMgrProtocol  Configuration Manager protocol.
+  @param [in] MscInfo         Array of MSC information objects.
+  @param [in] MscCount        Number of MSCs.
+  @param [in] TotalResources  Number of resources in the table.
+
+  @retval EFI_SUCCESS           The references were validated.
+  @retval EFI_INVALID_PARAMETER A resource identifier or dependency is invalid.
+  @retval EFI_OUT_OF_RESOURCES  Memory allocation failed.
+  @retval Others                A CM object lookup failed.
+**/
+STATIC
+EFI_STATUS
+ValidateMpamResourceReferences (
+  IN  CONST EDKII_CONFIGURATION_MANAGER_PROTOCOL  *CONST    CfgMgrProtocol,
+  IN  CONST CM_ARM_MPAM_MSC_INFO                    *CONST  MscInfo,
+  IN        UINT32                                          MscCount,
+  IN        UINTN                                           TotalResources
+  )
+{
+  EFI_STATUS                         Status;
+  CM_ARM_MPAM_RESOURCE_INFO          *ResourceInfo;
+  CM_ARM_MPAM_RESOURCE_INFO          *ProducerInfo;
+  CM_ARM_MPAM_FUNCTIONAL_DEPENDENCY  *DependencyInfo;
+  UINT32                             *ResourceIds;
+  UINT32                             ResourceCount;
+  UINT32                             ProducerCount;
+  UINT32                             DependencyCount;
+  UINT32                             MscIndex;
+  UINT32                             ResourceIndex;
+  UINT32                             DependencyIndex;
+  UINTN                              IdCount;
+  UINTN                              IdIndex;
+  BOOLEAN                            Found;
+
+  ResourceIds = NULL;
+  if (TotalResources != 0) {
+    ResourceIds = AllocatePool (TotalResources * sizeof (*ResourceIds));
+    if (ResourceIds == NULL) {
+      Status = EFI_OUT_OF_RESOURCES;
+      goto Exit;
+    }
+  }
+
+  // Gather and check all resource identifiers before resolving dependencies.
+  IdCount = 0;
+  for (MscIndex = 0; MscIndex < MscCount; MscIndex++) {
+    if (MscInfo[MscIndex].ResourceInfoToken == CM_NULL_TOKEN) {
+      continue;
+    }
+
+    Status = GetEArmObjMpamResourceInfo (
+               CfgMgrProtocol,
+               MscInfo[MscIndex].ResourceInfoToken,
+               &ResourceInfo,
+               &ResourceCount
+               );
+    if (EFI_ERROR (Status)) {
+      goto Exit;
+    }
+
+    for (ResourceIndex = 0; ResourceIndex < ResourceCount; ResourceIndex++) {
+      for (IdIndex = 0; IdIndex < IdCount; IdIndex++) {
+        if (ResourceIds[IdIndex] == ResourceInfo[ResourceIndex].Identifier) {
+          Status = EFI_INVALID_PARAMETER;
+          goto Exit;
+        }
+      }
+
+      ResourceIds[IdCount++] = ResourceInfo[ResourceIndex].Identifier;
+    }
+  }
+
+  // Every dependency must identify a resource present in this MPAM table.
+  for (MscIndex = 0; MscIndex < MscCount; MscIndex++) {
+    if (MscInfo[MscIndex].ResourceInfoToken == CM_NULL_TOKEN) {
+      continue;
+    }
+
+    Status = GetEArmObjMpamResourceInfo (
+               CfgMgrProtocol,
+               MscInfo[MscIndex].ResourceInfoToken,
+               &ResourceInfo,
+               &ResourceCount
+               );
+    if (EFI_ERROR (Status)) {
+      goto Exit;
+    }
+
+    for (ResourceIndex = 0; ResourceIndex < ResourceCount; ResourceIndex++) {
+      if (ResourceInfo[ResourceIndex].FunctionalDependencyToken ==
+          CM_NULL_TOKEN)
+      {
+        continue;
+      }
+
+      Status = GetEArmObjMpamFunctionalDependency (
+                 CfgMgrProtocol,
+                 ResourceInfo[ResourceIndex].FunctionalDependencyToken,
+                 &DependencyInfo,
+                 &DependencyCount
+                 );
+      if (EFI_ERROR (Status)) {
+        goto Exit;
+      }
+
+      for (DependencyIndex = 0;
+           DependencyIndex < DependencyCount;
+           DependencyIndex++)
+      {
+        if (DependencyInfo[DependencyIndex].ProducerResourceToken ==
+            CM_NULL_TOKEN)
+        {
+          Status = EFI_INVALID_PARAMETER;
+          goto Exit;
+        }
+
+        Status = GetEArmObjMpamResourceInfo (
+                   CfgMgrProtocol,
+                   DependencyInfo[DependencyIndex].ProducerResourceToken,
+                   &ProducerInfo,
+                   &ProducerCount
+                   );
+        if (EFI_ERROR (Status)) {
+          goto Exit;
+        }
+
+        if ((ProducerInfo == NULL) || (ProducerCount != 1) ||
+            (ProducerInfo->Identifier ==
+             ResourceInfo[ResourceIndex].Identifier))
+        {
+          Status = EFI_INVALID_PARAMETER;
+          goto Exit;
+        }
+
+        for (IdIndex = 0; IdIndex < ResourceCount; IdIndex++) {
+          if (ResourceInfo[IdIndex].Identifier == ProducerInfo->Identifier) {
+            Status = EFI_INVALID_PARAMETER;
+            goto Exit;
+          }
+        }
+
+        Found = FALSE;
+        for (IdIndex = 0; IdIndex < IdCount; IdIndex++) {
+          if (ResourceIds[IdIndex] == ProducerInfo->Identifier) {
+            Found = TRUE;
+            break;
+          }
+        }
+
+        if (!Found) {
+          Status = EFI_INVALID_PARAMETER;
+          goto Exit;
+        }
+      }
+    }
+  }
+
+  Status = EFI_SUCCESS;
+
+Exit:
+  if (ResourceIds != NULL) {
+    FreePool (ResourceIds);
+  }
+
+  return Status;
+}
+
+/**
+  Write all validated MSCs and their resources to the MPAM table.
+
+  @param [in]     CfgMgrProtocol  Configuration Manager protocol.
+  @param [in]     MscInfo         Array of MSC information objects.
+  @param [in]     MscCount        Number of MSCs.
+  @param [in, out] Cursor         Next free byte in the table.
+
+  @retval EFI_SUCCESS  All MSCs were written.
+  @retval Others       A CM object lookup failed.
+**/
+STATIC
+EFI_STATUS
+WriteMpamMscs (
+  IN      CONST EDKII_CONFIGURATION_MANAGER_PROTOCOL  *CONST    CfgMgrProtocol,
+  IN      CONST CM_ARM_MPAM_MSC_INFO                    *CONST  MscInfo,
+  IN            UINT32                                          MscCount,
+  IN OUT        UINT8                                           **Cursor
+  )
+{
+  EFI_STATUS                                      Status;
+  CM_ARM_MPAM_RESOURCE_INFO                       *ResourceInfo;
+  CM_ARM_MPAM_RESOURCE_INFO                       *ProducerInfo;
+  CM_ARM_MPAM_FUNCTIONAL_DEPENDENCY               *DependencyInfo;
+  EFI_ACPI_MPAM_MSC_NODE_REVISION_3               *MscNode;
+  EFI_ACPI_MPAM_MSC_RESOURCE                      *ResourceNode;
+  EFI_ACPI_MPAM_FUNCTIONAL_DEPENDENCY_DESCRIPTOR  *DependencyNode;
+  UINT32                                          ResourceCount;
+  UINT32                                          ProducerCount;
+  UINT32                                          DependencyCount;
+  UINT32                                          MscIndex;
+  UINT32                                          ResourceIndex;
+  UINT32                                          DependencyIndex;
+  UINT8                                           *Next;
+  UINT8                                           *NodeStart;
+
+  Next = *Cursor;
+  for (MscIndex = 0; MscIndex < MscCount; MscIndex++) {
+    NodeStart = Next;
+    MscNode   = (EFI_ACPI_MPAM_MSC_NODE_REVISION_3 *)Next;
+    Next     += sizeof (*MscNode);
+
+    MscNode->InterfaceType = EFI_ACPI_MPAM_INTERFACE_MMIO;
+    MscNode->Identifier    = MscInfo[MscIndex].Identifier;
+    MscNode->BaseAddress   = MscInfo[MscIndex].BaseAddress;
+    MscNode->MmioSize      = MscInfo[MscIndex].MmioSize;
+    MscNode->MaxNrdyUsec   = MscInfo[MscIndex].MaxNrdyUsec;
+
+    ResourceInfo  = NULL;
+    ResourceCount = 0;
+    if (MscInfo[MscIndex].ResourceInfoToken != CM_NULL_TOKEN) {
+      Status = GetEArmObjMpamResourceInfo (
+                 CfgMgrProtocol,
+                 MscInfo[MscIndex].ResourceInfoToken,
+                 &ResourceInfo,
+                 &ResourceCount
+                 );
+      if (EFI_ERROR (Status)) {
+        return Status;
+      }
+    }
+
+    MscNode->NumResources = ResourceCount;
+    for (ResourceIndex = 0; ResourceIndex < ResourceCount; ResourceIndex++) {
+      ResourceNode = (EFI_ACPI_MPAM_MSC_RESOURCE *)Next;
+      Next        += sizeof (*ResourceNode);
+
+      ResourceNode->Identifier  = ResourceInfo[ResourceIndex].Identifier;
+      ResourceNode->RisIndex    = ResourceInfo[ResourceIndex].RisIndex;
+      ResourceNode->LocatorType = EFI_ACPI_MPAM_LOCATION_UNKNOWN;
+
+      if (ResourceInfo[ResourceIndex].FunctionalDependencyToken ==
+          CM_NULL_TOKEN)
+      {
+        continue;
+      }
+
+      Status = GetEArmObjMpamFunctionalDependency (
+                 CfgMgrProtocol,
+                 ResourceInfo[ResourceIndex].FunctionalDependencyToken,
+                 &DependencyInfo,
+                 &DependencyCount
+                 );
+      if (EFI_ERROR (Status)) {
+        return Status;
+      }
+
+      ResourceNode->NumFunctionalDependencies = DependencyCount;
+      for (DependencyIndex = 0;
+           DependencyIndex < DependencyCount;
+           DependencyIndex++)
+      {
+        Status = GetEArmObjMpamResourceInfo (
+                   CfgMgrProtocol,
+                   DependencyInfo[DependencyIndex].ProducerResourceToken,
+                   &ProducerInfo,
+                   &ProducerCount
+                   );
+        if (EFI_ERROR (Status) || (ProducerCount != 1)) {
+          Status = EFI_INVALID_PARAMETER;
+          return Status;
+        }
+
+        DependencyNode           = (EFI_ACPI_MPAM_FUNCTIONAL_DEPENDENCY_DESCRIPTOR *)Next;
+        DependencyNode->Producer = ProducerInfo->Identifier;
+        Next                    += sizeof (*DependencyNode);
+      }
+    }
+
+    MscNode->Length = (UINT16)(Next - NodeStart);
+  }
+
+  *Cursor = Next;
+  return EFI_SUCCESS;
+}
+
+/**
+  Build an MPAM revision 2 or 3 table from MMIO MSCs with unknown resource
+  locators.
+
+  @param [in]  This            Pointer to the table generator.
+  @param [in]  AcpiTableInfo   Pointer to the ACPI table information.
+  @param [in]  CfgMgrProtocol  Pointer to the Configuration Manager protocol.
+  @param [out] Table           Pointer to the generated table.
+
+  @retval EFI_SUCCESS           The table was generated.
+  @retval EFI_INVALID_PARAMETER The CM data or requested revision is invalid.
+  @retval EFI_UNSUPPORTED       A feature needs a later generator patch.
+  @retval EFI_OUT_OF_RESOURCES  Memory allocation failed.
+  @retval Others                An object lookup or header operation failed.
+**/
+STATIC
+EFI_STATUS
+EFIAPI
+BuildMpamTable (
+  IN  CONST ACPI_TABLE_GENERATOR                  *CONST  This,
+  IN  CONST CM_STD_OBJ_ACPI_TABLE_INFO            *CONST  AcpiTableInfo,
+  IN  CONST EDKII_CONFIGURATION_MANAGER_PROTOCOL  *CONST  CfgMgrProtocol,
+  OUT       EFI_ACPI_DESCRIPTION_HEADER          **CONST  Table
+  )
+{
+  EFI_STATUS                   Status;
+  CM_ARM_MPAM_MSC_INFO         *MscInfo;
+  EFI_ACPI_DESCRIPTION_HEADER  *MpamTable;
+  UINT32                       MscCount;
+  UINTN                        TotalResources;
+  UINTN                        TableSize;
+  UINT8                        *Cursor;
+
+  if ((This == NULL) || (AcpiTableInfo == NULL) ||
+      (CfgMgrProtocol == NULL) || (Table == NULL))
+  {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  *Table    = NULL;
+  MpamTable = NULL;
+
+  if ((AcpiTableInfo->TableGeneratorId != This->GeneratorID) ||
+      (AcpiTableInfo->AcpiTableSignature != This->AcpiTableSignature) ||
+      ((AcpiTableInfo->AcpiTableRevision !=
+        EFI_ACPI_MEMORY_SYSTEM_RESOURCE_PARTITIONING_AND_MONITORING_TABLE_REVISION_2) &&
+       (AcpiTableInfo->AcpiTableRevision !=
+        EFI_ACPI_MEMORY_SYSTEM_RESOURCE_PARTITIONING_AND_MONITORING_TABLE_REVISION_3)))
+  {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  Status = GetEArmObjMpamMscInfo (
+             CfgMgrProtocol,
+             CM_NULL_TOKEN,
+             &MscInfo,
+             &MscCount
+             );
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  if ((MscInfo == NULL) || (MscCount == 0)) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  Status = ValidateAndSizeMpamMscs (
+             CfgMgrProtocol,
+             MscInfo,
+             MscCount,
+             &TableSize,
+             &TotalResources
+             );
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  Status = ValidateMpamResourceReferences (
+             CfgMgrProtocol,
+             MscInfo,
+             MscCount,
+             TotalResources
+             );
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  MpamTable = AllocateZeroPool (TableSize);
+  if (MpamTable == NULL) {
+    return EFI_OUT_OF_RESOURCES;
+  }
+
+  Status = AddAcpiHeader (
+             CfgMgrProtocol,
+             This,
+             MpamTable,
+             AcpiTableInfo,
+             TableSize
+             );
+  if (EFI_ERROR (Status)) {
+    goto Exit;
+  }
+
+  Cursor = (UINT8 *)(MpamTable + 1);
+  Status = WriteMpamMscs (CfgMgrProtocol, MscInfo, MscCount, &Cursor);
+  if (EFI_ERROR (Status)) {
+    goto Exit;
+  }
+
+  if (Cursor != ((UINT8 *)MpamTable + TableSize)) {
+    Status = EFI_INVALID_PARAMETER;
+    goto Exit;
+  }
+
+  *Table    = MpamTable;
+  MpamTable = NULL;
+  Status    = EFI_SUCCESS;
+
+Exit:
+  if (MpamTable != NULL) {
+    FreePool (MpamTable);
+  }
+
+  return Status;
+}
+
+/**
+  Free a generated MPAM table.
+
+  @param [in]      This            Pointer to the table generator.
+  @param [in]      AcpiTableInfo   Pointer to the ACPI table information.
+  @param [in]      CfgMgrProtocol  Pointer to the Configuration Manager protocol.
+  @param [in, out] Table           Pointer to the generated table.
+
+  @retval EFI_SUCCESS           The table was freed.
+  @retval EFI_INVALID_PARAMETER The table pointer is NULL.
+**/
+STATIC
+EFI_STATUS
+EFIAPI
+FreeMpamTableResources (
+  IN      CONST ACPI_TABLE_GENERATOR                  *CONST  This,
+  IN      CONST CM_STD_OBJ_ACPI_TABLE_INFO            *CONST  AcpiTableInfo,
+  IN      CONST EDKII_CONFIGURATION_MANAGER_PROTOCOL  *CONST  CfgMgrProtocol,
+  IN OUT        EFI_ACPI_DESCRIPTION_HEADER          **CONST  Table
+  )
+{
+  if (Table == NULL) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  if (*Table != NULL) {
+    FreePool (*Table);
+    *Table = NULL;
+  }
+
+  return EFI_SUCCESS;
+}
+
+#define MPAM_GENERATOR_REVISION  CREATE_REVISION (1, 0)
+
+STATIC CONST ACPI_TABLE_GENERATOR  MpamGenerator = {
+  CREATE_STD_ACPI_TABLE_GEN_ID (EStdAcpiTableIdMpam),
+  L"ACPI.STD.MPAM.GENERATOR",
+  EFI_ACPI_MEMORY_SYSTEM_RESOURCE_PARTITIONING_AND_MONITORING_TABLE_SIGNATURE,
+  EFI_ACPI_MEMORY_SYSTEM_RESOURCE_PARTITIONING_AND_MONITORING_TABLE_REVISION_2,
+  EFI_ACPI_MEMORY_SYSTEM_RESOURCE_PARTITIONING_AND_MONITORING_TABLE_REVISION_3,
+  TABLE_GENERATOR_CREATOR_ID_ARM,
+  MPAM_GENERATOR_REVISION,
+  BuildMpamTable,
+  FreeMpamTableResources,
+  NULL,
+  NULL
+};
+
+/**
+  Register the MPAM generator.
+
+  @param [in] ImageHandle  The image handle.
+  @param [in] SystemTable  The system table.
+
+  @retval EFI_SUCCESS  The generator was registered.
+  @retval Others       Registration failed.
+**/
+EFI_STATUS
+EFIAPI
+AcpiMpamLibConstructor (
+  IN  EFI_HANDLE        ImageHandle,
+  IN  EFI_SYSTEM_TABLE  *SystemTable
+  )
+{
+  EFI_STATUS  Status;
+
+  Status = RegisterAcpiTableGenerator (&MpamGenerator);
+  ASSERT_EFI_ERROR (Status);
+  return Status;
+}
+
+/**
+  Deregister the MPAM generator.
+
+  @param [in] ImageHandle  The image handle.
+  @param [in] SystemTable  The system table.
+
+  @retval EFI_SUCCESS  The generator was deregistered.
+  @retval Others       Deregistration failed.
+**/
+EFI_STATUS
+EFIAPI
+AcpiMpamLibDestructor (
+  IN  EFI_HANDLE        ImageHandle,
+  IN  EFI_SYSTEM_TABLE  *SystemTable
+  )
+{
+  EFI_STATUS  Status;
+
+  Status = DeregisterAcpiTableGenerator (&MpamGenerator);
+  ASSERT_EFI_ERROR (Status);
+  return Status;
+}
