@@ -2895,6 +2895,68 @@ Base64Decode (
   );
 
 /**
+  Convert binary data to a URL-safe Base64 encoded ASCII string.
+
+  The output alphabet uses '-' and '_' in place of '+' and '/' and follows
+  RFC 4648 without padding characters. The Destination buffer is not modified
+  when the supplied size is too small.
+
+  @param[in]  Source           Input binary data.
+  @param[in]  SourceLength     Number of bytes in Source.
+  @param[out] Destination      Pointer to the output string buffer. May be
+                               NULL when DestinationSize is too small.
+  @param[in,out] DestinationSize  On input, the size of Destination. On
+                               output, the required size including the
+                               terminating ASCII NUL.
+
+  @retval RETURN_SUCCESS            The string was encoded successfully.
+  @retval RETURN_INVALID_PARAMETER  Source or DestinationSize is NULL.
+  @retval RETURN_INVALID_PARAMETER  SourceLength or DestinationSize would
+                                    wrap around MAX_ADDRESS.
+  @retval RETURN_BUFFER_TOO_SMALL   Destination is NULL or too small.
+
+  @return  The encoded result status.
+**/
+RETURN_STATUS
+EFIAPI
+Base64UrlEncode (
+  IN  CONST UINT8  *Source,
+  IN  UINTN        SourceLength,
+  OUT CHAR8        *Destination  OPTIONAL,
+  IN OUT UINTN     *DestinationSize
+  );
+
+/**
+  Decode a URL-safe Base64 ASCII string to binary data.
+
+  This function accepts both padded and unpadded URL-safe Base64. '-' and '_'
+  are used in place of '+' and '/', respectively. Whitespace and standard
+  Base64 alphabet characters '+' and '/' are not accepted.
+
+  @param[in]  Source           URL-safe Base64 ASCII data.
+  @param[in]  SourceSize       Number of characters in Source.
+  @param[out] Destination      Output binary buffer. May be NULL.
+  @param[in,out] DestinationSize  On input, the destination capacity. On
+                               output, the required or decoded byte count.
+
+  @retval RETURN_SUCCESS            The string was decoded successfully.
+  @retval RETURN_INVALID_PARAMETER  DestinationSize is NULL, pointers are
+                                    invalid or overlapping, or Source is not
+                                    valid URL-safe Base64.
+  @retval RETURN_BUFFER_TOO_SMALL   Destination is too small.
+
+  @return  The decoded result status.
+**/
+RETURN_STATUS
+EFIAPI
+Base64UrlDecode (
+  IN  CONST CHAR8  *Source          OPTIONAL,
+  IN  UINTN        SourceSize,
+  OUT UINT8        *Destination     OPTIONAL,
+  IN OUT UINTN     *DestinationSize
+  );
+
+/**
   Converts an 8-bit value to an 8-bit BCD value.
 
   Converts the 8-bit value specified by Value to BCD. The BCD value is
