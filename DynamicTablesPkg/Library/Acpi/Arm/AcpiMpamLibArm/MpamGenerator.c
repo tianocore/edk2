@@ -860,7 +860,7 @@ GetMpamInterconnectEndpointId (
 }
 
 /**
-  Resolve an ACPI device locator to its hardware and unique IDs.
+  Resolve an MPAM ACPI device handle to its hardware and unique IDs.
 
   @param [in]  CfgMgrProtocol  Configuration Manager protocol.
   @param [in]  DeviceToken     Token identifying the ACPI device handle.
@@ -1032,8 +1032,15 @@ ValidateAndSizeMpamMscs (
     }
 
     if (MscInfo[MscIndex].LinkedDeviceToken != CM_NULL_TOKEN) {
-      Status = EFI_UNSUPPORTED;
-      return Status;
+      Status = GetMpamAcpiDeviceId (
+                 CfgMgrProtocol,
+                 MscInfo[MscIndex].LinkedDeviceToken,
+                 &DeviceHid,
+                 &DeviceUid
+                 );
+      if (EFI_ERROR (Status)) {
+        return Status;
+      }
     }
 
     Status = GetMpamWiredInterrupt (
@@ -1644,6 +1651,21 @@ WriteMpamMscs (
     MscNode->ErrorInterrupt            = ErrorGsiv;
     MscNode->ErrorInterruptFlags       = ErrorFlags;
     MscNode->ErrorInterruptAffinity    = ErrorAffinity;
+
+    if (MscInfo[MscIndex].LinkedDeviceToken != CM_NULL_TOKEN) {
+      Status = GetMpamAcpiDeviceId (
+                 CfgMgrProtocol,
+                 MscInfo[MscIndex].LinkedDeviceToken,
+                 &DeviceHid,
+                 &DeviceUid
+                 );
+      if (EFI_ERROR (Status)) {
+        return Status;
+      }
+
+      MscNode->HardwareIdLinkedDevice = DeviceHid;
+      MscNode->InstanceIdLinkedDevice = DeviceUid;
+    }
 
     ResourceInfo  = NULL;
     ResourceCount = 0;
