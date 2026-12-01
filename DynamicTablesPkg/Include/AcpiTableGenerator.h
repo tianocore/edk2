@@ -113,6 +113,8 @@ The Dynamic Tables Framework implements the following ACPI table generators:
             the Dynamic AML CodeGen APIs to build the SSDT SCMI table.
   - SDEI  : The SDEI generator builds the Software Delegated Exceptions
             Interface table.
+  - MPAM  : The MPAM generator builds the Memory System Resource Partitioning
+            and Monitoring table.
 */
 
 /** The ACPI_TABLE_GENERATOR_ID type describes ACPI table generator ID.
@@ -165,6 +167,7 @@ typedef enum StdAcpiTableId {
   EStdAcpiTableIdSsdtVirtioMmioDevice,          ///< SSDT Virtio MMIO Device Generator
   EStdAcpiTableIdSsdtScmi,                      ///< SSDT SCMI Generator
   EStdAcpiTableIdSdei,                          ///< SDEI Generator
+  EStdAcpiTableIdMpam,                          ///< MPAM Generator
   EStdAcpiTableIdMax
 } ESTD_ACPI_TABLE_ID;
 
