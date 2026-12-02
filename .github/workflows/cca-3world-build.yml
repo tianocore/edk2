@@ -1,0 +1,172 @@
+# Copyright (c) 2026, Arm Limited. All rights reserved.
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+
+name: CCA three-world build and boot trial
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/cca-3world-build.yml
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and boot Shrinkwrap CCA three-world stack
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Install Shrinkwrap
+        shell: bash
+        run: |
+          python3 -m venv "$RUNNER_TEMP/shrinkwrap-venv"
+          "$RUNNER_TEMP/shrinkwrap-venv/bin/python" -m pip install 'shrinkwraptool==2026.9.2'
+          "$RUNNER_TEMP/shrinkwrap-venv/bin/python" -m pip show shrinkwraptool
+
+      - name: Prepare Realm guest boot test
+        shell: bash
+        run: |
+          # test/cca.yaml installs test/cca-init.sh into the Buildroot image.
+          # Shrinkwrap searches SHRINKWRAP_CONFIG before its installed configs,
+          # so this script changes the Realm launch used by that test overlay.
+          config_dir="$RUNNER_TEMP/cca-config"
+          mkdir -p "$config_dir/test"
+          cat > "$config_dir/test/cca-init.sh" <<'EOF'
+          #!/bin/sh
+
+          case "$1" in
+              start)
+                  # The Realm guest has no /dev/kvm. Report Linux startup and exit.
+                  if [ ! -e /dev/kvm ]; then
+                      echo "REALM_LINUX_BOOT_OK"
+                      poweroff -f
+                      exit 0
+                  fi
+
+                  package=/mnt
+                  disk=/tmp/guest-disk.img
+
+                  mkdir -p "$package"
+                  mount -t 9p -o trans=virtio,version=9p2000.L FM "$package" || exit 1
+
+                  # kvmtool cannot reliably mmap a disk image over 9p.
+                  cp "$package/guest-disk.img" "$disk" || exit 1
+
+                  # Boot via guest EDK2 instead of passing the kernel to kvmtool.
+                  # EDK2 runs startup.nsh from the disk, which launches Linux.
+                  "$package/lkvm" run --realm --irqchip=gicv3-its -c 1 -m 512 \
+                      --no-pvtime --force-pci --console virtio \
+                      --firmware "$package/KVMTOOL_EFI.fd" --disk "$disk" || exit 1
+                  echo "REALM_LINUX_COMPLETED"
+
+                  sync
+                  poweroff -f
+                  ;;
+          esac
+          EOF
+          echo "SHRINKWRAP_CONFIG=$config_dir" >> "$GITHUB_ENV"
+
+      - name: Build and measure CCA stack
+        shell: bash
+        run: |
+          set -o pipefail
+          shrinkwrap="$RUNNER_TEMP/shrinkwrap-venv/bin/shrinkwrap"
+          echo "Runner architecture: $(uname -m)"
+          echo "Build started: $(date -u --iso-8601=seconds)"
+          df -h /
+
+          # Save the merged configuration to record the selected source refs.
+          "$shrinkwrap" process --action=merge cca-3world.yaml \
+            --overlay test/cca.yaml \
+            > "$RUNNER_TEMP/cca-3world-resolved.yaml"
+
+          start=$(date +%s)
+          set +e
+          "$shrinkwrap" \
+            --image=shrinkwraptool/base-slim:2026.9.2 \
+            build cca-3world.yaml --overlay test/cca.yaml \
+            2>&1 | tee "$RUNNER_TEMP/cca-3world-build.log"
+          build_status=${PIPESTATUS[0]}
+          set -e
+          elapsed=$(( $(date +%s) - start ))
+
+          echo "Build ended: $(date -u --iso-8601=seconds)"
+          echo "Build exit status: $build_status"
+          echo "Build elapsed seconds: $elapsed"
+          df -h /
+          du -sh "$HOME/.shrinkwrap/build" "$HOME/.shrinkwrap/package" 2>/dev/null || true
+          docker system df || true
+
+          {
+            echo '## CCA three-world build and boot trial'
+            echo
+            echo '- Shrinkwrap: 2026.9.2'
+            echo '- Configuration: cca-3world.yaml with test/cca.yaml (default component revisions)'
+            echo "- Build exit status: $build_status"
+            echo "- Build elapsed time: $elapsed seconds (includes image pull and source sync)"
+            echo
+            echo '### Final disk usage'
+            echo '```'
+            df -h /
+            du -sh "$HOME/.shrinkwrap/build" "$HOME/.shrinkwrap/package" 2>/dev/null || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          exit "$build_status"
+
+      - name: Boot Realm through guest EDK2
+        shell: bash
+        run: |
+          set -o pipefail
+          shrinkwrap="$RUNNER_TEMP/shrinkwrap-venv/bin/shrinkwrap"
+          echo "Run started: $(date -u --iso-8601=seconds)"
+          start=$(date +%s)
+          set +e
+          "$shrinkwrap" \
+            --image=shrinkwraptool/base-slim:2026.9.2 \
+            run cca-3world.yaml 2>&1 | tee "$RUNNER_TEMP/cca-3world-run.log"
+          run_status=${PIPESTATUS[0]}
+          set -e
+          elapsed=$(( $(date +%s) - start ))
+
+          if [ "$run_status" -eq 0 ] && \
+             grep -Fq REALM_LINUX_BOOT_OK "$RUNNER_TEMP/cca-3world-run.log" && \
+             grep -Fq REALM_LINUX_COMPLETED "$RUNNER_TEMP/cca-3world-run.log"; then
+            boot_status=passed
+          else
+            boot_status=failed
+          fi
+
+          echo "Run ended: $(date -u --iso-8601=seconds)"
+          echo "Run exit status: $run_status"
+          echo "Run elapsed seconds: $elapsed"
+          echo "Realm guest Linux boot: $boot_status"
+          df -h /
+          {
+            echo
+            echo '### Realm guest boot'
+            echo '- Guest firmware: Shrinkwrap-built KVMTOOL_EFI.fd'
+            echo '- Guest Linux launch: startup.nsh'
+            echo "- Run exit status: $run_status"
+            echo "- Run elapsed time: $elapsed seconds"
+            echo "- Guest Linux boot: $boot_status"
+            echo
+            echo '### Disk usage after run'
+            echo '```'
+            df -h /
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          [ "$boot_status" = passed ]
+
+      - name: Upload build inputs and logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: cca-3world-boot-trial
+          path: |
+            ${{ runner.temp }}/cca-3world-resolved.yaml
+            ${{ runner.temp }}/cca-3world-build.log
+            ${{ runner.temp }}/cca-3world-run.log
+          if-no-files-found: ignore
+          retention-days: 7
