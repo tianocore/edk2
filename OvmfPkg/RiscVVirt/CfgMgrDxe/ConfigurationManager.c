@@ -194,6 +194,8 @@ HwInfoAdd (
 {
   EFI_STATUS                      Status;
   EDKII_PLATFORM_REPOSITORY_INFO  *PlatformRepo;
+  CM_OBJ_DESCRIPTOR               Desc;
+  CM_OBJECT_TOKEN                 Added;
 
   if ((ParserHandle == NULL)  ||
       (Context == NULL)       ||
@@ -206,19 +208,38 @@ HwInfoAdd (
   }
 
   PlatformRepo = (EDKII_PLATFORM_REPOSITORY_INFO *)Context;
+  CopyMem (&Desc, CmObjDesc, sizeof (Desc));
+
+  //
+  // The processor package node gets its SMBIOS Type 4 fields.
+  //
+  if ((Desc.ObjectId == CREATE_CM_ARCH_COMMON_OBJECT_ID (EArchCommonObjProcHierarchyInfo)) &&
+      (Desc.Count == 1))
+  {
+    Desc.Data = (VOID *)RiscVVirtSmbiosPackageNode (
+                          PlatformRepo->FdtBase,
+                          Desc.Data,
+                          ((CM_ARCH_COMMON_PROC_HIERARCHY_INFO *)Desc.Data)->Token
+                          );
+  }
 
   DEBUG_CODE_BEGIN ();
-  ParseCmObjDesc (CmObjDesc);
+  ParseCmObjDesc (&Desc);
   DEBUG_CODE_END ();
 
   Status = DynPlatRepoAddObject (
              PlatformRepo->DynamicPlatformRepo,
-             CmObjDesc,
+             &Desc,
              NewToken,
-             Token
+             &Added
              );
   if (EFI_ERROR (Status)) {
     ASSERT_EFI_ERROR (Status);
+    return Status;
+  }
+
+  if (Token != NULL) {
+    *Token = Added;
   }
 
   return Status;
@@ -408,6 +429,16 @@ InitializePlatformRepository (
   }
 
   SelectAcpiTables (PlatformRepo);
+
+  //
+  // A Device Tree without harts or memory gets no SMBIOS tables; the ACPI
+  // tables do not depend on them.
+  //
+  Status = RiscVVirtSmbiosInit (PlatformRepo);
+  if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_ERROR, "RiscVVirtCfgMgr: no SMBIOS objects: %r\n", Status));
+  }
+
   return EFI_SUCCESS;
 
 ErrorHandler:
@@ -612,10 +643,17 @@ RiscVVirtPlatformGetObject (
   IN  OUT   CM_OBJ_DESCRIPTOR                     *CONST  CmObject
   )
 {
+  EFI_STATUS  Status;
+
   if ((This == NULL) || (CmObject == NULL)) {
     ASSERT (This != NULL);
     ASSERT (CmObject != NULL);
     return EFI_INVALID_PARAMETER;
+  }
+
+  Status = RiscVVirtSmbiosGetObject (CmObjectId, Token, CmObject);
+  if (Status != EFI_UNSUPPORTED) {
+    return Status;
   }
 
   switch (GET_CM_NAMESPACE_ID (CmObjectId)) {

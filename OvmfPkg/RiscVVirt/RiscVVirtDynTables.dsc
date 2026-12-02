@@ -251,6 +251,8 @@
 !endif
 
   gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareVersionString|L"2.7"
+  # SMBIOS Type 0 (DSP0134 ANNEX A 4.1.4: a date with a 4-digit year).
+  gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareReleaseDateString|L"11/25/2026"
 
   # Serial Port
   gEfiMdeModulePkgTokenSpaceGuid.PcdSerialUseMmio|TRUE
@@ -300,9 +302,12 @@
   gEfiMdePkgTokenSpaceGuid.PcdPciIoTranslation|0x0
 
   #
-  # SMBIOS entry point version
+  # SMBIOS entry point version. The structures come from the Configuration
+  # Manager (DynamicTablesPkg generators), not from QEMU's fw_cfg, so the
+  # version is the firmware's own: 3.8 (RISC-V BRS-I asks for >= 3.7.0;
+  # the Type 4 structure carries the 3.8 Socket Type field).
   #
-  gEfiMdeModulePkgTokenSpaceGuid.PcdSmbiosVersion|0x0300
+  gEfiMdeModulePkgTokenSpaceGuid.PcdSmbiosVersion|0x0308
   gEfiMdeModulePkgTokenSpaceGuid.PcdSmbiosDocRev|0x0
   gUefiOvmfPkgTokenSpaceGuid.PcdQemuSmbiosValidated|FALSE
 
@@ -563,11 +568,11 @@
   #
   # SMBIOS Support
   #
-  MdeModulePkg/Universal/SmbiosDxe/SmbiosDxe.inf {
-    <LibraryClasses>
-      NULL|OvmfPkg/Library/SmbiosVersionLib/DetectSmbiosVersionLib.inf
-  }
-  OvmfPkg/SmbiosPlatformDxe/SmbiosPlatformDxe.inf
+  # KEY: no SmbiosPlatformDxe or DetectSmbiosVersionLib (QEMU fw_cfg
+  # SMBIOS): the Dynamic Table Manager installs the structures, the same
+  # on every machine with the same Device Tree.
+  #
+  MdeModulePkg/Universal/SmbiosDxe/SmbiosDxe.inf
 
   #
   # PCI support
