@@ -278,6 +278,14 @@
 
   gEfiMdeModulePkgTokenSpaceGuid.PcdSmbiosEntryPointProvideMethod|0x2
 
+  #
+  # ACPI 2.0+ only (BIT5, the AARCH64 default): no RSDT, RSDP.RsdtAddress 0 and,
+  # with it, no 32-bit FADT addresses (AcpiTableDxe FadtUses32BitPointers).
+  # RISC-V BRS v1.0 ACPI_010: "RSDT MUST NOT be implemented ... 32-bit address
+  # fields MUST be 0."
+  #
+  gEfiMdeModulePkgTokenSpaceGuid.PcdAcpiExposedTableVersions|0x20
+
 [PcdsDynamicDefault.common]
   gEfiMdePkgTokenSpaceGuid.PcdPlatformBootTimeOut|3
 
