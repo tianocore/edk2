@@ -35,6 +35,7 @@
 #include <Library/DynamicPlatRepoLib.h>
 #include <Library/HobLib.h>
 #include <Library/HwInfoParserLib.h>
+#include <Library/MemoryAllocationLib.h>
 #include <Library/PcdLib.h>
 #include <Library/TableHelperLib.h>
 #include <Library/UefiBootServicesTableLib.h>
@@ -42,6 +43,22 @@
 #include <Protocol/ConfigurationManagerProtocol.h>
 
 #include "ConfigurationManager.h"
+
+///
+/// The address-space code of a PCI address map entry for I/O space (the
+/// "ss" field of a Device Tree PCI "ranges" phys.hi cell: 00 configuration,
+/// 01 I/O, 10 32-bit memory, 11 64-bit memory; PCI Bus Binding to IEEE
+/// 1275, 2.2.1.1), as FdtHwInfoParserLib stores it.
+///
+#define CFG_MGR_PCI_SS_IO  1
+
+///
+/// The tokens of the I/O-space PCI address maps the parser added; the
+/// reference list that follows them leaves them out (BRS AML_010).
+///
+#define CFG_MGR_MAX_IO_MAPS  8
+STATIC CM_OBJECT_TOKEN  mPciIoMapToken[CFG_MGR_MAX_IO_MAPS];
+STATIC UINTN            mPciIoMapCount;
 
 STATIC
 EDKII_PLATFORM_REPOSITORY_INFO  mRiscVVirtPlatRepositoryInfo = {
@@ -198,10 +215,16 @@ HwInfoAdd (
   OUT       CM_OBJECT_TOKEN        *Token OPTIONAL
   )
 {
-  EFI_STATUS                      Status;
-  EDKII_PLATFORM_REPOSITORY_INFO  *PlatformRepo;
-  CM_OBJ_DESCRIPTOR               Desc;
-  CM_OBJECT_TOKEN                 Added;
+  EFI_STATUS                                 Status;
+  EDKII_PLATFORM_REPOSITORY_INFO             *PlatformRepo;
+  CM_OBJ_DESCRIPTOR                          Desc;
+  CM_OBJECT_TOKEN                            Added;
+  CONST CM_ARCH_COMMON_PCI_ADDRESS_MAP_INFO  *Map;
+  CM_ARCH_COMMON_OBJ_REF                     *Refs;
+  CM_ARCH_COMMON_OBJ_REF                     *Kept;
+  UINT32                                     Index;
+  UINTN                                      Io;
+  BOOLEAN                                    IsIo;
 
   if ((ParserHandle == NULL)  ||
       (Context == NULL)       ||
@@ -215,6 +238,7 @@ HwInfoAdd (
 
   PlatformRepo = (EDKII_PLATFORM_REPOSITORY_INFO *)Context;
   CopyMem (&Desc, CmObjDesc, sizeof (Desc));
+  Kept = NULL;
 
   //
   // The processor package node gets its SMBIOS Type 4 fields.
@@ -229,6 +253,47 @@ HwInfoAdd (
                           );
   }
 
+  //
+  // KEY: BRS AML_010 -- a PCIe host bridge _CRS SHOULD NOT carry I/O ranges
+  // (RISC-V has no I/O port space). The SSDT PCIe generator walks the
+  // EArchCommonObjCmRef list the parser adds after the address maps; the
+  // I/O maps stay in the repository but out of that list. The Device Tree
+  // keeps its I/O range: the firmware's own PCI host bridge driver reads the
+  // Device Tree, not these objects.
+  //
+  if ((Desc.ObjectId == CREATE_CM_ARCH_COMMON_OBJECT_ID (EArchCommonObjCmRef)) &&
+      (mPciIoMapCount != 0))
+  {
+    Refs = (CM_ARCH_COMMON_OBJ_REF *)Desc.Data;
+    Kept = AllocateCopyPool (Desc.Size, Desc.Data);
+    if (Kept == NULL) {
+      return EFI_OUT_OF_RESOURCES;
+    }
+
+    Desc.Count = 0;
+    for (Index = 0; Index < CmObjDesc->Count; Index++) {
+      IsIo = FALSE;
+      for (Io = 0; Io < mPciIoMapCount; Io++) {
+        IsIo = IsIo || (Refs[Index].ReferenceToken == mPciIoMapToken[Io]);
+      }
+
+      if (!IsIo) {
+        Kept[Desc.Count++] = Refs[Index];
+      }
+    }
+
+    Desc.Size = Desc.Count * sizeof (CM_ARCH_COMMON_OBJ_REF);
+    Desc.Data = Kept;
+    if (Desc.Count != CmObjDesc->Count) {
+      DEBUG ((
+        DEBUG_INFO,
+        "RiscVVirtCfgMgr: %u of %u references dropped (I/O-space PCI address maps, BRS AML_010)\n",
+        CmObjDesc->Count - Desc.Count,
+        CmObjDesc->Count
+        ));
+    }
+  }
+
   DEBUG_CODE_BEGIN ();
   ParseCmObjDesc (&Desc);
   DEBUG_CODE_END ();
@@ -239,6 +304,10 @@ HwInfoAdd (
              NewToken,
              &Added
              );
+  if (Kept != NULL) {
+    FreePool (Kept);
+  }
+
   if (EFI_ERROR (Status)) {
     ASSERT_EFI_ERROR (Status);
     return Status;
@@ -246,6 +315,15 @@ HwInfoAdd (
 
   if (Token != NULL) {
     *Token = Added;
+  }
+
+  if ((Desc.ObjectId == CREATE_CM_ARCH_COMMON_OBJECT_ID (EArchCommonObjPciAddressMapInfo)) &&
+      (Desc.Count == 1))
+  {
+    Map = (CONST CM_ARCH_COMMON_PCI_ADDRESS_MAP_INFO *)Desc.Data;
+    if ((Map->SpaceCode == CFG_MGR_PCI_SS_IO) && (mPciIoMapCount < CFG_MGR_MAX_IO_MAPS)) {
+      mPciIoMapToken[mPciIoMapCount++] = Added;
+    }
   }
 
   return Status;
