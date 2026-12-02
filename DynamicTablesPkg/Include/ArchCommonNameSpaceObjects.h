@@ -618,6 +618,9 @@ typedef struct CmArchCommonProcHierarchyInfo {
       i.e. a token referencing a CM_ARCH_COMMON_STA_INFO object.
    */
   CM_OBJECT_TOKEN    StaToken;
+  /// SMBIOS: Processor Upgrade (PROCESSOR_UPGRADE). 0 means not provided:
+  /// the generator then reports ProcessorUpgradeUnknown.
+  UINT8              ProcessorUpgrade;
 } CM_ARCH_COMMON_PROC_HIERARCHY_INFO;
 
 /** A structure that describes the Cache Type Structure (Type 1) in PPTT
