@@ -87,9 +87,9 @@ CommandInit (
                   &NumHandles,
                   &Handles
                   );
-  if (EFI_ERROR (Status)) {
-    NumHandles = 0;
-    Handles    = NULL;
+  if (EFI_ERROR (Status) || (Handles == NULL)) {
+    SHELL_FREE_NON_NULL (PlatformLang);
+    return EFI_UNSUPPORTED;
   }
 
   for (Index = 0; Index < NumHandles; Index++) {
