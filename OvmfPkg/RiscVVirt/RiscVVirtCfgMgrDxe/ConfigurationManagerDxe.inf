@@ -25,6 +25,7 @@
   AslTables/Dsdt.asl
   ConfigurationManager.c
   ConfigurationManager.h
+  SmbiosObjects.c
 
 [Packages]
   DynamicTablesPkg/DynamicTablesPkg.dec
@@ -34,10 +35,16 @@
   OvmfPkg/OvmfPkg.dec
 
 [LibraryClasses]
+  BaseLib
+  BaseMemoryLib
   DynamicPlatRepoLib
+  FdtLib
   HobLib
   HwInfoParserLib
+  MemoryAllocationLib
   PcdLib
+  PrintLib
+  RiscVSbiLib
   TableHelperLib
   UefiBootServicesTableLib
   UefiDriverEntryPoint
@@ -51,6 +58,9 @@
   gEdkiiPlatformHasDeviceTreeGuid               ## SOMETIMES_PRODUCES ## PROTOCOL
 
 [Pcd]
+  gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareReleaseDateString   ## CONSUMES
+  gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareVendor              ## CONSUMES
+  gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareVersionString       ## CONSUMES
   gUefiOvmfPkgTokenSpaceGuid.PcdForceNoAcpi
 
 [Depex]
