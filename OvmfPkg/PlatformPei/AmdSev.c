@@ -172,6 +172,12 @@ AmdSevSnpInitialize (
   }
 
   //
+  // Validate the zero page (excluded from system RAM HOBs for NULL pointer
+  // detection, but still read by Linux reserve_bios_regions() at 0x40E/0x413).
+  //
+  MemEncryptSevSnpPreValidateSystemRam (0, 1);
+
+  //
   // Retrieve the APIC IDs if the hypervisor supports it. These will be used
   // to always start APs using SNP AP Create.
   //
