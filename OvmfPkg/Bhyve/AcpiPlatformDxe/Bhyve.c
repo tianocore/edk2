@@ -9,43 +9,8 @@
 #include "AcpiPlatform.h"
 
 #include <Library/BaseMemoryLib.h>
-#include <Library/BhyveFwCtlLib.h>
+#include <Library/BhyvePlatformLib.h>
 #include <Library/MemoryAllocationLib.h>
-#include <Library/QemuFwCfgLib.h>             // QemuFwCfgFindFile()
-
-STATIC
-EFI_STATUS
-EFIAPI
-BhyveGetCpuCount (
-  OUT UINT32  *CpuCount
-  )
-{
-  FIRMWARE_CONFIG_ITEM  Item;
-  UINTN                 Size;
-
-  if (QemuFwCfgIsAvailable ()) {
-    if (EFI_ERROR (QemuFwCfgFindFile ("opt/bhyve/hw.ncpu", &Item, &Size))) {
-      return EFI_NOT_FOUND;
-    } else if (Size != sizeof (*CpuCount)) {
-      return EFI_BAD_BUFFER_SIZE;
-    }
-
-    QemuFwCfgSelectItem (Item);
-    QemuFwCfgReadBytes (Size, CpuCount);
-
-    return EFI_SUCCESS;
-  }
-
-  //
-  // QemuFwCfg not available, try BhyveFwCtl.
-  //
-  Size = sizeof (*CpuCount);
-  if (BhyveFwCtlGet ("hw.ncpu", CpuCount, &Size) == RETURN_SUCCESS) {
-    return EFI_SUCCESS;
-  }
-
-  return EFI_UNSUPPORTED;
-}
 
 STATIC
 EFI_STATUS
