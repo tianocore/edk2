@@ -92,6 +92,11 @@ CommandInit (
     Handles    = NULL;
   }
 
+  if (Handles == NULL) {
+    SHELL_FREE_NON_NULL (PlatformLang);
+    return EFI_UNSUPPORTED;
+  }
+
   for (Index = 0; Index < NumHandles; Index++) {
     //
     // Open Unicode Collation Protocol
