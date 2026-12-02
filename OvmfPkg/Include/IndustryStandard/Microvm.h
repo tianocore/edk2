@@ -9,6 +9,8 @@
 
 #define MICROVM_PSEUDO_DEVICE_ID  0xfff1
 
+#define MICROVM_MP_FLOATING_ADDRESS  0x9fc00
+
 /* generic event device */
 #define MICROVM_GED_MMIO_BASE           0xfea00000
 #define MICROVM_GED_MMIO_BASE_REGS      (MICROVM_GED_MMIO_BASE + 0x200)

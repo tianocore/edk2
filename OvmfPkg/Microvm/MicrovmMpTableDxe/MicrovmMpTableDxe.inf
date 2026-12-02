@@ -1,0 +1,41 @@
+## @file
+#  Generate a legacy MP table from the MicroVM device tree.
+#
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+#
+##
+
+[Defines]
+  INF_VERSION                    = 1.30
+  BASE_NAME                      = MicrovmMpTableDxe
+  FILE_GUID                      = 8e81424b-745a-4cb3-a328-187efc92937b
+  MODULE_TYPE                    = DXE_DRIVER
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = InitializeMicrovmMpTableDxe
+
+[Sources]
+  MicrovmMpTableDxe.c
+
+[Packages]
+  EmbeddedPkg/EmbeddedPkg.dec
+  MdePkg/MdePkg.dec
+  OvmfPkg/OvmfPkg.dec
+  UefiCpuPkg/UefiCpuPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  FdtLib
+  LocalApicLib
+  MemoryAllocationLib
+  QemuFwCfgLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+
+[Protocols]
+  gEfiMpServiceProtocolGuid                         ## CONSUMES
+  gFdtClientProtocolGuid                            ## CONSUMES
+
+[Depex]
+  gEfiMpServiceProtocolGuid AND gFdtClientProtocolGuid

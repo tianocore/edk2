@@ -216,6 +216,7 @@ INF  OvmfPkg/VirtioFsDxe/VirtioFsDxe.inf
 
 INF  EmbeddedPkg/Drivers/FdtClientDxe/FdtClientDxe.inf
 INF  OvmfPkg/Fdt/VirtioFdtDxe/VirtioFdtDxe.inf
+INF  OvmfPkg/Microvm/MicrovmMpTableDxe/MicrovmMpTableDxe.inf
 
 INF MdeModulePkg/Logo/LogoDxe.inf
 

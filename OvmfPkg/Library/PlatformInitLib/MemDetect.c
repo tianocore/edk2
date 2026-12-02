@@ -15,6 +15,8 @@ Module Name:
 //
 #include <IndustryStandard/E820.h>
 #include <IndustryStandard/I440FxPiix4.h>
+#include <IndustryStandard/LegacyBiosMpTable.h>
+#include <IndustryStandard/Microvm.h>
 #include <IndustryStandard/Q35MchIch9.h>
 #include <IndustryStandard/CloudHv.h>
 #include <IndustryStandard/Xen/arch-x86/hvm/start_info.h>
@@ -1202,6 +1204,26 @@ QemuInitializeRamBelow1gb (
 }
 
 /**
+  Reserve the page containing the MicroVM MP floating pointer structure.
+**/
+STATIC
+VOID
+ReserveMicrovmMpFloatingPage (
+  VOID
+  )
+{
+  STATIC_ASSERT (
+    (MICROVM_MP_FLOATING_ADDRESS % EFI_PAGE_SIZE) + sizeof (EFI_LEGACY_MP_TABLE_FLOATING_POINTER) <= EFI_PAGE_SIZE,
+    "MP floating pointer crosses a page boundary"
+    );
+  BuildMemoryAllocationHob (
+    ((EFI_PHYSICAL_ADDRESS)MICROVM_MP_FLOATING_ADDRESS) & ~(EFI_PHYSICAL_ADDRESS)EFI_PAGE_MASK,
+    EFI_PAGE_SIZE,
+    EfiReservedMemoryType
+    );
+}
+
+/**
   Peform Memory Detection for QEMU / KVM
 
 **/
@@ -1218,6 +1240,10 @@ PlatformQemuInitializeRam (
   DEBUG ((DEBUG_INFO, "%a called\n", __func__));
 
   PlatformIgvmParamReserve ();
+
+  if (PlatformInfoHob->HostBridgeDevId == 0xffff /* microvm */) {
+    ReserveMicrovmMpFloatingPage ();
+  }
 
   //
   // Determine total memory size available

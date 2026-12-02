@@ -835,6 +835,7 @@
   #
   EmbeddedPkg/Drivers/FdtClientDxe/FdtClientDxe.inf
   OvmfPkg/Fdt/VirtioFdtDxe/VirtioFdtDxe.inf
+  OvmfPkg/Microvm/MicrovmMpTableDxe/MicrovmMpTableDxe.inf
 
   #
   # SMBIOS Support
