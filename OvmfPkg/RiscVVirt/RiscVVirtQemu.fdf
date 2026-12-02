@@ -200,7 +200,9 @@ INF  MdeModulePkg/Bus/Pci/NvmExpressDxe/NvmExpressDxe.inf
 # SMBIOS Support
 #
 INF  MdeModulePkg/Universal/SmbiosDxe/SmbiosDxe.inf
+!if $(DYNAMIC_TABLES_FRAMEWORK) != TRUE
 INF  OvmfPkg/SmbiosPlatformDxe/SmbiosPlatformDxe.inf
+!endif
 
 #
 # ACPI Support

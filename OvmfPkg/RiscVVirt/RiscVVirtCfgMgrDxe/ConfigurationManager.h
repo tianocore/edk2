@@ -79,3 +79,31 @@ typedef struct PlatformRepositoryInfo {
   ///
   HW_INFO_PARSER_HANDLE                           FdtParserHandle;
 } EDKII_PLATFORM_REPOSITORY_INFO;
+
+/** Give the physical-package node of the processor hierarchy its SMBIOS
+    Type 4 fields (SmbiosObjects.c).
+**/
+CONST CM_ARCH_COMMON_PROC_HIERARCHY_INFO *
+RiscVVirtSmbiosPackageNode (
+  IN  CONST VOID                                *Fdt,
+  IN  CONST CM_ARCH_COMMON_PROC_HIERARCHY_INFO  *Node,
+  IN  CM_OBJECT_TOKEN                           Token
+  );
+
+/** Build the SMBIOS objects once the repository is finalised
+    (SmbiosObjects.c).
+**/
+EFI_STATUS
+RiscVVirtSmbiosInit (
+  IN  EDKII_PLATFORM_REPOSITORY_INFO  *PlatformRepo
+  );
+
+/** Answer a query for an SMBIOS object: EFI_UNSUPPORTED if the object is
+    not one (SmbiosObjects.c).
+**/
+EFI_STATUS
+RiscVVirtSmbiosGetObject (
+  IN      CM_OBJECT_ID       CmObjectId,
+  IN      CM_OBJECT_TOKEN    Token,
+  IN OUT  CM_OBJ_DESCRIPTOR  *CmObject
+  );
