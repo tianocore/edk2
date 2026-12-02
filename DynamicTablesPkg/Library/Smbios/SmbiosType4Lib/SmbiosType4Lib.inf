@@ -29,5 +29,6 @@
 
 [LibraryClasses]
   BaseLib
+  BaseMemoryLib
   DebugLib
   SmbiosStringTableLib
