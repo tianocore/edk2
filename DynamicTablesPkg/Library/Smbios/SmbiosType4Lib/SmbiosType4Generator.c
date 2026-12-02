@@ -491,6 +491,20 @@ BuildSmbiosType4TableEx (
     SmbiosRecord->ProcessorId.SipId        = (ProcHierarchyNodeList[Index].ProcessorId >> 16) & 0xff;
     SmbiosRecord->ProcessorId.SipBankIndex = (ProcHierarchyNodeList[Index].ProcessorId >> 24) & 0xff;
     SmbiosRecord->ProcessorId.SocRevision  = ProcHierarchyNodeList[Index].ProcessorId >> 32;
+ #elif defined (MDE_CPU_RISCV64)
+    SmbiosRecord->ProcessorFamily  = ProcessorFamilyIndicatorFamily2;
+    SmbiosRecord->ProcessorFamily2 = ProcessorFamilyRiscVRV64;
+    //
+    // RISC-V BRS, SMBIOS Type 04 Processor Information: the first DWORD of
+    // the Processor ID is the JEP-106 code of the package vendor (bits 6:0
+    // the ID without parity, bits 31:7 the number of continuation codes),
+    // the second DWORD the vendor's part version.
+    //
+    CopyMem (
+      &SmbiosRecord->ProcessorId,
+      &ProcHierarchyNodeList[Index].ProcessorId,
+      sizeof (UINT64)
+      );
  #else
     DEBUG ((DEBUG_ERROR, "SmbiosType4Generator needs extending for your CPU\n"));
  #endif
