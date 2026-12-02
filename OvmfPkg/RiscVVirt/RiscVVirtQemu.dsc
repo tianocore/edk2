@@ -664,6 +664,14 @@
   # Link devices carry the Device Tree polarity, so one image fits both.
   gEdkiiDynamicTablesPkgTokenSpaceGuid.PcdPciInterruptLinkDevices|$(PCI_INTX_LINKS)
 
+  #
+  # ACPI 2.0+ only (BIT5, the AARCH64 default): no RSDT and RSDP.RsdtAddress 0.
+  # The FADT 32-bit DSDT and FIRMWARE_CTRL stay 0 only where AcpiTableDxe
+  # fills them for ACPI 1.0B alone. RISC-V BRS v1.0 ACPI_010: "RSDT MUST NOT
+  # be implemented ... 32-bit address fields MUST be 0."
+  #
+  gEfiMdeModulePkgTokenSpaceGuid.PcdAcpiExposedTableVersions|0x20
+
 [LibraryClasses.common]
   HwInfoParserLib|DynamicTablesPkg/Library/FdtHwInfoParserLib/FdtHwInfoParserLib.inf
   DynamicPlatRepoLib|DynamicTablesPkg/Library/Common/DynamicPlatRepoLib/DynamicPlatRepoLib.inf
