@@ -1454,10 +1454,16 @@ PeCoffLoaderLoadImage (
 
     //
     // If raw size is less then virtual size, zero fill the remaining
+    // Only fill non-zero bytes to avoid write access on in-place image loads.
     //
 
     if ((Size < Section->Misc.VirtualSize) && (Base != NULL)) {
-      ZeroMem (Base + Size, Section->Misc.VirtualSize - Size);
+      UINTN Index;
+      for (Index = Size; Index < Section->Misc.VirtualSize; Index++) {
+        if (Base[Index] != 0) {
+          Base[Index] = 0;
+        }
+      }
     }
 
     //
