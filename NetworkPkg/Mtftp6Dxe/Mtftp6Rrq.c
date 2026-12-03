@@ -54,8 +54,12 @@ Mtftp6RrqSendAck (
   Ack->Ack.Block[0] = HTONS (BlockNum);
 
   //
-  // Reset current retry count of the instance.
+  // Save the packet for retransmission and reset the retry count.
   //
+  if (Instance->LastPacket != NULL) {
+    NetbufFree (Instance->LastPacket);
+  }
+
   Instance->CurRetry   = 0;
   Instance->LastPacket = Packet;
 

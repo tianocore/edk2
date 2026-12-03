@@ -93,6 +93,8 @@ Mtftp6WrqSendBlock (
         gBS->FreePool (DataBuf);
       }
 
+      NetbufFree (UdpPacket);
+
       //
       // The received packet has already been freed.
       //
@@ -124,9 +126,14 @@ Mtftp6WrqSendBlock (
   }
 
   //
-  // Reset current retry count of the instance.
+  // Save the packet for retransmission and reset the retry count.
   //
-  Instance->CurRetry = 0;
+  if (Instance->LastPacket != NULL) {
+    NetbufFree (Instance->LastPacket);
+  }
+
+  Instance->LastPacket = UdpPacket;
+  Instance->CurRetry   = 0;
 
   return Mtftp6TransmitPacket (Instance, UdpPacket);
 }
