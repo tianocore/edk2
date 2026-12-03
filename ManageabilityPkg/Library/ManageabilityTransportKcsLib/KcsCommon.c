@@ -25,11 +25,12 @@ extern MANAGEABILITY_TRANSPORT_KCS                *mSingleSessionToken;
 
 /**
   This function waits for parameter Flag to set.
-  Checks status flag in every 1ms internal till 5 seconds elapses.
+  Checks status flag every PcdKcsStatusCheckPollDelay microseconds until
+  PcdKcsStatusCheckTimeout elapses.
 
   @param[in]  Flag        KCS Flag to test.
   @retval     EFI_SUCCESS The KCS flag under test is set.
-  @retval     EFI_TIMEOUT The KCS flag didn't set in 5 second windows.
+  @retval     EFI_TIMEOUT The KCS flag didn't set before timeout.
 **/
 EFI_STATUS
 WaitStatusSet (
@@ -37,11 +38,17 @@ WaitStatusSet (
   )
 {
   UINT64  Timeout;
+  UINT32  PollDelay;
+
+  PollDelay = PcdGet32 (PcdKcsStatusCheckPollDelay);
+  if (PollDelay == 0) {
+    PollDelay = 1;
+  }
 
   Timeout = 0;
   while ((KcsRegisterRead8 (KCS_REG_STATUS) & Flag) != TRUE) {
-    MicroSecondDelay (IPMI_KCS_TIMEOUT_1MS);
-    Timeout = Timeout + IPMI_KCS_TIMEOUT_1MS;
+    MicroSecondDelay (PollDelay);
+    Timeout = Timeout + PollDelay;
     if (Timeout >= PcdGet64 (PcdKcsStatusCheckTimeout)) {
       DEBUG ((DEBUG_MANAGEABILITY, "%a: %d microseconds timeout expired in OBF check.\n", __func__, PcdGet64 (PcdKcsStatusCheckTimeout)));
       return EFI_TIMEOUT;
@@ -53,12 +60,13 @@ WaitStatusSet (
 
 /**
   This function waits for parameter Flag to get cleared.
-  Checks status flag in every 1ms internal till 5 seconds elapses.
+  Checks status flag every PcdKcsStatusCheckPollDelay microseconds until
+  PcdKcsStatusCheckTimeout elapses.
 
   @param[in]  Flag        KCS Flag to test.
 
   @retval     EFI_SUCCESS The KCS flag under test is clear.
-  @retval     EFI_TIMEOUT The KCS flag didn't cleared in 5 second windows.
+  @retval     EFI_TIMEOUT The KCS flag didn't clear before timeout.
 **/
 EFI_STATUS
 WaitStatusClear (
@@ -66,11 +74,17 @@ WaitStatusClear (
   )
 {
   UINT64  Timeout;
+  UINT32  PollDelay;
+
+  PollDelay = PcdGet32 (PcdKcsStatusCheckPollDelay);
+  if (PollDelay == 0) {
+    PollDelay = 1;
+  }
 
   Timeout = 0;
   while (KcsRegisterRead8 (KCS_REG_STATUS) & Flag) {
-    MicroSecondDelay (IPMI_KCS_TIMEOUT_1MS);
-    Timeout = Timeout + IPMI_KCS_TIMEOUT_1MS;
+    MicroSecondDelay (PollDelay);
+    Timeout = Timeout + PollDelay;
     if (Timeout >= PcdGet64 (PcdKcsStatusCheckTimeout)) {
       DEBUG ((DEBUG_MANAGEABILITY, "%a: %d microseconds timeout expired in IBF check.\n", __func__, PcdGet64 (PcdKcsStatusCheckTimeout)));
       return EFI_TIMEOUT;
