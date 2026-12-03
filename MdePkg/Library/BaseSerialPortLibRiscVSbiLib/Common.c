@@ -113,20 +113,33 @@ SbiDbcnWrite (
   )
 {
   SBI_RET  Ret;
+  UINTN    Written;
+  UINTN    Remaining;
 
-  Ret = SbiCall (
-          SBI_EXT_DBCN,
-          SBI_EXT_DBCN_WRITE,
-          3,
-          NumberOfBytes,
-          ((UINTN)Buffer),
-          0
-          );
+  //
+  // DBCN write is non-blocking and may return partial or zero-byte writes.
+  //
+  Written = 0;
+  while (Written < NumberOfBytes) {
+    Remaining = NumberOfBytes - Written;
+    Ret       = SbiCall (
+                  SBI_EXT_DBCN,
+                  SBI_EXT_DBCN_WRITE,
+                  3,
+                  Remaining,
+                  ((UINTN)(Buffer + Written)),
+                  0
+                  );
+    if (Ret.Error != SBI_SUCCESS) {
+      break;
+    }
 
-  /*
-   * May do partial writes. Don't bother decoding
-   * Ret.Error as we're only interested in number of
-   * bytes written to console.
-   */
-  return Ret.Value;
+    if (Ret.Value > Remaining) {
+      break;
+    }
+
+    Written += Ret.Value;
+  }
+
+  return Written;
 }
