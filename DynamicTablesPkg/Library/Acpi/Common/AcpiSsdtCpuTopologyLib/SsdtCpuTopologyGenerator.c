@@ -1297,7 +1297,7 @@ CreateTopologyFromProcHierarchy (
              CM_NULL_TOKEN,
              ScopeNode,
              FALSE,
-             CheckAcpiTablePresent (CfgMgrProtocol, EStdAcpiTableIdPptt)
+             CheckAcpiTablePresent (CfgMgrProtocol, EStdAcpiTableIdPptt, NULL)
              );
   if (EFI_ERROR (Status)) {
     ASSERT (0);
