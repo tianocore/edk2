@@ -19,6 +19,7 @@
   DxeAcpiPlatformLib.c
   PciDecoding.c
   QemuFwCfgAcpi.c
+  Igvm.c
 
 [Packages]
   MdeModulePkg/MdeModulePkg.dec
@@ -32,9 +33,13 @@
   QemuFwCfgS3Lib
   UefiBootServicesTableLib
   TpmMeasurementLib
+  HobLib
 
 [Protocols]
   gQemuAcpiTableNotifyProtocolGuid              # PROTOCOL PRODUCES
+
+[Guids]
+  gEfiIgvmDataHobGuid
 
 [Pcd]
   gEfiMdeModulePkgTokenSpaceGuid.PcdPciDisableBusEnumeration
