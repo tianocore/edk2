@@ -84,6 +84,10 @@
   ## Include/Protocol/IpmiBlobTransfer.h
   gEdkiiIpmiBlobTransferProtocolGuid    = { 0x05837c75, 0x1d65, 0x468b, { 0xb1, 0xc2, 0x81, 0xaf, 0x9a, 0x31, 0x5b, 0x2c } }
 
+[Ppis]
+  ## Include/Ppi/IpmiBlobTransfer.h
+  gEdkiiIpmiBlobTransferPpiGuid         = { 0x8e831206, 0x9c31, 0x4a0a, { 0xb7, 0x22, 0x82, 0xd0, 0x1e, 0x5a, 0x57, 0x5b } }
+
 [PcdsFixedAtBuild]
   ## This value is the MCTP Interface source and destination endpoint ID for transmiting MCTP message.
   # @Prompt MCTP source endpoint ID
