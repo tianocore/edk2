@@ -1106,12 +1106,19 @@ SetElapsedTime (
 /**
   Seek the address of the first byte of the option header.
 
+  Each option is option-code (2 octets), option-len (2 octets) and option-len
+  octets of data, see RFC 8415 Section 21.1. The walk stops at the first option
+  whose header or data does not fit in the remaining buffer, so neither a
+  truncated option nor any octet past Buf + SeekLen is ever read or returned.
+
   @param[in]  Buf           The pointer to the buffer.
   @param[in]  SeekLen       The length to seek.
   @param[in]  OptType       The option type.
 
-  @retval     NULL          If it failed to seek the option.
-  @retval     others        The position to the option.
+  @retval     NULL          If it failed to seek the option, or the options
+                            are malformed before the option is found.
+  @retval     others        The position to the option. The whole option,
+                            including its data, lies within the buffer.
 
 **/
 UINT8 *
@@ -1121,40 +1128,101 @@ Dhcp6SeekOption (
   IN UINT16  OptType
   )
 {
-  UINT8   *Cursor;
-  UINT8   *Option;
+  UINT32  Offset;
   UINT16  DataLen;
   UINT16  OpCode;
 
-  Option = NULL;
-  Cursor = Buf;
+  if (Buf == NULL) {
+    return NULL;
+  }
 
   //
   // The format of Dhcp6 option refers to Dhcp6AppendOption().
+  // Invariant: Offset <= SeekLen, so SeekLen - Offset cannot underflow.
   //
-  while (Cursor < Buf + SeekLen) {
-    OpCode = ReadUnaligned16 ((UINT16 *)Cursor);
-    if (OpCode == HTONS (OptType)) {
-      Option = Cursor;
-      break;
+  Offset = 0;
+  while (SeekLen - Offset >= DHCP6_SIZE_OF_COMBINED_CODE_AND_LEN) {
+    OpCode  = ReadUnaligned16 ((UINT16 *)(Buf + Offset));
+    DataLen = NTOHS (ReadUnaligned16 ((UINT16 *)(Buf + Offset + DHCP6_SIZE_OF_OPT_CODE)));
+
+    //
+    // The declared option data must also fit in the remaining buffer.
+    //
+    if ((UINT32)DataLen > SeekLen - Offset - DHCP6_SIZE_OF_COMBINED_CODE_AND_LEN) {
+      return NULL;
     }
 
-    DataLen = NTOHS (ReadUnaligned16 ((UINT16 *)(Cursor + 2)));
-    Cursor += (DataLen + 4);
+    if (OpCode == HTONS (OptType)) {
+      return Buf + Offset;
+    }
+
+    Offset += (UINT32)(DHCP6_SIZE_OF_COMBINED_CODE_AND_LEN + DataLen);
   }
 
-  return Option;
+  return NULL;
+}
+
+/**
+  Seek the address of the first byte of an option header in the options field
+  of a DHCPv6 message.
+
+  The packet length is validated against the DHCPv6 message header size and the
+  packet buffer size before the option walk starts.
+
+  @param[in]  Packet        The pointer to the DHCPv6 packet.
+  @param[in]  OptType       The option type.
+
+  @retval     NULL          If the packet length is inconsistent, or it failed
+                            to seek the option.
+  @retval     others        The position to the option. The whole option,
+                            including its data, lies within the packet.
+
+**/
+UINT8 *
+Dhcp6SeekPacketOption (
+  IN EFI_DHCP6_PACKET  *Packet,
+  IN UINT16            OptType
+  )
+{
+  if (Packet == NULL) {
+    return NULL;
+  }
+
+  //
+  // Packet->Size covers the Size and Length fields, Packet->Length starts at
+  // the DHCPv6 message header.
+  //
+  if ((Packet->Size < OFFSET_OF (EFI_DHCP6_PACKET, Dhcp6)) ||
+      (Packet->Length > Packet->Size - OFFSET_OF (EFI_DHCP6_PACKET, Dhcp6)) ||
+      (Packet->Length < sizeof (EFI_DHCP6_HEADER)))
+  {
+    return NULL;
+  }
+
+  return Dhcp6SeekOption (
+           Packet->Dhcp6.Option,
+           Packet->Length - (UINT32)sizeof (EFI_DHCP6_HEADER),
+           OptType
+           );
 }
 
 /**
   Seek the address of the first byte of the Ia option header.
 
+  The walk stops at the first option whose header or data does not fit in the
+  remaining buffer, see Dhcp6SeekOption(). The IAID is read only from an option
+  whose data holds it, so no octet past Buf + SeekLen is ever read. An option
+  of the IA type whose data is shorter than an IAID is returned, so that the
+  caller rejects it as malformed by its length.
+
   @param[in]  Buf           The pointer to the buffer.
   @param[in]  SeekLen       The length to seek.
   @param[in]  IaDesc        The pointer to the Ia descriptor.
 
-  @retval     NULL          If it failed to seek the Ia option.
-  @retval     others        The position to the Ia option.
+  @retval     NULL          If it failed to seek the Ia option, or the options
+                            are malformed before the Ia option is found.
+  @retval     others        The position to the Ia option. The whole option,
+                            including its data, lies within the buffer.
 
 **/
 UINT8 *
@@ -1164,31 +1232,52 @@ Dhcp6SeekIaOption (
   IN EFI_DHCP6_IA_DESCRIPTOR  *IaDesc
   )
 {
-  UINT8   *Cursor;
-  UINT8   *Option;
+  UINT32  Offset;
   UINT16  DataLen;
   UINT16  OpCode;
   UINT32  IaId;
 
-  //
-  // The format of IA_NA and IA_TA option refers to Dhcp6AppendIaOption().
-  //
-  Option = NULL;
-  Cursor = Buf;
-
-  while (Cursor < Buf + SeekLen) {
-    OpCode = ReadUnaligned16 ((UINT16 *)Cursor);
-    IaId   = ReadUnaligned32 ((UINT32 *)(Cursor + 4));
-    if ((OpCode == HTONS (IaDesc->Type)) && (IaId == HTONL (IaDesc->IaId))) {
-      Option = Cursor;
-      break;
-    }
-
-    DataLen = NTOHS (ReadUnaligned16 ((UINT16 *)(Cursor + 2)));
-    Cursor += (DataLen + 4);
+  if ((Buf == NULL) || (IaDesc == NULL)) {
+    return NULL;
   }
 
-  return Option;
+  //
+  // The format of IA_NA and IA_TA option refers to Dhcp6AppendIaOption().
+  // Invariant: Offset <= SeekLen, so SeekLen - Offset cannot underflow.
+  //
+  Offset = 0;
+  while (SeekLen - Offset >= DHCP6_SIZE_OF_COMBINED_CODE_AND_LEN) {
+    OpCode  = ReadUnaligned16 ((UINT16 *)(Buf + Offset));
+    DataLen = NTOHS (ReadUnaligned16 ((UINT16 *)(Buf + Offset + DHCP6_SIZE_OF_OPT_CODE)));
+
+    //
+    // The declared option data must also fit in the remaining buffer.
+    //
+    if ((UINT32)DataLen > SeekLen - Offset - DHCP6_SIZE_OF_COMBINED_CODE_AND_LEN) {
+      return NULL;
+    }
+
+    //
+    // The IAID is the first field of the IA_NA and IA_TA option data. An
+    // option of the IA type too short to hold an IAID is malformed; it is
+    // returned without reading the IAID, so that the caller rejects it by its
+    // length (see Dhcp6SeekInnerOptionSafe()) instead of ignoring it.
+    //
+    if (OpCode == HTONS (IaDesc->Type)) {
+      if (DataLen < DHCP6_SIZE_OF_IAID) {
+        return Buf + Offset;
+      }
+
+      IaId = ReadUnaligned32 ((UINT32 *)(Buf + Offset + DHCP6_SIZE_OF_COMBINED_CODE_AND_LEN));
+      if (IaId == HTONL (IaDesc->IaId)) {
+        return Buf + Offset;
+      }
+    }
+
+    Offset += (UINT32)(DHCP6_SIZE_OF_COMBINED_CODE_AND_LEN + DataLen);
+  }
+
+  return NULL;
 }
 
 /**
@@ -1224,6 +1313,10 @@ Dhcp6AddrIsInCurrentIa (
 /**
   Parse the address option and update the address information.
 
+  The walk stops at the first inner option whose header or data does not fit
+  in IaInnerLen. Only IA Address options with at least 24 octets of data are
+  counted or copied.
+
   @param[in]      CurrentIa     The pointer to the Ia Address in control block.
   @param[in]      IaInnerOpt    The pointer to the buffer.
   @param[in]      IaInnerLen    The length to parse.
@@ -1241,6 +1334,7 @@ Dhcp6ParseAddrOption (
   )
 {
   UINT8                 *Cursor;
+  UINT32                Offset;
   UINT16                DataLen;
   UINT16                OpCode;
   UINT32                ValidLt;
@@ -1277,33 +1371,59 @@ Dhcp6ParseAddrOption (
   //       options to the addrbuf.
   //
 
-  Cursor   = IaInnerOpt;
+  //
+  //  Each inner option is checked to fit in the remaining buffer before it is
+  //  read or skipped, and the walk stops at the first one that does not. The
+  //  address and lifetimes are read only from an IA Address option whose data
+  //  holds them. Both usage models walk the same options, so the count from
+  //  model 1 always matches the number of addresses written by model 2.
+  //
   *AddrNum = 0;
+  Offset   = 0;
 
-  while (Cursor < IaInnerOpt + IaInnerLen) {
-    //
-    // Refer to RFC3315 Chapter 18.1.8, we need to update lifetimes for any addresses in the IA option
-    // that the client already has recorded in the IA, and discard the Ia address option with 0 valid time.
-    //
-    OpCode      = ReadUnaligned16 ((UINT16 *)Cursor);
-    PreferredLt = NTOHL (ReadUnaligned32 ((UINT32 *)(Cursor + 20)));
-    ValidLt     = NTOHL (ReadUnaligned32 ((UINT32 *)(Cursor + 24)));
-    IaAddr      = (EFI_DHCP6_IA_ADDRESS *)(Cursor + 4);
-    if ((OpCode == HTONS (Dhcp6OptIaAddr)) && (ValidLt >= PreferredLt) &&
-        (Dhcp6AddrIsInCurrentIa (IaAddr, CurrentIa) || (ValidLt != 0)))
-    {
-      if (AddrBuf != NULL) {
-        CopyMem (AddrBuf, IaAddr, sizeof (EFI_DHCP6_IA_ADDRESS));
-        AddrBuf->PreferredLifetime = PreferredLt;
-        AddrBuf->ValidLifetime     = ValidLt;
-        AddrBuf                    = (EFI_DHCP6_IA_ADDRESS *)((UINT8 *)AddrBuf + sizeof (EFI_DHCP6_IA_ADDRESS));
-      }
+  if (IaInnerOpt == NULL) {
+    return;
+  }
 
-      (*AddrNum)++;
+  //
+  // Invariant: Offset <= IaInnerLen, so IaInnerLen - Offset cannot underflow.
+  //
+  while ((UINT32)IaInnerLen - Offset >= DHCP6_SIZE_OF_COMBINED_CODE_AND_LEN) {
+    Cursor  = IaInnerOpt + Offset;
+    OpCode  = ReadUnaligned16 ((UINT16 *)Cursor);
+    DataLen = NTOHS (ReadUnaligned16 ((UINT16 *)(Cursor + DHCP6_SIZE_OF_OPT_CODE)));
+
+    if ((UINT32)DataLen > (UINT32)IaInnerLen - Offset - DHCP6_SIZE_OF_COMBINED_CODE_AND_LEN) {
+      break;
     }
 
-    DataLen = NTOHS (ReadUnaligned16 ((UINT16 *)(Cursor + 2)));
-    Cursor += (DataLen + 4);
+    if ((OpCode == HTONS (Dhcp6OptIaAddr)) && (DataLen >= DHCP6_MIN_SIZE_OF_IAADDR_DATA)) {
+      //
+      // Refer to RFC3315 Chapter 18.1.8, we need to update lifetimes for any addresses in the IA option
+      // that the client already has recorded in the IA, and discard the Ia address option with 0 valid time.
+      //
+      IaAddr      = (EFI_DHCP6_IA_ADDRESS *)(Cursor + DHCP6_SIZE_OF_COMBINED_CODE_AND_LEN);
+      PreferredLt = NTOHL (ReadUnaligned32 ((UINT32 *)(Cursor + DHCP6_SIZE_OF_COMBINED_CODE_AND_LEN + sizeof (EFI_IPv6_ADDRESS))));
+      ValidLt     = NTOHL (
+                      ReadUnaligned32 (
+                        (UINT32 *)(Cursor + DHCP6_SIZE_OF_COMBINED_CODE_AND_LEN + sizeof (EFI_IPv6_ADDRESS) + DHCP6_SIZE_OF_TIME_INTERVAL)
+                        )
+                      );
+      if ((ValidLt >= PreferredLt) &&
+          (Dhcp6AddrIsInCurrentIa (IaAddr, CurrentIa) || (ValidLt != 0)))
+      {
+        if (AddrBuf != NULL) {
+          CopyMem (&AddrBuf->IpAddress, &IaAddr->IpAddress, sizeof (EFI_IPv6_ADDRESS));
+          AddrBuf->PreferredLifetime = PreferredLt;
+          AddrBuf->ValidLifetime     = ValidLt;
+          AddrBuf                    = (EFI_DHCP6_IA_ADDRESS *)((UINT8 *)AddrBuf + sizeof (EFI_DHCP6_IA_ADDRESS));
+        }
+
+        (*AddrNum)++;
+      }
+    }
+
+    Offset += (UINT32)(DHCP6_SIZE_OF_COMBINED_CODE_AND_LEN + DataLen);
   }
 }
 
