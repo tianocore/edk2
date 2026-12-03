@@ -400,48 +400,9 @@ IpmiBlobTransferOpen (
   UINT8       *ResponseData;
   UINTN       SendDataSize;
   UINT32      ResponseDataSize;
-  CHAR8       *BlobSearch;
-  UINT32      NumBlobs;
-  UINT32      Index;
-  BOOLEAN     BlobFound;
 
   if ((BlobId == NULL) || (SessionId == NULL)) {
     return EFI_INVALID_PARAMETER;
-  }
-
-  //
-  // Before opening a blob, need to check if it exists
-  //
-  Status = IpmiBlobTransferGetCount (&NumBlobs);
-  if (EFI_ERROR (Status) || (NumBlobs == 0)) {
-    if (Status == EFI_UNSUPPORTED) {
-      return Status;
-    }
-
-    DEBUG ((DEBUG_ERROR, "%a: Could not find any blobs: %r\n", __func__, Status));
-    return EFI_NOT_FOUND;
-  }
-
-  BlobSearch = AllocateZeroPool (sizeof (CHAR8) * BLOB_MAX_DATA_PER_PACKET);
-  if (BlobSearch == NULL) {
-    return EFI_OUT_OF_RESOURCES;
-  }
-
-  BlobFound = FALSE;
-  for (Index = 0; Index < NumBlobs; Index++) {
-    Status = IpmiBlobTransferEnumerate (Index, BlobSearch);
-    if ((!EFI_ERROR (Status)) && (AsciiStrCmp (BlobSearch, BlobId) == 0)) {
-      BlobFound = TRUE;
-      break;
-    } else {
-      continue;
-    }
-  }
-
-  if (!BlobFound) {
-    DEBUG ((DEBUG_ERROR, "%a: Could not find a blob that matches %a\n", __func__, BlobId));
-    FreePool (BlobSearch);
-    return EFI_NOT_FOUND;
   }
 
   ResponseDataSize = sizeof (IPMI_BLOB_TRANSFER_BLOB_OPEN_RESPONSE);
@@ -453,25 +414,35 @@ IpmiBlobTransferOpen (
   //
   // Format send data
   //
-  SendDataSize = sizeof (((IPMI_BLOB_TRANSFER_BLOB_OPEN_SEND_DATA *)SendData)->Flags) + ((AsciiStrLen (BlobId)) * sizeof (CHAR8)) + sizeof (CHAR8);
-  SendData     = AllocateZeroPool (SendDataSize);
+  SendDataSize = OFFSET_OF (IPMI_BLOB_TRANSFER_BLOB_OPEN_SEND_DATA, BlobId) +
+                 AsciiStrSize (BlobId);
+  SendData = AllocateZeroPool (SendDataSize);
   if (SendData == NULL) {
+    FreePool (ResponseData);
     return EFI_OUT_OF_RESOURCES;
   }
 
-  AsciiStrCpyS (((IPMI_BLOB_TRANSFER_BLOB_OPEN_SEND_DATA *)SendData)->BlobId, AsciiStrSize (BlobId) / sizeof (CHAR8), BlobId);
+  AsciiStrCpyS (
+    ((IPMI_BLOB_TRANSFER_BLOB_OPEN_SEND_DATA *)SendData)->BlobId,
+    AsciiStrSize (BlobId) / sizeof (CHAR8),
+    BlobId
+    );
   ((IPMI_BLOB_TRANSFER_BLOB_OPEN_SEND_DATA *)SendData)->Flags = Flags;
-  // append null char to SendData
-  SendData[SendDataSize - 1] = 0;
+  SendData[SendDataSize - 1]                                  = 0;
 
-  Status = IpmiBlobTransferSendIpmi (IpmiBlobTransferSubcommandOpen, SendData, (UINT32)SendDataSize, (UINT8 *)ResponseData, &ResponseDataSize);
+  Status = IpmiBlobTransferSendIpmi (
+             IpmiBlobTransferSubcommandOpen,
+             SendData,
+             (UINT32)SendDataSize,
+             (UINT8 *)ResponseData,
+             &ResponseDataSize
+             );
   if (!EFI_ERROR (Status)) {
     *SessionId = ((IPMI_BLOB_TRANSFER_BLOB_OPEN_RESPONSE *)ResponseData)->SessionId;
   }
 
   FreePool (ResponseData);
   FreePool (SendData);
-  FreePool (BlobSearch);
   return Status;
 }
 
