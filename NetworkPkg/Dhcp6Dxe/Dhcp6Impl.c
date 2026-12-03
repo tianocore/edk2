@@ -1140,7 +1140,10 @@ ON_ERROR:
   @param[out]     PacketOptionList  The array of pointers to each option in the packet.
 
   @retval EFI_SUCCESS           The packet was successfully parsed.
-  @retval EFI_INVALID_PARAMETER Some parameter is NULL.
+  @retval EFI_INVALID_PARAMETER Some parameter is NULL, or Packet is not a
+                                well-formed DHCPv6 packet: its length does not
+                                fit in its buffer, or an option header or its
+                                declared data does not fit in the options field.
   @retval EFI_BUFFER_TOO_SMALL  *OptionCount is smaller than the number of options
                                 that were found in the Packet.
 
@@ -1156,9 +1159,8 @@ EfiDhcp6Parse (
 {
   UINT32  OptCnt;
   UINT32  OptLen;
+  UINT32  Offset;
   UINT16  DataLen;
-  UINT8   *Start;
-  UINT8   *End;
 
   if ((This == NULL) || (Packet == NULL) || (OptionCount == NULL)) {
     return EFI_INVALID_PARAMETER;
@@ -1168,7 +1170,14 @@ EfiDhcp6Parse (
     return EFI_INVALID_PARAMETER;
   }
 
-  if ((Packet->Length > Packet->Size) || (Packet->Length < sizeof (EFI_DHCP6_HEADER))) {
+  //
+  // Packet->Size covers the Size and Length fields, Packet->Length starts at
+  // the DHCPv6 message header.
+  //
+  if ((Packet->Size < OFFSET_OF (EFI_DHCP6_PACKET, Dhcp6)) ||
+      (Packet->Length > Packet->Size - OFFSET_OF (EFI_DHCP6_PACKET, Dhcp6)) ||
+      (Packet->Length < sizeof (EFI_DHCP6_HEADER)))
+  {
     return EFI_INVALID_PARAMETER;
   }
 
@@ -1186,15 +1195,25 @@ EfiDhcp6Parse (
 
   OptCnt = 0;
   OptLen = Packet->Length - sizeof (EFI_DHCP6_HEADER);
-  Start  = Packet->Dhcp6.Option;
-  End    = Start + OptLen;
+  Offset = 0;
 
   //
-  // Calculate the number of option in the packet.
+  // Calculate the number of option in the packet. Each option header and its
+  // declared data must fit in the remaining options field, otherwise the
+  // packet is malformed. This walk validates every option visited by the
+  // second walk below. Invariant: Offset <= OptLen.
   //
-  while (Start < End) {
-    DataLen = ((EFI_DHCP6_PACKET_OPTION *)Start)->OpLen;
-    Start  += (NTOHS (DataLen) + 4);
+  while (Offset < OptLen) {
+    if (OptLen - Offset < DHCP6_SIZE_OF_COMBINED_CODE_AND_LEN) {
+      return EFI_INVALID_PARAMETER;
+    }
+
+    DataLen = NTOHS (ReadUnaligned16 ((UINT16 *)(Packet->Dhcp6.Option + Offset + DHCP6_SIZE_OF_OPT_CODE)));
+    if ((UINT32)DataLen > OptLen - Offset - DHCP6_SIZE_OF_COMBINED_CODE_AND_LEN) {
+      return EFI_INVALID_PARAMETER;
+    }
+
+    Offset += (UINT32)(DHCP6_SIZE_OF_COMBINED_CODE_AND_LEN + DataLen);
     OptCnt++;
   }
 
@@ -1213,12 +1232,12 @@ EfiDhcp6Parse (
     );
 
   OptCnt = 0;
-  Start  = Packet->Dhcp6.Option;
+  Offset = 0;
 
-  while (Start < End) {
-    PacketOptionList[OptCnt] = (EFI_DHCP6_PACKET_OPTION *)Start;
-    DataLen                  = ((EFI_DHCP6_PACKET_OPTION *)Start)->OpLen;
-    Start                   += (NTOHS (DataLen) + 4);
+  while (Offset < OptLen) {
+    PacketOptionList[OptCnt] = (EFI_DHCP6_PACKET_OPTION *)(Packet->Dhcp6.Option + Offset);
+    DataLen                  = NTOHS (ReadUnaligned16 ((UINT16 *)(Packet->Dhcp6.Option + Offset + DHCP6_SIZE_OF_OPT_CODE)));
+    Offset                  += (UINT32)(DHCP6_SIZE_OF_COMBINED_CODE_AND_LEN + DataLen);
     OptCnt++;
   }
 
