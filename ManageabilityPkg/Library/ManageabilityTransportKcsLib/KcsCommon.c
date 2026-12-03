@@ -383,6 +383,34 @@ KcsTransportRead (
     }
   }
 
+  //
+  // If ReadLength reached *Length on the final byte of the KCS response, the
+  // BMC transitions to IpmiKcsIdleState and places the spec-mandated dummy
+  // byte in DATA_IN (OBF=1). Consume it now so KCS returns to IdleState.
+  // Do not drain IpmiKcsReadState here because KcsReadResponseHeader reads
+  // the header before a subsequent KcsTransportRead reads the payload.
+  //
+  Status = WaitStatusClear (IPMI_KCS_IBF);
+  if (EFI_ERROR (Status)) {
+    *Length = ReadLength;
+    return Status;
+  }
+
+  if (IPMI_KCS_GET_STATE (KcsRegisterRead8 (KCS_REG_STATUS)) ==
+      IpmiKcsIdleState)
+  {
+    Status = WaitStatusSet (IPMI_KCS_OBF);
+    if (EFI_ERROR (Status)) {
+      *Length = ReadLength;
+      return Status;
+    }
+
+    //
+    // Dummy read per IPMI 2.0 Figure 9-7.
+    //
+    KcsRegisterRead8 (KCS_REG_DATA_IN);
+  }
+
   *Length = ReadLength;
   return EFI_SUCCESS;
 }
@@ -645,6 +673,8 @@ KcsTransportSendCommand (
   EFI_STATUS  Status;
   UINT8       *RspHeader;
   UINT32      ExpectedResponseDataSize;
+  BOOLEAN     IsMctp;
+  UINT32      DrainCount;
 
   Status = EFI_SUCCESS;
 
@@ -701,9 +731,13 @@ KcsTransportSendCommand (
     }
 
     //
-    // Override ResposeDataSize if the manageability protocol is MCTP.
+    // Override ResponseDataSize if the manageability protocol is MCTP.
     //
-    if (CompareGuid (&gManageabilityProtocolMctpGuid, mSingleSessionToken->Token.ManageabilityProtocolSpecification)) {
+    IsMctp = CompareGuid (
+               &gManageabilityProtocolMctpGuid,
+               mSingleSessionToken->Token.ManageabilityProtocolSpecification
+               );
+    if (IsMctp) {
       if (*ResponseDataSize < ((MANAGEABILITY_MCTP_KCS_HEADER *)RspHeader)->ByteCount) {
         DEBUG ((
           DEBUG_ERROR,
@@ -712,6 +746,7 @@ KcsTransportSendCommand (
           ((MANAGEABILITY_MCTP_KCS_HEADER *)RspHeader)->ByteCount,
           *ResponseDataSize
           ));
+        FreePool (RspHeader);
         return EFI_INVALID_PARAMETER;
       }
 
@@ -720,15 +755,26 @@ KcsTransportSendCommand (
 
     FreePool (RspHeader);
 
+    //
+    // For variable-length IPMI responses, *ResponseDataSize on input is the
+    // caller buffer capacity and on output from KcsTransportRead is the actual
+    // byte count read (<= capacity). MCTP carries an exact ByteCount in its
+    // response header, so exact length matching still applies to MCTP.
+    //
     ExpectedResponseDataSize = *ResponseDataSize;
     Status                   = KcsTransportRead (ResponseData, ResponseDataSize);
     if (EFI_ERROR (Status)) {
-      DEBUG ((DEBUG_ERROR, "KCS response read Failed with Status(%r)\n", Status));
+      DEBUG ((
+        DEBUG_ERROR,
+        "KCS response read Failed with Status(%r)\n",
+        Status
+        ));
+      return Status;
     }
 
     // Print out the response payloads.
     if (*ResponseDataSize != 0) {
-      if (ExpectedResponseDataSize != *ResponseDataSize) {
+      if (IsMctp && (ExpectedResponseDataSize != *ResponseDataSize)) {
         DEBUG ((
           DEBUG_ERROR,
           "Expected KCS response size : %d is not matched to returned size : %d.\n",
@@ -742,6 +788,44 @@ KcsTransportSendCommand (
       Status = KcsCheckResponseData (ResponseData, *ResponseDataSize, AdditionalStatus);
     } else {
       DEBUG ((DEBUG_ERROR, "No response, can't determine Completion Code.\n"));
+    }
+
+    //
+    // After KcsCheckResponseData (including any MCTP-over-KCS PEC trailer
+    // read), drain any remaining bytes if the BMC is still in IpmiKcsReadState
+    // and consume the final IdleState dummy byte so KCS returns to IdleState.
+    //
+    for (DrainCount = 0;
+         (DrainCount < KCS_MAX_RESIDUAL_DRAIN_BYTES) &&
+         (IPMI_KCS_GET_STATE (KcsRegisterRead8 (KCS_REG_STATUS)) ==
+          IpmiKcsReadState);
+         DrainCount++)
+    {
+      if (EFI_ERROR (WaitStatusClear (IPMI_KCS_IBF)) ||
+          EFI_ERROR (WaitStatusSet (IPMI_KCS_OBF)))
+      {
+        break;
+      }
+
+      KcsRegisterRead8 (KCS_REG_DATA_IN);
+      if (EFI_ERROR (WaitStatusClear (IPMI_KCS_IBF))) {
+        break;
+      }
+
+      KcsRegisterWrite8 (KCS_REG_DATA_OUT, IPMI_KCS_CONTROL_CODE_READ);
+      if (EFI_ERROR (WaitStatusClear (IPMI_KCS_IBF))) {
+        break;
+      }
+
+      if (IPMI_KCS_GET_STATE (KcsRegisterRead8 (KCS_REG_STATUS)) ==
+          IpmiKcsIdleState)
+      {
+        if (!EFI_ERROR (WaitStatusSet (IPMI_KCS_OBF))) {
+          KcsRegisterRead8 (KCS_REG_DATA_IN);
+        }
+
+        break;
+      }
     }
   } else if (ResponseDataSize != NULL) {
     *ResponseDataSize = 0;
