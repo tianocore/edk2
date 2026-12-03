@@ -632,7 +632,7 @@ Ip4IpSecProcessPacket (
                                       FragmentTable,
                                       FragmentCount,
                                       IP4_MAX_HEADLEN,
-                                      0,
+                                      IP4_MAX_HEADLEN,
                                       Ip4IpSecFree,
                                       IpSecWrap
                                       );
@@ -906,9 +906,10 @@ Ip4AccpetFrame (
   //
   ZeroMem (&ZeroHead, sizeof (IP4_HEAD));
   if (0 == CompareMem (Head, &ZeroHead, sizeof (IP4_HEAD))) {
-    // Packet may have been changed. Head, HeadLen, TotalLen, and
-    // info must be reloaded before use. The ownership of the packet
-    // is transferred to the packet process logic.
+    //
+    // IPsec may have replaced the packet. Ip4IpSecProcessPacket consolidates
+    // up to IP4_MAX_HEADLEN bytes, keeping the inner header and options
+    // contiguous for preprocessing.
     //
     if (!Ip4IsValidPacketLength (Packet)) {
       goto RESTART;
