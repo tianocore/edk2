@@ -206,18 +206,8 @@ TcpIoCreateSocket (
 
   if (TcpVersion == TCP_VERSION_4) {
     Tcp4 = TcpIo->Tcp.Tcp4;
-    if (Tcp4 == NULL) {
-      ASSERT (Tcp4 != NULL);
-      Status = EFI_DEVICE_ERROR;
-      goto ON_ERROR;
-    }
   } else {
     Tcp6 = TcpIo->Tcp.Tcp6;
-    if (Tcp6 == NULL) {
-      ASSERT (Tcp6 != NULL);
-      Status = EFI_DEVICE_ERROR;
-      goto ON_ERROR;
-    }
   }
 
   TcpIo->Image      = Image;
@@ -440,6 +430,7 @@ TcpIoDestroySocket (
   EFI_GUID           *ServiceBindingGuid;
   EFI_GUID           *ProtocolGuid;
   EFI_HANDLE         ChildHandle;
+  EFI_STATUS         Status;
 
   if (TcpIo == NULL) {
     return;
@@ -513,30 +504,46 @@ TcpIoDestroySocket (
            );
   }
 
-  ChildHandle = NULL;
+  ChildHandle = TcpIo->ListenToken.Tcp4Token.NewChildHandle;
 
-  if (TcpIo->IsListenDone) {
+  if (ChildHandle != NULL) {
     if (TcpVersion == TCP_VERSION_4) {
       Tcp4 = TcpIo->NewTcp.Tcp4;
       if (Tcp4 != NULL) {
         Tcp4->Configure (Tcp4, NULL);
-        ChildHandle = TcpIo->ListenToken.Tcp4Token.NewChildHandle;
       }
     } else {
       Tcp6 = TcpIo->NewTcp.Tcp6;
       if (Tcp6 != NULL) {
         Tcp6->Configure (Tcp6, NULL);
-        ChildHandle = TcpIo->ListenToken.Tcp6Token.NewChildHandle;
       }
     }
 
-    if (ChildHandle != NULL) {
-      gBS->CloseProtocol (
-             ChildHandle,
-             ProtocolGuid,
-             TcpIo->Image,
-             TcpIo->Controller
-             );
+    if ((Tcp4 != NULL) || (Tcp6 != NULL)) {
+      Status = gBS->CloseProtocol (
+                      ChildHandle,
+                      ProtocolGuid,
+                      TcpIo->Image,
+                      TcpIo->Controller
+                      );
+      if (EFI_ERROR (Status)) {
+        DEBUG ((DEBUG_ERROR, "TcpIoDestroySocket: Failed to close the accepted TCP protocol: %r.\n", Status));
+      } else {
+        TcpIo->NewTcp.Tcp4 = NULL;
+      }
+    }
+
+    Status = NetLibDestroyServiceChild (
+               TcpIo->Controller,
+               TcpIo->Image,
+               ServiceBindingGuid,
+               ChildHandle
+               );
+    if (EFI_ERROR (Status)) {
+      DEBUG ((DEBUG_ERROR, "TcpIoDestroySocket: Failed to destroy the accepted TCP child: %r.\n", Status));
+    } else {
+      TcpIo->ListenToken.Tcp4Token.NewChildHandle = NULL;
+      TcpIo->NewTcp.Tcp4                          = NULL;
     }
   }
 
