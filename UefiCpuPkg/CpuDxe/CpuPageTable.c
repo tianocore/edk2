@@ -559,6 +559,7 @@ SplitPage (
   UINT64  *NewPageEntry;
   UINTN   Index;
   UINT64  AddressEncMask;
+  UINT64  PageEntryEncMask;
 
   ASSERT (PageAttribute == Page2M || PageAttribute == Page1G);
 
@@ -567,6 +568,12 @@ SplitPage (
   // Make sure AddressEncMask is contained to smallest supported address field.
   //
   AddressEncMask = PcdGet64 (PcdPteMemoryEncryptionAddressOrMask) & PAGING_1G_ADDRESS_MASK_64;
+
+  //
+  // Preserve the encryption mask from the original page entry. If AddressEncMask
+  // is 0 then this is simply a NOP.
+  //
+  PageEntryEncMask = *PageEntry & AddressEncMask;
 
   if (PageAttribute == Page2M) {
     //
@@ -582,7 +589,7 @@ SplitPage (
 
       BaseAddress = *PageEntry & ~AddressEncMask & PAGING_2M_ADDRESS_MASK_64;
       for (Index = 0; Index < SIZE_4KB / sizeof (UINT64); Index++) {
-        NewPageEntry[Index] = (BaseAddress + SIZE_4KB * Index) | AddressEncMask | ((*PageEntry) & PAGE_PROGATE_BITS);
+        NewPageEntry[Index] = (BaseAddress + SIZE_4KB * Index) | PageEntryEncMask | ((*PageEntry) & PAGE_PROGATE_BITS);
       }
 
       (*PageEntry) = (UINT64)(UINTN)NewPageEntry | AddressEncMask | PAGE_ATTRIBUTE_BITS_POST_SPLIT;
@@ -605,7 +612,7 @@ SplitPage (
 
       BaseAddress = *PageEntry & ~AddressEncMask  & PAGING_1G_ADDRESS_MASK_64;
       for (Index = 0; Index < SIZE_4KB / sizeof (UINT64); Index++) {
-        NewPageEntry[Index] = (BaseAddress + SIZE_2MB * Index) | AddressEncMask | IA32_PG_PS | ((*PageEntry) & PAGE_PROGATE_BITS);
+        NewPageEntry[Index] = (BaseAddress + SIZE_2MB * Index) | PageEntryEncMask | IA32_PG_PS | ((*PageEntry) & PAGE_PROGATE_BITS);
       }
 
       (*PageEntry) = (UINT64)(UINTN)NewPageEntry | AddressEncMask | PAGE_ATTRIBUTE_BITS_POST_SPLIT;
