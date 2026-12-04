@@ -1261,6 +1261,12 @@ DhcpInput (
   if ((Packet->Length > sizeof (EFI_DHCP4_HEADER) + sizeof (UINT32)) &&
       (Packet->Dhcp4.Magik == DHCP_OPTION_MAGIC))
   {
+    // Reject packets with present-but-empty Alert options (e.g. empty Msg Type)
+    // to prevent incorrect BOOTP classification.
+    if (DhcpHasEmptyAlertOption (Packet)) {
+      goto RESTART;
+    }
+
     DhcpRemoveMalformedNonAlertOptions (Packet);
 
     if (EFI_ERROR (DhcpValidateOptions (Packet, &Para))) {
