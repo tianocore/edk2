@@ -40,6 +40,11 @@ typedef enum RiscVObjectID {
   ERiscVObjMmuInfo,                                              ///< 7 - RISC-V MMU Type Info
   ERiscVObjTimerInfo,                                            ///< 8 - RISC-V Timer Type Info
   ERiscVObjProcessorSpecificBlockInfo,                           ///< 9 - RISC-V Processor Specific Block Info
+  ERiscVObjRimtIommuInfo,                                        ///< 10 - RISC-V RIMT IOMMU Node Info
+  ERiscVObjRimtInterruptWireInfo,                                ///< 11 - RISC-V RIMT Interrupt Wire Info
+  ERiscVObjRimtPcieRcInfo,                                       ///< 12 - RISC-V RIMT PCIe Root Complex Node Info
+  ERiscVObjRimtPlatformDeviceInfo,                               ///< 13 - RISC-V RIMT Platform Device Node Info
+  ERiscVObjRimtIdMappingInfo,                                    ///< 14 - RISC-V RIMT ID Mapping Info
   ERiscVObjMax
 } ERISCV_OBJECT_ID;
 
@@ -284,5 +289,133 @@ typedef struct CmRiscVProcessorSpecificBlockInfo {
   /// Machine Implementation ID.
   UINT64    ImplId;
 } CM_RISCV_PROCESSOR_SPECIFIC_BLOCK_INFO;
+
+/** A structure that describes a RISC-V IOMMU for the RIMT.
+
+    RISC-V IO Mapping Table (RIMT) Specification v1.0, Table 3.
+
+    ID: ERiscVObjRimtIommuInfo
+*/
+typedef struct CmRiscVRimtIommuInfo {
+  /// Reference Token: the ID mappings that route to this IOMMU refer to it.
+  CM_OBJECT_TOKEN    Token;
+
+  /** Hardware ID: the ACPI _HID of a platform IOMMU, or the PCIe Vendor ID +
+      Device ID of a PCIe IOMMU, as 8 characters in _HID format (not NULL
+      terminated).
+  */
+  CHAR8              HardwareId[RISCV_HWID_LENGTH];
+
+  /// Base address of the registers; valid for a platform IOMMU only.
+  UINT64             BaseAddress;
+
+  /** Flags. Bit 0: the IOMMU is a PCIe device. Bit 1: ProximityDomain is
+      valid. Bits [31:2] must be zero.
+  */
+  UINT32             Flags;
+
+  /// Proximity Domain, valid when Flags bit 1 is set.
+  UINT32             ProximityDomain;
+
+  /// PCIe segment of a PCIe IOMMU.
+  UINT16             PcieSegmentNumber;
+
+  /// PCIe Bus/Device/Function of a PCIe IOMMU.
+  UINT16             PcieBdf;
+
+  /// Number of interrupt wires; 0 if the IOMMU signals MSIs only.
+  UINT32             InterruptWireCount;
+
+  /** Reference Token to an array of CM_RISCV_RIMT_INTERRUPT_WIRE_INFO
+      (InterruptWireCount entries); CM_NULL_TOKEN when the count is 0.
+  */
+  CM_OBJECT_TOKEN    InterruptWireToken;
+} CM_RISCV_RIMT_IOMMU_INFO;
+
+/** A structure that describes one wired IOMMU interrupt for the RIMT.
+
+    RISC-V IO Mapping Table (RIMT) Specification v1.0, Table 4.
+
+    ID: ERiscVObjRimtInterruptWireInfo
+*/
+typedef struct CmRiscVRimtInterruptWireInfo {
+  /// Global System Interrupt number.
+  UINT32    InterruptNumber;
+
+  /** Flags. Bit 0: 1 = level triggered, 0 = edge triggered. Bit 1: 1 = active
+      high, 0 = active low. Bits [31:2] must be zero.
+  */
+  UINT32    Flags;
+} CM_RISCV_RIMT_INTERRUPT_WIRE_INFO;
+
+/** A structure that describes a PCIe root complex for the RIMT.
+
+    RISC-V IO Mapping Table (RIMT) Specification v1.0, Table 5.
+
+    ID: ERiscVObjRimtPcieRcInfo
+*/
+typedef struct CmRiscVRimtPcieRcInfo {
+  /// Reference Token for this node.
+  CM_OBJECT_TOKEN    Token;
+
+  /// Flags. Bit 0: ATS supported. Bit 1: PRI supported. Bits [31:2] zero.
+  UINT32             Flags;
+
+  /// PCIe segment number, as in MCFG and _SEG.
+  UINT16             PcieSegmentNumber;
+
+  /// Number of ID mappings.
+  UINT32             IdMappingCount;
+
+  /** Reference Token to an array of CM_RISCV_RIMT_ID_MAPPING_INFO
+      (IdMappingCount entries).
+  */
+  CM_OBJECT_TOKEN    IdMappingToken;
+} CM_RISCV_RIMT_PCIE_RC_INFO;
+
+/** A structure that describes a platform device behind an IOMMU for the RIMT.
+
+    RISC-V IO Mapping Table (RIMT) Specification v1.0, Table 7.
+
+    ID: ERiscVObjRimtPlatformDeviceInfo
+*/
+typedef struct CmRiscVRimtPlatformDeviceInfo {
+  /// Reference Token for this node.
+  CM_OBJECT_TOKEN    Token;
+
+  /// Full path of the device object in the ACPI namespace, NULL terminated.
+  CHAR8              *DeviceObjectName;
+
+  /// Number of ID mappings.
+  UINT32             IdMappingCount;
+
+  /** Reference Token to an array of CM_RISCV_RIMT_ID_MAPPING_INFO
+      (IdMappingCount entries).
+  */
+  CM_OBJECT_TOKEN    IdMappingToken;
+} CM_RISCV_RIMT_PLATFORM_DEVICE_INFO;
+
+/** A structure that describes one ID mapping for the RIMT.
+
+    RISC-V IO Mapping Table (RIMT) Specification v1.0, Table 6.
+
+    ID: ERiscVObjRimtIdMappingInfo
+*/
+typedef struct CmRiscVRimtIdMappingInfo {
+  /// Base of the source ID range.
+  UINT32             SourceIdBase;
+
+  /// Number of IDs in the range (a count, not a count minus one).
+  UINT32             NumIds;
+
+  /// Base of the destination device_id range at the IOMMU input.
+  UINT32             DestinationDeviceIdBase;
+
+  /// Reference Token of the CM_RISCV_RIMT_IOMMU_INFO these IDs go to.
+  CM_OBJECT_TOKEN    IommuToken;
+
+  /// Flags. Bit 0: ATS required. Bit 1: PRI required. Bits [31:2] zero.
+  UINT32             Flags;
+} CM_RISCV_RIMT_ID_MAPPING_INFO;
 
 #pragma pack()
