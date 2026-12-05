@@ -23,6 +23,8 @@
   Include
   Test/Mock/Include
   DeviceSecurity/SpdmLib/Include
+
+[Includes.Common.Private]
   DeviceSecurity/SpdmLib/libspdm/include
 
 [LibraryClasses]
