@@ -25,12 +25,14 @@
   MdePkg/MdePkg.dec
   OvmfPkg/OvmfPkg.dec
   SecurityPkg/SecurityPkg.dec
+  UefiCpuPkg/UefiCpuPkg.dec
 
 [FeaturePcd]
   gArmVirtTokenSpaceGuid.PcdTpm2SupportEnabled
 
 [LibraryClasses]
   ArmCcaInitPeiLib
+  ArmMmuLib
   BaseLib
   BaseMemoryLib
   DebugLib
