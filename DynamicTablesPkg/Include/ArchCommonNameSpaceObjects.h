@@ -287,6 +287,10 @@ typedef struct CmArchCommonPciConfigSpaceInfo {
   /// Optional field: Reference Token for PCI root bridge information.
   /// Token identifying a CM_ARCH_COMMON_PCI_ROOT_PORT_INFO structure.
   CM_OBJECT_TOKEN    RootPortInfoToken;
+
+  /// Optional field: Reference Token for proximity domain information.
+  /// Token identifying a CM_ARCH_COMMON_PROXIMITY_DOMAIN_INFO structure.
+  CM_OBJECT_TOKEN    ProximityDomainToken;
 } CM_ARCH_COMMON_PCI_CONFIG_SPACE_INFO;
 
 /** A structure that describes a PCI Address Map.
