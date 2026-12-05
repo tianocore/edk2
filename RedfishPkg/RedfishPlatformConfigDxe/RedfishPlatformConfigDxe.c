@@ -380,6 +380,7 @@ BuildMenuPath (
       NewBufferSize = AsciiStrSize (FormTitle) + OldBufferSize;
       Buffer        = ReallocatePool (OldBufferSize, NewBufferSize, Buffer);
       if (Buffer == NULL) {
+        FreePool (FormTitle);
         goto RELEASE;
       }
 
