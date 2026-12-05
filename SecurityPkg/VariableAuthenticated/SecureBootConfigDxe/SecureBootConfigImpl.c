@@ -4684,6 +4684,7 @@ SecureBootCallback (
         if (Private->SignatureGUID == NULL) {
           Private->SignatureGUID = (EFI_GUID *)AllocateZeroPool (sizeof (EFI_GUID));
           if (Private->SignatureGUID == NULL) {
+            FreePool (IfrNvData);
             return EFI_OUT_OF_RESOURCES;
           }
         }
@@ -4737,6 +4738,8 @@ SecureBootCallback (
           //
           NameLength = StrLen (Private->FileContext->FileName);
           if (NameLength <= 4) {
+            FreePool (IfrNvData);
+            SECUREBOOT_FREE_NON_NULL (File);
             return FALSE;
           }
 
@@ -5152,6 +5155,7 @@ SecureBootCallback (
       {
         Status = gBS->LocateProtocol (&gEfiHiiPopupProtocolGuid, NULL, (VOID **)&HiiPopup);
         if (EFI_ERROR (Status)) {
+          FreePool (IfrNvData);
           return Status;
         }
 
@@ -5222,10 +5226,7 @@ EXIT:
 
   FreePool (IfrNvData);
 
-  if (File != NULL) {
-    FreePool (File);
-    File = NULL;
-  }
+  SECUREBOOT_FREE_NON_NULL (File);
 
   return EFI_SUCCESS;
 }
