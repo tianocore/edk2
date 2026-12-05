@@ -9,9 +9,6 @@
 
 #include "InternalSmmRelocationLib.h"
 
-UINTN             mSmmRelocationOriginalAddress;
-volatile BOOLEAN  *mRebasedFlag;
-
 /**
   Hook return address of SMM Save State so that semaphore code
   can be executed immediately after AP exits SMM to indicate to
@@ -28,12 +25,15 @@ SemaphoreHook (
 {
   SMRAM_SAVE_STATE_MAP  *CpuState;
 
-  mRebasedFlag = RebasedFlag;
+  //
+  // The semaphore code reads both values from the copy of gcSmmInitTemplate.
+  //
+  *(UINT64 *)SMM_INIT_COPY (&gcSmmInitRebasedFlag) = (UINTN)RebasedFlag;
 
-  CpuState                      = (SMRAM_SAVE_STATE_MAP *)(UINTN)(SMM_DEFAULT_SMBASE + SMRAM_SAVE_STATE_MAP_OFFSET);
-  mSmmRelocationOriginalAddress = (UINTN)HookReturnFromSmm (
-                                           CpuState,
-                                           (UINT64)(UINTN)&SmmRelocationSemaphoreComplete,
-                                           (UINT64)(UINTN)&SmmRelocationSemaphoreComplete
-                                           );
+  CpuState                                             = (SMRAM_SAVE_STATE_MAP *)(UINTN)(SMM_DEFAULT_SMBASE + SMRAM_SAVE_STATE_MAP_OFFSET);
+  *(UINT64 *)SMM_INIT_COPY (&gcSmmInitOriginalAddress) = HookReturnFromSmm (
+                                                           CpuState,
+                                                           (UINT64)(UINTN)&SmmRelocationSemaphoreComplete,
+                                                           (UINT64)(UINTN)&SmmRelocationSemaphoreComplete
+                                                           );
 }
