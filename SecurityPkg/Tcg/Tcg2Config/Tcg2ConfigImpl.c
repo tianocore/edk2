@@ -71,6 +71,10 @@ IsPtpCrbSupported (
 {
   PTP_CRB_INTERFACE_IDENTIFIER  InterfaceId;
 
+  if (Register == NULL) {
+    return FALSE;
+  }
+
   //
   // Check interface id
   //
@@ -100,6 +104,10 @@ IsPtpFifoSupported (
   )
 {
   PTP_CRB_INTERFACE_IDENTIFIER  InterfaceId;
+
+  if (Register == NULL) {
+    return FALSE;
+  }
 
   //
   // Check interface id
@@ -136,6 +144,10 @@ SetPtpInterface (
 {
   TPM2_PTP_INTERFACE_TYPE       PtpInterfaceCurrent;
   PTP_CRB_INTERFACE_IDENTIFIER  InterfaceId;
+
+  if (Register == NULL) {
+    return EFI_UNSUPPORTED;
+  }
 
   PtpInterfaceCurrent = PcdGet8 (PcdActiveTpmInterfaceType);
   if ((PtpInterfaceCurrent != Tpm2PtpInterfaceFifo) &&
