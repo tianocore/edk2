@@ -438,6 +438,15 @@ NvmeEnableController (
       goto Cleanup;
     }
 
+    if (Csts.Cfs != 0) {
+      DEBUG ((
+        DEBUG_ERROR,
+        "NvmeEnableController: CSTS.CFS=1, failing fast\n"
+        ));
+      Status = EFI_DEVICE_ERROR;
+      goto Cleanup;
+    }
+
     if (Csts.Rdy) {
       break;
     }
