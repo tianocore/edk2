@@ -29,6 +29,7 @@
   AcpiHelperLib
   AmlLib
   BaseLib
+  CmObjHelperLib
   SsdtPcieSupportLib
 
 [Pcd]
