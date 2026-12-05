@@ -613,6 +613,18 @@ typedef struct CmArchCommonProcHierarchyInfo {
       i.e. a token referencing a CM_ARCH_COMMON_STA_INFO object.
    */
   CM_OBJECT_TOKEN    StaToken;
+  /// SMBIOS: Maximum processor speed in MHz. 0 means not provided.
+  UINT16             MaxSpeed;
+  /// SMBIOS: Current processor speed in MHz. 0 means not provided.
+  UINT16             CurrentSpeed;
+  /// SMBIOS: External clock frequency in MHz. 0 means unknown.
+  UINT16             ExternalClock;
+  /// SMBIOS: Processor Upgrade (PROCESSOR_UPGRADE). 0 means not provided:
+  /// the generator then reports ProcessorUpgradeUnknown.
+  UINT8              ProcessorUpgrade;
+  /// SMBIOS: Voltage field of the Processor Information structure.
+  /// 0 means not provided.
+  UINT8              Voltage;
 } CM_ARCH_COMMON_PROC_HIERARCHY_INFO;
 
 /** A structure that describes the Cache Type Structure (Type 1) in PPTT

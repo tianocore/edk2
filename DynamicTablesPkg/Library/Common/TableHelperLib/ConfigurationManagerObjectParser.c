@@ -372,6 +372,11 @@ STATIC CONST CM_OBJ_PARSER  CmArchCommonProcHierarchyInfoParser[] = {
   { "PartNumber",                 SMBIOS_MAX_STRING_SIZE,   "%a",     PrintString },
   { "SocketType",                 SMBIOS_MAX_STRING_SIZE,   "%a",     PrintString },
   { "StaToken",                   sizeof (CM_OBJECT_TOKEN), "0x%p",   NULL        },
+  { "MaxSpeed",                   2,                        "%d",     NULL        },
+  { "CurrentSpeed",               2,                        "%d",     NULL        },
+  { "ExternalClock",              2,                        "%d",     NULL        },
+  { "ProcessorUpgrade",           1,                        "0x%x",   NULL        },
+  { "Voltage",                    1,                        "0x%x",   NULL        },
 };
 
 /** A parser for EArchCommonObjCacheInfo.
