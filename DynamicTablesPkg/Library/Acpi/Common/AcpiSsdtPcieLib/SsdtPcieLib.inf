@@ -33,3 +33,4 @@
 
 [Pcd]
   gEdkiiDynamicTablesPkgTokenSpaceGuid.PcdPciUseSegmentAsUid
+  gEdkiiDynamicTablesPkgTokenSpaceGuid.PcdPciInterruptLinkDevices
