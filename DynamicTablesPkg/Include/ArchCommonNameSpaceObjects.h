@@ -171,6 +171,7 @@ typedef enum ArchCommonObjectID {
   EArchCommonObjVirtioMmioDeviceInfo,              ///< 101 - Virtio MMIO Device Information
   EArchCommonObjFirmwareInventoryInfo,             ///< 102 - Firmware Inventory Information
   EArchCommonObjFirmwareInventoryComponent,        ///< 103 - Firmware Inventory Associated Component
+  EArchCommonObjRas2PccInfo,                       ///< 104 - RAS2 PCC Info
   EArchCommonObjMax
 } EARCH_COMMON_OBJECT_ID;
 
@@ -286,6 +287,10 @@ typedef struct CmArchCommonPciConfigSpaceInfo {
   /// Optional field: Reference Token for PCI root bridge information.
   /// Token identifying a CM_ARCH_COMMON_PCI_ROOT_PORT_INFO structure.
   CM_OBJECT_TOKEN    RootPortInfoToken;
+
+  /// Optional field: Reference Token for proximity domain information.
+  /// Token identifying a CM_ARCH_COMMON_PROXIMITY_DOMAIN_INFO structure.
+  CM_OBJECT_TOKEN    ProximityDomainToken;
 } CM_ARCH_COMMON_PCI_CONFIG_SPACE_INFO;
 
 /** A structure that describes a PCI Address Map.
@@ -2697,5 +2702,29 @@ typedef struct CmArchCommonVirtioMmioDeviceInfo {
   /// TRUE indicates coherent DMA; FALSE indicates non-coherent DMA.
   BOOLEAN                              CacheCoherent;
 } CM_ARCH_COMMON_VIRTIO_MMIO_DEVICE_INFO;
+
+/** A structure that describes a RAS2 Platform Communication Channel.
+
+    ACPI Specification 6.6, Section 5.2.21.
+
+    ID: EArchCommonObjRas2PccInfo
+*/
+typedef struct CmArchCommonRas2PccInfo {
+  /// PCC subspace type, used to select the CM object type
+  /// when resolving PccSubspaceToken.
+  UINT8              PccSubspaceType;
+
+  /// Token identifying the referenced PCC subspace instance.
+  CM_OBJECT_TOKEN    PccSubspaceToken;
+
+  /// RAS feature type.
+  /// 0x00 = Memory RAS.
+  UINT8              FeatureType;
+
+  /// Token identifying the feature-specific instance.
+  /// - 0x00 (Memory RAS): Proximity domain.
+  ///   Token referencing a CM_ARCH_COMMON_PROXIMITY_DOMAIN_INFO object.
+  CM_OBJECT_TOKEN    InstanceToken;
+} CM_ARCH_COMMON_RAS2_PCC_INFO;
 
 #pragma pack()
