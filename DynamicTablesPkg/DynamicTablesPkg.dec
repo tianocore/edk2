@@ -110,6 +110,14 @@
   # Generate Tpm2 device table when generate TPM2 acpi table together.
   gEdkiiDynamicTablesPkgTokenSpaceGuid.PcdGenTpm2DeviceTable|FALSE|BOOLEAN|0x4000000B
 
+  # Describe PCI legacy interrupts (INTx) with PCI Interrupt Link Devices
+  # (PNP0C0F) whose _PRS/_CRS state the trigger mode and polarity taken from
+  # the interrupt map Flags, instead of hardwired _PRT entries, which carry
+  # neither. Set it only if the platform fills those Flags.
+  #   FALSE: hardwired _PRT entries (Source = 0, Source Index = GSI).
+  #   TRUE:  one link device per distinct (GSI, Flags) of a host bridge.
+  gEdkiiDynamicTablesPkgTokenSpaceGuid.PcdPciInterruptLinkDevices|FALSE|BOOLEAN|0x4000000C
+
   # Maximum number of Additional Information Value bytes used by SMBIOS Type 40.
   gEdkiiDynamicTablesPkgTokenSpaceGuid.PcdMaxAdditionalInformationValue|128|UINT8|0xC0000005
 
