@@ -9,6 +9,7 @@
 
 #include <Base.h>
 #include <PiPei.h>
+#include <Uefi/UefiSpec.h>
 #include <Library/BaseLib.h>
 #include <Library/DebugLib.h>
 #include <Library/HobLib.h>
@@ -25,28 +26,28 @@
  * Build ResourceDescriptorHob for the unaccepted memory region.
  * This memory region may be splitted into 2 parts because of lazy accept.
  *
- * @param Hob     Point to the EFI_HOB_RESOURCE_DESCRIPTOR
+ * @param Hob     Point to a Resource Descriptor HOB of either version.
  * @return VOID
  */
 VOID
 BuildResourceDescriptorHobForUnacceptedMemory (
-  IN EFI_HOB_RESOURCE_DESCRIPTOR  *Hob
+  IN EFI_HOB_RESOURCE_DESCRIPTOR2  *Hob
   )
 {
   EFI_PHYSICAL_ADDRESS         PhysicalStart;
   EFI_PHYSICAL_ADDRESS         PhysicalEnd;
   UINT64                       ResourceLength;
   EFI_RESOURCE_TYPE            ResourceType;
-  EFI_RESOURCE_ATTRIBUTE_TYPE  ResourceAttribute;
+  EFI_RESOURCE_ATTRIBUTE_TYPE  ResourceCapabilities;
   UINT64                       MaxAcceptedMemoryAddress;
 
   ASSERT (Hob->ResourceType == EFI_RESOURCE_MEMORY_UNACCEPTED);
 
-  ResourceType      = EFI_RESOURCE_MEMORY_UNACCEPTED;
-  ResourceAttribute = Hob->ResourceAttribute;
-  PhysicalStart     = Hob->PhysicalStart;
-  ResourceLength    = Hob->ResourceLength;
-  PhysicalEnd       = PhysicalStart + ResourceLength;
+  ResourceType         = EFI_RESOURCE_MEMORY_UNACCEPTED;
+  ResourceCapabilities = Hob->ResourceCapabilities;
+  PhysicalStart        = Hob->PhysicalStart;
+  ResourceLength       = Hob->ResourceLength;
+  PhysicalEnd          = PhysicalStart + ResourceLength;
 
   //
   // In the first stage of lazy-accept, all the memory under 4G will be accepted.
@@ -58,8 +59,8 @@ BuildResourceDescriptorHobForUnacceptedMemory (
     //
     // This memory region has been accepted.
     //
-    ResourceType       = EFI_RESOURCE_SYSTEM_MEMORY;
-    ResourceAttribute |= (EFI_RESOURCE_ATTRIBUTE_PRESENT | EFI_RESOURCE_ATTRIBUTE_INITIALIZED | EFI_RESOURCE_ATTRIBUTE_TESTED);
+    ResourceType          = EFI_RESOURCE_SYSTEM_MEMORY;
+    ResourceCapabilities |= (EFI_RESOURCE_ATTRIBUTE_PRESENT | EFI_RESOURCE_ATTRIBUTE_INITIALIZED | EFI_RESOURCE_ATTRIBUTE_TESTED);
   } else if (PhysicalStart >= MaxAcceptedMemoryAddress) {
     //
     // This memory region hasn't been accepted.
@@ -67,11 +68,15 @@ BuildResourceDescriptorHobForUnacceptedMemory (
     //
   }
 
-  BuildResourceDescriptorHob (
+  BuildResourceDescriptor2Hob (
     ResourceType,
-    ResourceAttribute,
+    ResourceCapabilities,
     PhysicalStart,
-    ResourceLength
+    ResourceLength,
+    (Hob->Header.HobType == EFI_HOB_TYPE_RESOURCE_DESCRIPTOR2) ?
+    Hob->ResourceMemoryAttributes :
+    ((ResourceType == EFI_RESOURCE_SYSTEM_MEMORY) ? EFI_MEMORY_WB : EFI_MEMORY_UC),
+    &Hob->Owner
     );
 }
 
@@ -91,7 +96,7 @@ TransferTdxHobList (
 {
   EFI_PEI_HOB_POINTERS         Hob;
   EFI_RESOURCE_TYPE            ResourceType;
-  EFI_RESOURCE_ATTRIBUTE_TYPE  ResourceAttribute;
+  EFI_RESOURCE_ATTRIBUTE_TYPE  ResourceCapabilities;
   VOID                         *GuidedData;
 
   //
@@ -102,17 +107,21 @@ TransferTdxHobList (
     switch (Hob.Header->HobType) {
       case EFI_HOB_TYPE_RESOURCE_DESCRIPTOR:
       case EFI_HOB_TYPE_RESOURCE_DESCRIPTOR2:
-        ResourceType      = Hob.ResourceDescriptor2->ResourceType;
-        ResourceAttribute = Hob.ResourceDescriptor2->ResourceCapabilities;
+        ResourceType         = Hob.ResourceDescriptor2->ResourceType;
+        ResourceCapabilities = Hob.ResourceDescriptor2->ResourceCapabilities;
 
         if (ResourceType == EFI_RESOURCE_MEMORY_UNACCEPTED) {
-          BuildResourceDescriptorHobForUnacceptedMemory (Hob.ResourceDescriptor);
+          BuildResourceDescriptorHobForUnacceptedMemory (Hob.ResourceDescriptor2);
         } else {
-          BuildResourceDescriptorHob (
+          BuildResourceDescriptor2Hob (
             ResourceType,
-            ResourceAttribute,
+            ResourceCapabilities,
             Hob.ResourceDescriptor2->PhysicalStart,
-            Hob.ResourceDescriptor2->ResourceLength
+            Hob.ResourceDescriptor2->ResourceLength,
+            (GET_HOB_TYPE (Hob) == EFI_HOB_TYPE_RESOURCE_DESCRIPTOR2) ?
+            Hob.ResourceDescriptor2->ResourceMemoryAttributes :
+            ((ResourceType == EFI_RESOURCE_SYSTEM_MEMORY) ? EFI_MEMORY_WB : EFI_MEMORY_UC),
+            &Hob.ResourceDescriptor2->Owner
             );
         }
 
