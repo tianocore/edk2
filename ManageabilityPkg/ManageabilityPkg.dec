@@ -99,6 +99,9 @@
   ## This is the timeout value for the KCS status check.
   # @Prompt KCS interface status check timeout in microseconds.
   gManageabilityPkgTokenSpaceGuid.PcdKcsStatusCheckTimeout|5000000|UINT64|0x00000005
+  ## This is the polling interval for the KCS status check.
+  # @Prompt KCS interface status check polling interval in microseconds.
+  gManageabilityPkgTokenSpaceGuid.PcdKcsStatusCheckPollDelay|1000|UINT32|0x00000006
 
   ## This value is the PLDM source and destination terminus ID for transmiting PLDM message.
   # @Prompt PLDM source terminus ID
