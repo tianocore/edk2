@@ -28,6 +28,32 @@ STATIC CONST CHAR16  mTimeZoneVariableName[] = L"RtcTimeZone";
 STATIC CONST CHAR16  mDaylightVariableName[] = L"RtcDaylight";
 
 /**
+  Adjusts the given epoch time by the specified time zone offset.
+
+  @param  EpochSeconds  The epoch time in seconds.
+  @param  TimeZone      The time zone offset in minutes.
+
+  @return               The adjusted epoch time in seconds.
+**/
+static
+UINTN
+AdjustEpochForTimeZone (
+  IN UINTN EpochSeconds,
+  IN INT16 TimeZone
+  )
+{
+  INT64 AdjustedEpochSeconds;
+
+  AdjustedEpochSeconds  = (INT64)EpochSeconds;
+  AdjustedEpochSeconds += (INT64)TimeZone * (INT64)SEC_PER_MIN;
+  if (AdjustedEpochSeconds < 0) {
+    AdjustedEpochSeconds = 0;
+  }
+
+  return (UINTN)AdjustedEpochSeconds;
+}
+
+/**
    Returns the current time and date information, and the time-keeping capabilities
    of the virtual RTC.
 
@@ -150,7 +176,7 @@ LibGetTime (
 
     // Adjust for the correct time zone
     if (Time->TimeZone != EFI_UNSPECIFIED_TIMEZONE) {
-      EpochSeconds += Time->TimeZone * SEC_PER_MIN;
+      EpochSeconds = AdjustEpochForTimeZone (EpochSeconds, Time->TimeZone);
     }
   }
 
@@ -250,10 +276,8 @@ LibSetTime (
   EpochSeconds = EfiTimeToEpoch (Time);
 
   // Adjust for the correct time zone, i.e. convert to UTC time zone
-  if (  (Time->TimeZone != EFI_UNSPECIFIED_TIMEZONE)
-     && (EpochSeconds > Time->TimeZone * SEC_PER_MIN))
-  {
-    EpochSeconds -= Time->TimeZone * SEC_PER_MIN;
+  if (Time->TimeZone != EFI_UNSPECIFIED_TIMEZONE) {
+    EpochSeconds = AdjustEpochForTimeZone (EpochSeconds, -Time->TimeZone);
   }
 
   // Adjust for the correct period
