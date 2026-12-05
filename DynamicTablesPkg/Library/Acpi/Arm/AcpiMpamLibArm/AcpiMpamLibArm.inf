@@ -1,0 +1,31 @@
+## @file
+#  MPAM Table Generator
+#
+#  Copyright (c) 2026, Arm Limited. All rights reserved.
+#
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION    = 0x0001001E
+  BASE_NAME      = AcpiMpamLibArm
+  FILE_GUID      = 2A0FDE27-35E2-4CB2-89CD-AF8BCFB0D76F
+  VERSION_STRING = 1.0
+  MODULE_TYPE    = DXE_DRIVER
+  LIBRARY_CLASS  = NULL|DXE_DRIVER
+  CONSTRUCTOR    = AcpiMpamLibConstructor
+  DESTRUCTOR     = AcpiMpamLibDestructor
+
+[Sources]
+  MpamGenerator.c
+
+[Packages]
+  DynamicTablesPkg/DynamicTablesPkg.dec
+  MdePkg/MdePkg.dec
+
+[LibraryClasses]
+  BaseMemoryLib
+  CmObjHelperLib
+  DebugLib
+  MemoryAllocationLib
+  TableHelperLib

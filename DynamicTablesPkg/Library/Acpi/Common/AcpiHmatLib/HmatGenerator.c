@@ -26,12 +26,21 @@
 Requirements:
   The following Configuration Manager Object(s) are required by
   this Generator:
+  - EArchCommonObjMemoryAffinityInfo
+  - EArchCommonObjMemoryCacheInfo
   - EArchCommonObjMemoryLatBwInfo
   - EArchCommonObjMemoryProximityDomainAttrInfo
   - EArchCommonObjProximityDomainInfo
   - EArchCommonObjProximityDomainRelationInfo
 
 */
+
+/** Retrieve the Memory Affinity Info. */
+GET_OBJECT_LIST (
+  EObjNameSpaceArchCommon,
+  EArchCommonObjMemoryAffinityInfo,
+  CM_ARCH_COMMON_MEMORY_AFFINITY_INFO
+  );
 
 /** Retrieve the Proximity Domain Info */
 GET_OBJECT_LIST (
@@ -59,6 +68,13 @@ GET_OBJECT_LIST (
   EObjNameSpaceArchCommon,
   EArchCommonObjMemoryLatBwInfo,
   CM_ARCH_COMMON_MEMORY_LAT_BW_INFO
+  );
+
+/** Retrieve the Memory Side Cache Info. */
+GET_OBJECT_LIST (
+  EObjNameSpaceArchCommon,
+  EArchCommonObjMemoryCacheInfo,
+  CM_ARCH_COMMON_MEMORY_CACHE_INFO
   );
 
 /** Find an index of the specified domain ID in an array.
@@ -386,6 +402,276 @@ AddMemProximityDomainAttrInfo (
   return EFI_SUCCESS;
 }
 
+/**
+  Validate that a memory-side cache has the required SRAT and HMAT data.
+
+  @param [in] CfgMgrProtocol  Configuration Manager protocol.
+  @param [in] MemoryDomain    Resolved cache memory proximity domain.
+  @param [in] CacheLevel      Cache level in the HMAT Type 2 structure.
+  @param [in] MemLatBwInfos   HMAT latency and bandwidth CM objects.
+  @param [in] MemLatBwCount   Number of latency and bandwidth CM objects.
+
+  @retval EFI_SUCCESS    The cache has matching SRAT, latency, and bandwidth data.
+  @retval EFI_NOT_FOUND  A required table or matching data is absent.
+  @return                Error returned by a CM object or domain lookup.
+**/
+STATIC
+EFI_STATUS
+ValidateMemCacheDependencies (
+  IN CONST EDKII_CONFIGURATION_MANAGER_PROTOCOL  *CONST  CfgMgrProtocol,
+  IN UINT32                                              MemoryDomain,
+  IN UINT32                                              CacheLevel,
+  IN CONST CM_ARCH_COMMON_MEMORY_LAT_BW_INFO             *MemLatBwInfos,
+  IN UINT32                                              MemLatBwCount
+  )
+{
+  EFI_STATUS                                                                    Status;
+  CM_ARCH_COMMON_MEMORY_AFFINITY_INFO                                           *MemoryAffinityInfos;
+  CM_ARCH_COMMON_PROXIMITY_DOMAIN_RELATION_INFO                                 *Relations;
+  EFI_ACPI_6_4_HMAT_STRUCTURE_SYSTEM_LOCALITY_LATENCY_AND_BANDWIDTH_INFO_FLAGS  Flags;
+  UINT32                                                                        MemoryAffinityCount;
+  UINT32                                                                        RelationCount;
+  UINT32                                                                        Index;
+  UINT32                                                                        RelationIndex;
+  UINT32                                                                        DomainId;
+  BOOLEAN                                                                       MemoryFound;
+  BOOLEAN                                                                       LatencyFound;
+  BOOLEAN                                                                       BandwidthFound;
+
+  if (!CheckAcpiTablePresent (CfgMgrProtocol, EStdAcpiTableIdSrat)) {
+    return EFI_NOT_FOUND;
+  }
+
+  Status = GetEArchCommonObjMemoryAffinityInfo (
+             CfgMgrProtocol,
+             CM_NULL_TOKEN,
+             &MemoryAffinityInfos,
+             &MemoryAffinityCount
+             );
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  if ((MemoryAffinityInfos == NULL) || (MemoryAffinityCount == 0)) {
+    return EFI_NOT_FOUND;
+  }
+
+  MemoryFound = FALSE;
+  for (Index = 0; Index < MemoryAffinityCount; Index++) {
+    if (((MemoryAffinityInfos[Index].Flags & EFI_ACPI_6_4_MEMORY_ENABLED) == 0) ||
+        (MemoryAffinityInfos[Index].Length == 0))
+    {
+      continue;
+    }
+
+    Status = GetProximityDomainId (
+               CfgMgrProtocol,
+               MemoryAffinityInfos[Index].ProximityDomain,
+               MemoryAffinityInfos[Index].ProximityDomainToken,
+               &DomainId
+               );
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+
+    if (DomainId == MemoryDomain) {
+      MemoryFound = TRUE;
+      break;
+    }
+  }
+
+  if (!MemoryFound || (MemLatBwInfos == NULL) || (MemLatBwCount == 0)) {
+    return EFI_NOT_FOUND;
+  }
+
+  LatencyFound   = FALSE;
+  BandwidthFound = FALSE;
+  for (Index = 0; Index < MemLatBwCount; Index++) {
+    CopyMem (&Flags, &MemLatBwInfos[Index].Flags, sizeof (Flags));
+    if ((Flags.MemoryHierarchy != CacheLevel) ||
+        (MemLatBwInfos[Index].DataType >
+         EFI_ACPI_6_4_HMAT_SSLBI_DATA_TYPE_HIT_WRITE_BANDWIDTH))
+    {
+      continue;
+    }
+
+    Status = GetEArchCommonObjProximityDomainRelationInfo (
+               CfgMgrProtocol,
+               MemLatBwInfos[Index].RelativeDistanceArray,
+               &Relations,
+               &RelationCount
+               );
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+
+    if ((Relations == NULL) || (RelationCount == 0)) {
+      return EFI_NOT_FOUND;
+    }
+
+    for (RelationIndex = 0; RelationIndex < RelationCount; RelationIndex++) {
+      Status = GetProximityDomainId (
+                 CfgMgrProtocol,
+                 0,
+                 Relations[RelationIndex].SecondDomainToken,
+                 &DomainId
+                 );
+      if (EFI_ERROR (Status)) {
+        return Status;
+      }
+
+      if (DomainId != MemoryDomain) {
+        continue;
+      }
+
+      if (MemLatBwInfos[Index].DataType <=
+          EFI_ACPI_6_4_HMAT_SSLBI_DATA_TYPE_HIT_WRITE_LATENCY)
+      {
+        LatencyFound = TRUE;
+      } else {
+        BandwidthFound = TRUE;
+      }
+
+      break;
+    }
+
+    if (LatencyFound && BandwidthFound) {
+      return EFI_SUCCESS;
+    }
+  }
+
+  return EFI_NOT_FOUND;
+}
+
+/** Add memory-side cache information structures to the HMAT table.
+
+  @param [in]  CfgMgrProtocol  Configuration Manager protocol.
+  @param [out] MemCacheInfo    Space for the output structures.
+  @param [in]  CmMemCacheInfo  Cache information from the platform.
+  @param [in]  MemCacheCount   Number of cache information objects.
+  @param [in]  MemLatBwInfos   HMAT latency and bandwidth CM objects.
+  @param [in]  MemLatBwCount   Number of latency and bandwidth CM objects.
+
+  @retval EFI_SUCCESS            The structures were added.
+  @retval EFI_INVALID_PARAMETER  Cache information is invalid, incomplete, or duplicated.
+  @return                       Status returned when a dependency lookup fails.
+**/
+STATIC
+EFI_STATUS
+AddMemCacheInfo (
+  IN  CONST EDKII_CONFIGURATION_MANAGER_PROTOCOL  *CONST  CfgMgrProtocol,
+  OUT EFI_ACPI_6_4_HMAT_STRUCTURE_MEMORY_SIDE_CACHE_INFO  *MemCacheInfo,
+  IN  CONST CM_ARCH_COMMON_MEMORY_CACHE_INFO              *CmMemCacheInfo,
+  IN  UINT32                                              MemCacheCount,
+  IN  CONST CM_ARCH_COMMON_MEMORY_LAT_BW_INFO             *MemLatBwInfos,
+  IN  UINT32                                              MemLatBwCount
+  )
+{
+  EFI_STATUS  Status;
+  UINT32      Index;
+  UINT32      PreviousIndex;
+  UINT32      CacheLevel;
+  UINT32      SearchIndex;
+
+  if (MemCacheCount == 0) {
+    return EFI_SUCCESS;
+  }
+
+  if ((MemCacheInfo == NULL) || (CmMemCacheInfo == NULL)) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  for (Index = 0; Index < MemCacheCount; Index++) {
+    if ((CmMemCacheInfo[Index].MemoryProximityDomain == CM_NULL_TOKEN) ||
+        (CmMemCacheInfo[Index].MemorySideCacheSize == 0))
+    {
+      return EFI_INVALID_PARAMETER;
+    }
+
+    MemCacheInfo[Index].Type   = EFI_ACPI_6_4_HMAT_TYPE_MEMORY_SIDE_CACHE_INFO;
+    MemCacheInfo[Index].Length = sizeof (EFI_ACPI_6_4_HMAT_STRUCTURE_MEMORY_SIDE_CACHE_INFO);
+
+    Status = GetProximityDomainId (
+               CfgMgrProtocol,
+               0,
+               CmMemCacheInfo[Index].MemoryProximityDomain,
+               &MemCacheInfo[Index].MemoryProximityDomain
+               );
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+
+    MemCacheInfo[Index].MemorySideCacheSize = CmMemCacheInfo[Index].MemorySideCacheSize;
+    CopyMem (
+      &MemCacheInfo[Index].CacheAttributes,
+      &CmMemCacheInfo[Index].CacheAttributes,
+      sizeof (CmMemCacheInfo[Index].CacheAttributes)
+      );
+    if ((MemCacheInfo[Index].CacheAttributes.TotalCacheLevels == 0) ||
+        (MemCacheInfo[Index].CacheAttributes.TotalCacheLevels > 3) ||
+        (MemCacheInfo[Index].CacheAttributes.CacheLevel == 0) ||
+        (MemCacheInfo[Index].CacheAttributes.CacheLevel >
+         MemCacheInfo[Index].CacheAttributes.TotalCacheLevels) ||
+        (MemCacheInfo[Index].CacheAttributes.CacheAssociativity > 2) ||
+        (MemCacheInfo[Index].CacheAttributes.WritePolicy > 2))
+    {
+      return EFI_INVALID_PARAMETER;
+    }
+
+    Status = ValidateMemCacheDependencies (
+               CfgMgrProtocol,
+               MemCacheInfo[Index].MemoryProximityDomain,
+               MemCacheInfo[Index].CacheAttributes.CacheLevel,
+               MemLatBwInfos,
+               MemLatBwCount
+               );
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+
+    for (PreviousIndex = 0; PreviousIndex < Index; PreviousIndex++) {
+      if (MemCacheInfo[PreviousIndex].MemoryProximityDomain ==
+          MemCacheInfo[Index].MemoryProximityDomain)
+      {
+        if ((MemCacheInfo[PreviousIndex].CacheAttributes.TotalCacheLevels !=
+             MemCacheInfo[Index].CacheAttributes.TotalCacheLevels) ||
+            (MemCacheInfo[PreviousIndex].CacheAttributes.CacheLevel ==
+             MemCacheInfo[Index].CacheAttributes.CacheLevel))
+        {
+          return EFI_INVALID_PARAMETER;
+        }
+      }
+    }
+
+    // The CM object has no SMBIOS handle list.
+    MemCacheInfo[Index].NumberOfSmbiosHandles = 0;
+  }
+
+  // Every declared cache level needs its own Type 2 record. The dependency
+  // check above then ensures latency and bandwidth data for each level.
+  for (Index = 0; Index < MemCacheCount; Index++) {
+    for (CacheLevel = 1;
+         CacheLevel <= MemCacheInfo[Index].CacheAttributes.TotalCacheLevels;
+         CacheLevel++)
+    {
+      for (SearchIndex = 0; SearchIndex < MemCacheCount; SearchIndex++) {
+        if ((MemCacheInfo[SearchIndex].MemoryProximityDomain ==
+             MemCacheInfo[Index].MemoryProximityDomain) &&
+            (MemCacheInfo[SearchIndex].CacheAttributes.CacheLevel == CacheLevel))
+        {
+          break;
+        }
+      }
+
+      if (SearchIndex == MemCacheCount) {
+        return EFI_INVALID_PARAMETER;
+      }
+    }
+  }
+
+  return EFI_SUCCESS;
+}
+
 /** Free any resources allocated for constructing the table.
 
   @param [in]      This           Pointer to the ACPI table generator.
@@ -464,14 +750,17 @@ BuildHmatTable (
   UINTN                                                     TableSize;
   UINT32                                                    MemProximityDomainAttrCount;
   UINT32                                                    MemLatBwCount;
+  UINT32                                                    MemCacheCount;
   CM_ARCH_COMMON_MEMORY_PROXIMITY_DOMAIN_ATTR_INFO          *MemProximityDomainAttrInfo;
   CM_ARCH_COMMON_MEMORY_LAT_BW_INFO                         *MemLatBwInfos;
+  CM_ARCH_COMMON_MEMORY_CACHE_INFO                          *MemCacheInfos;
   CM_ARCH_COMMON_PROXIMITY_DOMAIN_RELATION_INFO             *MemLatBwRelations;
   CM_ARCH_COMMON_PROXIMITY_DOMAIN_INFO                      *ProximityDomainInfo;
   UINT32                                                    ProximityDomainInfoCount;
   UINT32                                                    MemLatBwRelationsCount;
   UINTN                                                     MemProximityDomainAttrOffset;
   UINTN                                                     MemLatBwOffset;
+  UINTN                                                     MemCacheOffset;
   UINT32                                                    Index;
   UINT64                                                    MaxLatBwSize;
   UINTN                                                     LatBwEntrySize;
@@ -552,6 +841,23 @@ BuildHmatTable (
     goto error_handler;
   }
 
+  MemCacheInfos = NULL;
+  MemCacheCount = 0;
+  Status        = GetEArchCommonObjMemoryCacheInfo (
+                    CfgMgrProtocol,
+                    CM_NULL_TOKEN,
+                    &MemCacheInfos,
+                    &MemCacheCount
+                    );
+  if (EFI_ERROR (Status) && (Status != EFI_NOT_FOUND)) {
+    DEBUG ((
+      DEBUG_ERROR,
+      "ERROR: HMAT: Failed to get MemCacheInfo. Status = %r\n",
+      Status
+      ));
+    goto error_handler;
+  }
+
   TableSize = sizeof (EFI_ACPI_6_4_HETEROGENEOUS_MEMORY_ATTRIBUTE_TABLE_HEADER);
 
   MemProximityDomainAttrOffset = TableSize;
@@ -568,6 +874,16 @@ BuildHmatTable (
   if (TableSize > MAX_UINT32) {
     return EFI_INVALID_PARAMETER;
   }
+
+  if (MemCacheCount >
+      ((MAX_UINT32 - TableSize) /
+       sizeof (EFI_ACPI_6_4_HMAT_STRUCTURE_MEMORY_SIDE_CACHE_INFO)))
+  {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  TableSize += MemCacheCount *
+               sizeof (EFI_ACPI_6_4_HMAT_STRUCTURE_MEMORY_SIDE_CACHE_INFO);
 
   // Allocate the Buffer for HMAT table
   *Table = (EFI_ACPI_DESCRIPTION_HEADER *)AllocateZeroPool (TableSize);
@@ -644,9 +960,26 @@ BuildHmatTable (
     MemLatBwOffset += LatBwEntrySize;
   }
 
+  MemCacheOffset = MemLatBwOffset;
+  Status         = AddMemCacheInfo (
+                     CfgMgrProtocol,
+                     (EFI_ACPI_6_4_HMAT_STRUCTURE_MEMORY_SIDE_CACHE_INFO *)((UINT8 *)Hmat + MemCacheOffset),
+                     MemCacheInfos,
+                     MemCacheCount,
+                     MemLatBwInfos,
+                     MemLatBwCount
+                     );
+  if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_ERROR, "%a: Failed to add memory-side cache info: %r\n", __func__, Status));
+    goto error_handler;
+  }
+
+  MemCacheOffset += MemCacheCount *
+                    sizeof (EFI_ACPI_6_4_HMAT_STRUCTURE_MEMORY_SIDE_CACHE_INFO);
+
   // Update header with the actual length of the generated table
   // and re-allocate it to an actual size
-  Hmat->Header.Length = (UINT32)MemLatBwOffset;
+  Hmat->Header.Length = (UINT32)MemCacheOffset;
   FinalTable          = AllocateCopyPool (Hmat->Header.Length, *Table);
   if (FinalTable == NULL) {
     Status = EFI_OUT_OF_RESOURCES;
