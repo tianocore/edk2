@@ -867,7 +867,9 @@ AmlCodeGenBuffer (
       goto error_handler;
     }
 
-    Status = AmlVarListAddTail (
+    // BufferSize and PkgLen already include BufferSize, so attach the raw
+    // data without propagating its size a second time.
+    Status = AmlVarListAddTailInternal (
                (AML_NODE_HEADER *)BufferNode,
                (AML_NODE_HEADER *)DataNode
                );
