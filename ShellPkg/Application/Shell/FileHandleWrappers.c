@@ -1196,7 +1196,7 @@ FileInterfaceEnvRead (
 
 /**
   File style interface for Volatile Environment Variable (Write).
-  This function also caches the environment variable into gShellEnvVarList.
+  This function also updates the environment variable cache.
 
   @param[in] This              The pointer to the EFI_FILE_PROTOCOL object.
   @param[in, out] BufferSize   Size in bytes of Buffer.
@@ -1263,7 +1263,7 @@ FileInterfaceEnvVolWrite (
              NewBuffer
              );
   if (EFI_ERROR (Status)) {
-    ShellRemvoeEnvVarFromList (((EFI_FILE_PROTOCOL_ENVIRONMENT *)This)->Name);
+    ShellRemoveEnvVarFromList (((EFI_FILE_PROTOCOL_ENVIRONMENT *)This)->Name);
   }
 
   FreePool (NewBuffer);
@@ -1272,7 +1272,7 @@ FileInterfaceEnvVolWrite (
 
 /**
   File style interface for Non Volatile Environment Variable (Write).
-  This function also caches the environment variable into gShellEnvVarList.
+  This function also updates the environment variable cache.
 
   @param[in] This              The pointer to the EFI_FILE_PROTOCOL object.
   @param[in, out] BufferSize   Size in bytes of Buffer.
@@ -1339,7 +1339,7 @@ FileInterfaceEnvNonVolWrite (
              NewBuffer
              );
   if (EFI_ERROR (Status)) {
-    ShellRemvoeEnvVarFromList (((EFI_FILE_PROTOCOL_ENVIRONMENT *)This)->Name);
+    ShellRemoveEnvVarFromList (((EFI_FILE_PROTOCOL_ENVIRONMENT *)This)->Name);
   }
 
   FreePool (NewBuffer);

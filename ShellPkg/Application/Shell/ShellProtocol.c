@@ -741,51 +741,53 @@ EfiShellGetDeviceName (
     if ((DeviceNameToReturn == NULL) && !EFI_ERROR (Status)) {
       for (LoopVar = 0; LoopVar < ParentControllerCount; LoopVar++) {
         Status = PARSE_HANDLE_DATABASE_UEFI_DRIVERS (ParentControllerBuffer[LoopVar], &ParentDriverCount, &ParentDriverBuffer);
-        if (!EFI_ERROR (Status)) {
-          for (HandleCount = 0; HandleCount < ParentDriverCount; HandleCount++) {
-            //
-            // try using that driver's component name with controller and our driver as the child.
-            //
+        if (EFI_ERROR (Status)) {
+          continue;
+        }
+
+        for (HandleCount = 0; HandleCount < ParentDriverCount; HandleCount++) {
+          //
+          // try using that driver's component name with controller and our driver as the child.
+          //
+          Status = gBS->OpenProtocol (
+                          ParentDriverBuffer[HandleCount],
+                          &gEfiComponentName2ProtocolGuid,
+                          (VOID **)&CompName2,
+                          gImageHandle,
+                          NULL,
+                          EFI_OPEN_PROTOCOL_GET_PROTOCOL
+                          );
+          if (EFI_ERROR (Status)) {
             Status = gBS->OpenProtocol (
                             ParentDriverBuffer[HandleCount],
-                            &gEfiComponentName2ProtocolGuid,
+                            &gEfiComponentNameProtocolGuid,
                             (VOID **)&CompName2,
                             gImageHandle,
                             NULL,
                             EFI_OPEN_PROTOCOL_GET_PROTOCOL
                             );
-            if (EFI_ERROR (Status)) {
-              Status = gBS->OpenProtocol (
-                              ParentDriverBuffer[HandleCount],
-                              &gEfiComponentNameProtocolGuid,
-                              (VOID **)&CompName2,
-                              gImageHandle,
-                              NULL,
-                              EFI_OPEN_PROTOCOL_GET_PROTOCOL
-                              );
-            }
-
-            if (EFI_ERROR (Status)) {
-              continue;
-            }
-
-            Lang = GetBestLanguageForDriver (CompName2->SupportedLanguages, Language, FALSE);
-            if (Lang == NULL) {
-              continue;
-            }
-
-            Status = CompName2->GetControllerName (CompName2, ParentControllerBuffer[LoopVar], DeviceHandle, Lang, &DeviceNameToReturn);
-            FreePool (Lang);
-            Lang = NULL;
-            if (!EFI_ERROR (Status) && (DeviceNameToReturn != NULL)) {
-              break;
-            }
           }
 
-          SHELL_FREE_NON_NULL (ParentDriverBuffer);
+          if (EFI_ERROR (Status)) {
+            continue;
+          }
+
+          Lang = GetBestLanguageForDriver (CompName2->SupportedLanguages, Language, FALSE);
+          if (Lang == NULL) {
+            continue;
+          }
+
+          Status = CompName2->GetControllerName (CompName2, ParentControllerBuffer[LoopVar], DeviceHandle, Lang, &DeviceNameToReturn);
+          FreePool (Lang);
+          Lang = NULL;
           if (!EFI_ERROR (Status) && (DeviceNameToReturn != NULL)) {
             break;
           }
+        }
+
+        SHELL_FREE_NON_NULL (ParentDriverBuffer);
+        if (!EFI_ERROR (Status) && (DeviceNameToReturn != NULL)) {
+          break;
         }
       }
 
@@ -961,6 +963,104 @@ EfiShellBatchIsActive (
 }
 
 /**
+  Opens one file path node relative to the current file handle.
+
+  @param[in]     FilePathNode  The file path node to open.
+  @param[in,out] FileHandle    The parent handle on entry and the opened handle on
+                              exit. The parent is closed after attempting Open().
+                              Validation or allocation failures leave it unchanged.
+  @param[in]     OpenMode      The mode to use when opening the file.
+  @param[in]     Attributes    The attributes to use when creating a file.
+
+  @retval EFI_SUCCESS           The file was opened successfully.
+  @retval EFI_UNSUPPORTED       The node is not a file path component.
+  @retval EFI_OUT_OF_RESOURCES  The aligned node could not be allocated.
+  @return                      An error returned by the file Open() operation.
+**/
+STATIC
+EFI_STATUS
+InternalOpenFilePathNode (
+  IN CONST FILEPATH_DEVICE_PATH  *FilePathNode,
+  IN OUT EFI_FILE_PROTOCOL       **FileHandle,
+  IN UINT64                      OpenMode,
+  IN UINT64                      Attributes
+  )
+{
+  EFI_STATUS            Status;
+  EFI_FILE_PROTOCOL     *ParentHandle;
+  FILEPATH_DEVICE_PATH  *AlignedNode;
+
+  //
+  // For file system access each node should be a file path component.
+  //
+  if ((DevicePathType (&FilePathNode->Header) != MEDIA_DEVICE_PATH) ||
+      (DevicePathSubType (&FilePathNode->Header) != MEDIA_FILEPATH_DP)
+      )
+  {
+    return EFI_UNSUPPORTED;
+  }
+
+  AlignedNode = AllocateCopyPool (DevicePathNodeLength (FilePathNode), FilePathNode);
+  if (AlignedNode == NULL) {
+    return EFI_OUT_OF_RESOURCES;
+  }
+
+  ParentHandle = *FileHandle;
+  *FileHandle  = NULL;
+
+  //
+  // if this is the last node in the DevicePath always create (if that was requested).
+  //
+  if (IsDevicePathEnd ((NextDevicePathNode (&FilePathNode->Header)))) {
+    Status = ParentHandle->Open (
+                             ParentHandle,
+                             FileHandle,
+                             AlignedNode->PathName,
+                             OpenMode,
+                             Attributes
+                             );
+  } else {
+    //
+    //  This is not the last node and we dont want to 'create' existing
+    //  directory entries...
+    //
+
+    //
+    // open without letting it create
+    // prevents error on existing files/directories
+    //
+    Status = ParentHandle->Open (
+                             ParentHandle,
+                             FileHandle,
+                             AlignedNode->PathName,
+                             OpenMode &~EFI_FILE_MODE_CREATE,
+                             Attributes
+                             );
+    //
+    // if above failed now open and create the 'item'
+    // if OpenMode EFI_FILE_MODE_CREATE bit was on (but disabled above)
+    //
+    if ((EFI_ERROR (Status)) && ((OpenMode & EFI_FILE_MODE_CREATE) != 0)) {
+      Status = ParentHandle->Open (
+                               ParentHandle,
+                               FileHandle,
+                               AlignedNode->PathName,
+                               OpenMode,
+                               Attributes
+                               );
+    }
+  }
+
+  //
+  // Close the last node
+  //
+  ShellInfoObject.NewEfiShellProtocol->CloseFile (ParentHandle);
+
+  FreePool (AlignedNode);
+  return Status;
+}
+
+/**
   Worker function to open a file based on a device path.  this will open the root
   of the volume and then traverse down to the file itself.
 
@@ -986,8 +1086,6 @@ InternalOpenFileDevicePath (
   EFI_HANDLE            Handle;
   SHELL_FILE_HANDLE     ShellHandle;
   EFI_FILE_PROTOCOL     *Handle1;
-  EFI_FILE_PROTOCOL     *Handle2;
-  FILEPATH_DEVICE_PATH  *AlignedNode;
 
   if (FileHandle == NULL) {
     return (EFI_INVALID_PARAMETER);
@@ -995,122 +1093,58 @@ InternalOpenFileDevicePath (
 
   *FileHandle  = NULL;
   Handle1      = NULL;
-  Handle2      = NULL;
   Handle       = NULL;
   ShellHandle  = NULL;
   FilePathNode = NULL;
-  AlignedNode  = NULL;
 
   Status = EfiShellOpenRoot (DevicePath, &ShellHandle);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
 
-  if (!EFI_ERROR (Status)) {
-    Handle1 = ConvertShellHandleToEfiFileProtocol (ShellHandle);
-    if (Handle1 != NULL) {
-      //
-      // chop off the beginning part before the file system part...
-      //
-      /// @todo BlockIo?
-      Status = gBS->LocateDevicePath (
-                      &gEfiSimpleFileSystemProtocolGuid,
-                      &DevicePath,
-                      &Handle
-                      );
-      if (!EFI_ERROR (Status)) {
-        //
-        // To access as a file system, the file path should only
-        // contain file path components.  Follow the file path nodes
-        // and find the target file
-        //
-        for ( FilePathNode = (FILEPATH_DEVICE_PATH *)DevicePath
-              ; !IsDevicePathEnd (&FilePathNode->Header)
-              ; FilePathNode = (FILEPATH_DEVICE_PATH *)NextDevicePathNode (&FilePathNode->Header)
-              )
-        {
-          SHELL_FREE_NON_NULL (AlignedNode);
-          AlignedNode = AllocateCopyPool (DevicePathNodeLength (FilePathNode), FilePathNode);
-          //
-          // For file system access each node should be a file path component
-          //
-          if ((DevicePathType (&FilePathNode->Header) != MEDIA_DEVICE_PATH) ||
-              (DevicePathSubType (&FilePathNode->Header) != MEDIA_FILEPATH_DP)
-              )
-          {
-            Status = EFI_UNSUPPORTED;
-            break;
-          }
+  Handle1 = ConvertShellHandleToEfiFileProtocol (ShellHandle);
+  if (Handle1 == NULL) {
+    return EFI_NOT_FOUND;
+  }
 
-          //
-          // Open this file path node
-          //
-          Handle2 = Handle1;
-          Handle1 = NULL;
+  //
+  // chop off the beginning part before the file system part...
+  //
+  /// @todo BlockIo?
+  Status = gBS->LocateDevicePath (
+                  &gEfiSimpleFileSystemProtocolGuid,
+                  &DevicePath,
+                  &Handle
+                  );
+  if (EFI_ERROR (Status)) {
+    goto Cleanup;
+  }
 
-          //
-          // if this is the last node in the DevicePath always create (if that was requested).
-          //
-          if (IsDevicePathEnd ((NextDevicePathNode (&FilePathNode->Header)))) {
-            Status = Handle2->Open (
-                                Handle2,
-                                &Handle1,
-                                AlignedNode->PathName,
-                                OpenMode,
-                                Attributes
-                                );
-          } else {
-            //
-            //  This is not the last node and we dont want to 'create' existing
-            //  directory entries...
-            //
-
-            //
-            // open without letting it create
-            // prevents error on existing files/directories
-            //
-            Status = Handle2->Open (
-                                Handle2,
-                                &Handle1,
-                                AlignedNode->PathName,
-                                OpenMode &~EFI_FILE_MODE_CREATE,
-                                Attributes
-                                );
-            //
-            // if above failed now open and create the 'item'
-            // if OpenMode EFI_FILE_MODE_CREATE bit was on (but disabled above)
-            //
-            if ((EFI_ERROR (Status)) && ((OpenMode & EFI_FILE_MODE_CREATE) != 0)) {
-              Status = Handle2->Open (
-                                  Handle2,
-                                  &Handle1,
-                                  AlignedNode->PathName,
-                                  OpenMode,
-                                  Attributes
-                                  );
-            }
-          }
-
-          //
-          // Close the last node
-          //
-          ShellInfoObject.NewEfiShellProtocol->CloseFile (Handle2);
-
-          //
-          // If there's been an error, stop
-          //
-          if (EFI_ERROR (Status)) {
-            break;
-          }
-        } // for loop
-      }
+  //
+  // To access as a file system, the file path should only
+  // contain file path components.  Follow the file path nodes
+  // and find the target file
+  //
+  for ( FilePathNode = (FILEPATH_DEVICE_PATH *)DevicePath
+        ; !IsDevicePathEnd (&FilePathNode->Header)
+        ; FilePathNode = (FILEPATH_DEVICE_PATH *)NextDevicePathNode (&FilePathNode->Header)
+        )
+  {
+    Status = InternalOpenFilePathNode (FilePathNode, &Handle1, OpenMode, Attributes);
+    if (EFI_ERROR (Status)) {
+      break;
     }
   }
 
-  SHELL_FREE_NON_NULL (AlignedNode);
+  if (!EFI_ERROR (Status)) {
+    *FileHandle = ConvertEfiFileProtocolToShellHandle (Handle1, ShellFileHandleGetPath (ShellHandle));
+  }
+
+Cleanup:
   if (EFI_ERROR (Status)) {
     if (Handle1 != NULL) {
       ShellInfoObject.NewEfiShellProtocol->CloseFile (Handle1);
     }
-  } else {
-    *FileHandle = ConvertEfiFileProtocolToShellHandle (Handle1, ShellFileHandleGetPath (ShellHandle));
   }
 
   return (Status);
@@ -1449,6 +1483,215 @@ EfiShellEnablePageBreak (
 }
 
 /**
+  Installs shell parameters and starts the image.
+
+  The caller frees the argument array and unloads the image if it was not started.
+
+  @param[in] NewHandle                 The loaded image handle.
+  @param[in] DevicePath                The device path used to resolve the executable name.
+  @param[in, out] ShellParamsProtocol  The initialized shell parameters protocol.
+  @param[out] ImageStarted             Whether StartImage was called.
+  @param[out] StartImageStatus         The status from StartImage, if it was called.
+
+  @return  The status of setting up shell parameters. The status from StartImage
+           is returned separately through StartImageStatus.
+**/
+STATIC
+EFI_STATUS
+InternalShellStartImage (
+  IN EFI_HANDLE                         NewHandle,
+  IN CONST EFI_DEVICE_PATH_PROTOCOL     *DevicePath,
+  IN OUT EFI_SHELL_PARAMETERS_PROTOCOL  *ShellParamsProtocol,
+  OUT BOOLEAN                           *ImageStarted,
+  OUT EFI_STATUS                        *StartImageStatus OPTIONAL
+  )
+{
+  EFI_STATUS  Status;
+  EFI_STATUS  StartStatus;
+  EFI_STATUS  CleanupStatus;
+  CHAR16      *ImagePath;
+
+  *ImageStarted = FALSE;
+
+  //
+  // Replace Argv[0] with the full path of the binary we're executing:
+  // If the command line was "foo", the binary might be called "foo.efi".
+  // "The first entry in [Argv] is always the full file path of the
+  //  executable" - UEFI Shell Spec section 2.3
+  //
+  ImagePath = EfiShellGetFilePathFromDevicePath (DevicePath);
+  // The image we're executing isn't necessarily in a filesystem - it might
+  // be memory mapped. In this case EfiShellGetFilePathFromDevicePath will
+  // return NULL, and we'll leave Argv[0] as UpdateArgcArgv set it.
+  if (ImagePath != NULL) {
+    if (ShellParamsProtocol->Argv == NULL) {
+      // Command line was empty or null.
+      // (UpdateArgcArgv sets Argv to NULL when CommandLine is "" or NULL)
+      ShellParamsProtocol->Argv = AllocatePool (sizeof (CHAR16 *));
+      if (ShellParamsProtocol->Argv == NULL) {
+        FreePool (ImagePath);
+        return EFI_OUT_OF_RESOURCES;
+      }
+
+      ShellParamsProtocol->Argc = 1;
+    } else {
+      // Free the string UpdateArgcArgv put in Argv[0];
+      FreePool (ShellParamsProtocol->Argv[0]);
+    }
+
+    ShellParamsProtocol->Argv[0] = ImagePath;
+  }
+
+  Status = gBS->InstallProtocolInterface (&NewHandle, &gEfiShellParametersProtocolGuid, EFI_NATIVE_INTERFACE, ShellParamsProtocol);
+  ASSERT_EFI_ERROR (Status);
+
+  //
+  // now start the image and if the caller wanted the return code pass it to them...
+  //
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  *ImageStarted = TRUE;
+  StartStatus   = gBS->StartImage (
+                         NewHandle,
+                         0,
+                         NULL
+                         );
+  if (StartImageStatus != NULL) {
+    *StartImageStatus = StartStatus;
+  }
+
+  CleanupStatus = gBS->UninstallProtocolInterface (
+                         NewHandle,
+                         &gEfiShellParametersProtocolGuid,
+                         ShellParamsProtocol
+                         );
+  ASSERT_EFI_ERROR (CleanupStatus);
+
+  return Status;
+}
+
+/**
+  Opens the loaded image protocol, sets up shell parameters, and starts the image.
+
+  Frees the argument array and restores the environment before returning.
+  The caller unloads the image if ImageStarted is FALSE and frees NewCmdLine.
+
+  @param[in] NewHandle          The loaded image handle.
+  @param[in] DevicePath         The device path used to resolve the executable name.
+  @param[in] NewCmdLine         The command line, or NULL for an empty command line.
+  @param[in] Environment        The environment to use, or NULL for the current one.
+  @param[out] ImageStarted      Whether StartImage was called.
+  @param[out] StartImageStatus  The status from StartImage, if it was called.
+
+  @return  The status of setting up the image. The status from StartImage is
+           returned separately through StartImageStatus.
+**/
+STATIC
+EFI_STATUS
+InternalShellExecuteLoadedImage (
+  IN EFI_HANDLE                      NewHandle,
+  IN CONST EFI_DEVICE_PATH_PROTOCOL  *DevicePath,
+  IN CHAR16                          *NewCmdLine OPTIONAL,
+  IN CONST CHAR16                    **Environment OPTIONAL,
+  OUT BOOLEAN                        *ImageStarted,
+  OUT EFI_STATUS                     *StartImageStatus OPTIONAL
+  )
+{
+  EFI_STATUS                     Status;
+  EFI_STATUS                     CleanupStatus;
+  EFI_LOADED_IMAGE_PROTOCOL      *LoadedImage;
+  LIST_ENTRY                     OrigEnvs;
+  EFI_SHELL_PARAMETERS_PROTOCOL  ShellParamsProtocol;
+  UINTN                          Index;
+
+  *ImageStarted = FALSE;
+  InitializeListHead (&OrigEnvs);
+
+  Status = gBS->OpenProtocol (
+                  NewHandle,
+                  &gEfiLoadedImageProtocolGuid,
+                  (VOID **)&LoadedImage,
+                  gImageHandle,
+                  NULL,
+                  EFI_OPEN_PROTOCOL_GET_PROTOCOL
+                  );
+
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  //
+  // If the image is not an app abort it.
+  //
+  if (LoadedImage->ImageCodeType != EfiLoaderCode) {
+    ShellPrintHiiDefaultEx (
+      STRING_TOKEN (STR_SHELL_IMAGE_NOT_APP),
+      ShellInfoObject.HiiHandle
+      );
+    return Status;
+  }
+
+  ASSERT (LoadedImage->LoadOptionsSize == 0);
+  if (NewCmdLine != NULL) {
+    LoadedImage->LoadOptionsSize = (UINT32)StrSize (NewCmdLine);
+    LoadedImage->LoadOptions     = (VOID *)NewCmdLine;
+  }
+
+  //
+  // Save our current environment settings for later restoration if necessary
+  //
+  if (Environment != NULL) {
+    Status = GetEnvironmentVariableList (&OrigEnvs);
+    if (!EFI_ERROR (Status)) {
+      Status = SetEnvironmentVariables (Environment);
+    }
+  }
+
+  ZeroMem (&ShellParamsProtocol, sizeof (EFI_SHELL_PARAMETERS_PROTOCOL));
+
+  //
+  // Initialize the shell parameters protocol for the image.
+  //
+  ShellParamsProtocol.StdIn  = ShellInfoObject.NewShellParametersProtocol->StdIn;
+  ShellParamsProtocol.StdOut = ShellInfoObject.NewShellParametersProtocol->StdOut;
+  ShellParamsProtocol.StdErr = ShellInfoObject.NewShellParametersProtocol->StdErr;
+  Status                     = UpdateArgcArgv (&ShellParamsProtocol, NewCmdLine, Efi_Application, NULL, NULL);
+  if (EFI_ERROR (Status)) {
+    goto FreeAlloc;
+  }
+
+  Status = InternalShellStartImage (
+             NewHandle,
+             DevicePath,
+             &ShellParamsProtocol,
+             ImageStarted,
+             StartImageStatus
+             );
+
+FreeAlloc:
+  // Free Argv (Allocated in UpdateArgcArgv)
+  if (ShellParamsProtocol.Argv != NULL) {
+    for (Index = 0; Index < ShellParamsProtocol.Argc; Index++) {
+      if (ShellParamsProtocol.Argv[Index] != NULL) {
+        FreePool (ShellParamsProtocol.Argv[Index]);
+      }
+    }
+
+    FreePool (ShellParamsProtocol.Argv);
+  }
+
+  // Restore environment variables
+  if (!IsListEmpty (&OrigEnvs)) {
+    CleanupStatus = SetEnvironmentVariableList (&OrigEnvs);
+    ASSERT_EFI_ERROR (CleanupStatus);
+  }
+
+  return Status;
+}
+
+/**
   internal worker function to load and run an image via device path.
 
   @param ParentImageHandle      A handle of the image that is executing the specified
@@ -1479,24 +1722,15 @@ InternalShellExecuteDevicePath (
   OUT EFI_STATUS                     *StartImageStatus OPTIONAL
   )
 {
-  EFI_STATUS                     Status;
-  EFI_STATUS                     StartStatus;
-  EFI_STATUS                     CleanupStatus;
-  EFI_HANDLE                     NewHandle;
-  EFI_LOADED_IMAGE_PROTOCOL      *LoadedImage;
-  LIST_ENTRY                     OrigEnvs;
-  EFI_SHELL_PARAMETERS_PROTOCOL  ShellParamsProtocol;
-  CHAR16                         *ImagePath;
-  UINTN                          Index;
-  CHAR16                         *Walker;
-  CHAR16                         *NewCmdLine;
+  EFI_STATUS  Status;
+  EFI_HANDLE  NewHandle;
+  CHAR16      *Walker;
+  CHAR16      *NewCmdLine;
+  BOOLEAN     ImageStarted;
 
   if (ParentImageHandle == NULL) {
     return (EFI_INVALID_PARAMETER);
   }
-
-  InitializeListHead (&OrigEnvs);
-  ZeroMem (&ShellParamsProtocol, sizeof (EFI_SHELL_PARAMETERS_PROTOCOL));
 
   NewHandle = NULL;
 
@@ -1533,130 +1767,16 @@ InternalShellExecuteDevicePath (
     return (Status);
   }
 
-  Status = gBS->OpenProtocol (
-                  NewHandle,
-                  &gEfiLoadedImageProtocolGuid,
-                  (VOID **)&LoadedImage,
-                  gImageHandle,
-                  NULL,
-                  EFI_OPEN_PROTOCOL_GET_PROTOCOL
-                  );
-
-  if (!EFI_ERROR (Status)) {
-    //
-    // If the image is not an app abort it.
-    //
-    if (LoadedImage->ImageCodeType != EfiLoaderCode) {
-      ShellPrintHiiDefaultEx (
-        STRING_TOKEN (STR_SHELL_IMAGE_NOT_APP),
-        ShellInfoObject.HiiHandle
-        );
-      goto UnloadImage;
-    }
-
-    ASSERT (LoadedImage->LoadOptionsSize == 0);
-    if (NewCmdLine != NULL) {
-      LoadedImage->LoadOptionsSize = (UINT32)StrSize (NewCmdLine);
-      LoadedImage->LoadOptions     = (VOID *)NewCmdLine;
-    }
-
-    //
-    // Save our current environment settings for later restoration if necessary
-    //
-    if (Environment != NULL) {
-      Status = GetEnvironmentVariableList (&OrigEnvs);
-      if (!EFI_ERROR (Status)) {
-        Status = SetEnvironmentVariables (Environment);
-      }
-    }
-
-    //
-    // Initialize and install a shell parameters protocol on the image.
-    //
-    ShellParamsProtocol.StdIn  = ShellInfoObject.NewShellParametersProtocol->StdIn;
-    ShellParamsProtocol.StdOut = ShellInfoObject.NewShellParametersProtocol->StdOut;
-    ShellParamsProtocol.StdErr = ShellInfoObject.NewShellParametersProtocol->StdErr;
-    Status                     = UpdateArgcArgv (&ShellParamsProtocol, NewCmdLine, Efi_Application, NULL, NULL);
-    if (EFI_ERROR (Status)) {
-      goto UnloadImage;
-    }
-
-    //
-    // Replace Argv[0] with the full path of the binary we're executing:
-    // If the command line was "foo", the binary might be called "foo.efi".
-    // "The first entry in [Argv] is always the full file path of the
-    //  executable" - UEFI Shell Spec section 2.3
-    //
-    ImagePath = EfiShellGetFilePathFromDevicePath (DevicePath);
-    // The image we're executing isn't necessarily in a filesystem - it might
-    // be memory mapped. In this case EfiShellGetFilePathFromDevicePath will
-    // return NULL, and we'll leave Argv[0] as UpdateArgcArgv set it.
-    if (ImagePath != NULL) {
-      if (ShellParamsProtocol.Argv == NULL) {
-        // Command line was empty or null.
-        // (UpdateArgcArgv sets Argv to NULL when CommandLine is "" or NULL)
-        ShellParamsProtocol.Argv = AllocatePool (sizeof (CHAR16 *));
-        if (ShellParamsProtocol.Argv == NULL) {
-          Status = EFI_OUT_OF_RESOURCES;
-          goto UnloadImage;
-        }
-
-        ShellParamsProtocol.Argc = 1;
-      } else {
-        // Free the string UpdateArgcArgv put in Argv[0];
-        FreePool (ShellParamsProtocol.Argv[0]);
-      }
-
-      ShellParamsProtocol.Argv[0] = ImagePath;
-    }
-
-    Status = gBS->InstallProtocolInterface (&NewHandle, &gEfiShellParametersProtocolGuid, EFI_NATIVE_INTERFACE, &ShellParamsProtocol);
-    ASSERT_EFI_ERROR (Status);
-
-    //
-    // now start the image and if the caller wanted the return code pass it to them...
-    //
-    if (!EFI_ERROR (Status)) {
-      StartStatus = gBS->StartImage (
-                           NewHandle,
-                           0,
-                           NULL
-                           );
-      if (StartImageStatus != NULL) {
-        *StartImageStatus = StartStatus;
-      }
-
-      CleanupStatus = gBS->UninstallProtocolInterface (
-                             NewHandle,
-                             &gEfiShellParametersProtocolGuid,
-                             &ShellParamsProtocol
-                             );
-      ASSERT_EFI_ERROR (CleanupStatus);
-
-      goto FreeAlloc;
-    }
-
-UnloadImage:
-    // Unload image - We should only get here if we didn't call StartImage
+  Status = InternalShellExecuteLoadedImage (
+             NewHandle,
+             DevicePath,
+             NewCmdLine,
+             Environment,
+             &ImageStarted,
+             StartImageStatus
+             );
+  if (!ImageStarted) {
     gBS->UnloadImage (NewHandle);
-
-FreeAlloc:
-    // Free Argv (Allocated in UpdateArgcArgv)
-    if (ShellParamsProtocol.Argv != NULL) {
-      for (Index = 0; Index < ShellParamsProtocol.Argc; Index++) {
-        if (ShellParamsProtocol.Argv[Index] != NULL) {
-          FreePool (ShellParamsProtocol.Argv[Index]);
-        }
-      }
-
-      FreePool (ShellParamsProtocol.Argv);
-    }
-  }
-
-  // Restore environment variables
-  if (!IsListEmpty (&OrigEnvs)) {
-    CleanupStatus = SetEnvironmentVariableList (&OrigEnvs);
-    ASSERT_EFI_ERROR (CleanupStatus);
   }
 
   FreePool (NewCmdLine);
@@ -1701,9 +1821,13 @@ InternalShellExecute (
   //
   if (Environment != NULL) {
     Status = GetEnvironmentVariableList (&OrigEnvs);
-    if (!EFI_ERROR (Status)) {
-      Status = SetEnvironmentVariables (Environment);
-    } else {
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+
+    Status = SetEnvironmentVariables (Environment);
+    if (EFI_ERROR (Status)) {
+      SetEnvironmentVariableList (&OrigEnvs);
       return Status;
     }
   }
@@ -1741,24 +1865,26 @@ NestingEnabled (
   Temp   = NULL;
   Temp2  = NULL;
 
-  if (ShellInfoObject.ShellInitSettings.BitUnion.Bits.NoNest) {
-    TempSize = 0;
-    Temp     = NULL;
-    Status   = SHELL_GET_ENVIRONMENT_VARIABLE (mNoNestingEnvVarName, &TempSize, Temp);
-    if (Status == EFI_BUFFER_TOO_SMALL) {
-      Temp = AllocateZeroPool (TempSize + sizeof (CHAR16));
-      if (Temp != NULL) {
-        Status = SHELL_GET_ENVIRONMENT_VARIABLE (mNoNestingEnvVarName, &TempSize, Temp);
-      }
-    }
+  if (ShellInfoObject.ShellInitSettings.BitUnion.Bits.NoNest == 0) {
+    return RetVal;
+  }
 
-    Temp2 = StrnCatGrow (&Temp2, NULL, mNoNestingTrue, 0);
-    if ((Temp != NULL) && (Temp2 != NULL) && (StringNoCaseCompare (&Temp, &Temp2) == 0)) {
-      //
-      // Use the no nesting method.
-      //
-      RetVal = FALSE;
+  TempSize = 0;
+  Temp     = NULL;
+  Status   = SHELL_GET_ENVIRONMENT_VARIABLE (mNoNestingEnvVarName, &TempSize, Temp);
+  if (Status == EFI_BUFFER_TOO_SMALL) {
+    Temp = AllocateZeroPool (TempSize + sizeof (CHAR16));
+    if (Temp != NULL) {
+      Status = SHELL_GET_ENVIRONMENT_VARIABLE (mNoNestingEnvVarName, &TempSize, Temp);
     }
+  }
+
+  Temp2 = StrnCatGrow (&Temp2, NULL, mNoNestingTrue, 0);
+  if ((Temp != NULL) && (Temp2 != NULL) && (StringNoCaseCompare (&Temp, &Temp2) == 0)) {
+    //
+    // Use the no nesting method.
+    //
+    RetVal = FALSE;
   }
 
   SHELL_FREE_NON_NULL (Temp);
@@ -1819,60 +1945,59 @@ EfiShellExecute (
   }
 
   Temp = NULL;
-  if (NestingEnabled ()) {
-    DevPath = AppendDevicePath (ShellInfoObject.ImageDevPath, ShellInfoObject.FileDevPath);
-    if (DevPath == NULL) {
-      return EFI_OUT_OF_RESOURCES;
-    }
-
-    DEBUG_CODE_BEGIN ();
-    Temp = ConvertDevicePathToText (ShellInfoObject.FileDevPath, TRUE, TRUE);
-    if (Temp != NULL) {
-      FreePool (Temp);
-    }
-
-    Temp = ConvertDevicePathToText (ShellInfoObject.ImageDevPath, TRUE, TRUE);
-    if (Temp != NULL) {
-      FreePool (Temp);
-    }
-
-    if (DevPath != NULL) {
-      Temp = ConvertDevicePathToText (DevPath, TRUE, TRUE);
-    }
-
-    if (Temp != NULL) {
-      FreePool (Temp);
-    }
-
-    DEBUG_CODE_END ();
-
-    Temp = NULL;
-    Size = 0;
-    ASSERT ((Temp == NULL && Size == 0) || (Temp != NULL));
-    StrnCatGrow (&Temp, &Size, L"Shell.efi -exit ", 0);
-    StrnCatGrow (&Temp, &Size, CommandLine, 0);
-
-    Status = InternalShellExecuteDevicePath (
-               ParentImageHandle,
-               DevPath,
-               Temp,
-               (CONST CHAR16 **)Environment,
-               StatusCode
-               );
-
-    //
-    // de-allocate and return
-    //
-    FreePool (DevPath);
-    FreePool (Temp);
-  } else {
-    Status = InternalShellExecute (
-               (CONST CHAR16 *)CommandLine,
-               (CONST CHAR16 **)Environment,
-               StatusCode
-               );
+  if (!NestingEnabled ()) {
+    return InternalShellExecute (
+             (CONST CHAR16 *)CommandLine,
+             (CONST CHAR16 **)Environment,
+             StatusCode
+             );
   }
 
+  DevPath = AppendDevicePath (ShellInfoObject.ImageDevPath, ShellInfoObject.FileDevPath);
+  if (DevPath == NULL) {
+    return EFI_OUT_OF_RESOURCES;
+  }
+
+  DEBUG_CODE_BEGIN ();
+  Temp = ConvertDevicePathToText (ShellInfoObject.FileDevPath, TRUE, TRUE);
+  if (Temp != NULL) {
+    FreePool (Temp);
+  }
+
+  Temp = ConvertDevicePathToText (ShellInfoObject.ImageDevPath, TRUE, TRUE);
+  if (Temp != NULL) {
+    FreePool (Temp);
+  }
+
+  if (DevPath != NULL) {
+    Temp = ConvertDevicePathToText (DevPath, TRUE, TRUE);
+  }
+
+  if (Temp != NULL) {
+    FreePool (Temp);
+  }
+
+  DEBUG_CODE_END ();
+
+  Temp = NULL;
+  Size = 0;
+  ASSERT ((Temp == NULL && Size == 0) || (Temp != NULL));
+  StrnCatGrow (&Temp, &Size, L"Shell.efi -exit ", 0);
+  StrnCatGrow (&Temp, &Size, CommandLine, 0);
+
+  Status = InternalShellExecuteDevicePath (
+             ParentImageHandle,
+             DevPath,
+             Temp,
+             (CONST CHAR16 **)Environment,
+             StatusCode
+             );
+
+  //
+  // de-allocate and return
+  //
+  FreePool (DevPath);
+  FreePool (Temp);
   return (Status);
 }
 
@@ -2370,6 +2495,238 @@ EfiShellGetGuidName (
 }
 
 /**
+  Splits the first path component from a file pattern.
+
+  E.g. with FilePattern = L"\\dir\\*.efi", we obtain:
+  - CurrentFilePattern = L"dir"
+  - NextFilePatternStart = L"\\*.efi"
+
+  @param[in]  FilePattern           The file pattern to split.
+  @param[out] CurrentFilePattern    The allocated component, or NULL on allocation
+                                    failure. The caller must free this buffer.
+  @param[out] NextFilePatternStart  A pointer to the remaining pattern.
+
+  @retval EFI_SUCCESS           The component was extracted successfully.
+  @retval EFI_OUT_OF_RESOURCES  The component could not be allocated.
+**/
+STATIC
+EFI_STATUS
+InternalShellSplitFilePattern (
+  IN  CONST CHAR16  *FilePattern,
+  OUT CHAR16        **CurrentFilePattern,
+  OUT CONST CHAR16  **NextFilePatternStart
+  )
+{
+  CONST CHAR16  *PatternEnd;
+  UINTN         PatternLength;
+
+  if (*FilePattern == L'\\') {
+    FilePattern++;
+  }
+
+  for ( PatternEnd = FilePattern
+        ; *PatternEnd != CHAR_NULL && *PatternEnd != L'\\'
+        ; PatternEnd++)
+  {
+  }
+
+  *NextFilePatternStart = PatternEnd;
+  PatternLength         = PatternEnd - FilePattern;
+  *CurrentFilePattern   = AllocateZeroPool ((PatternLength + 1) * sizeof (CHAR16));
+  if (*CurrentFilePattern == NULL) {
+    return EFI_OUT_OF_RESOURCES;
+  }
+
+  StrnCpyS (*CurrentFilePattern, PatternLength + 1, FilePattern, PatternLength);
+  return EFI_SUCCESS;
+}
+
+/**
+  Adds the parent node or the root node to the file list.
+
+  The added node has no open handle. The caller retains ownership of FileHandle.
+
+  @param[in] FileHandle       The handle used to retrieve the root file information.
+  @param[in, out] FileList    The initialized list to append the node to.
+  @param[in] ParentNode       The parent node to duplicate, or NULL for the root.
+  @param[in] MapName          The file system mapping name.
+
+  @retval EFI_SUCCESS           The node was added to the list.
+  @retval EFI_OUT_OF_RESOURCES  The node could not be created.
+**/
+STATIC
+EFI_STATUS
+InternalShellAddParentOrRootNode (
+  IN           SHELL_FILE_HANDLE    FileHandle,
+  IN OUT       EFI_SHELL_FILE_INFO  **FileList,
+  IN     CONST EFI_SHELL_FILE_INFO  *ParentNode OPTIONAL,
+  IN     CONST CHAR16               *MapName
+  )
+{
+  EFI_SHELL_FILE_INFO  *NewShellNode;
+  EFI_FILE_INFO        *FileInfo;
+
+  NewShellNode = NULL;
+  FileInfo     = NULL;
+
+  //
+  // we want the parent or root node (if no parent)
+  //
+  if (ParentNode == NULL) {
+    //
+    // We want the root node.  create the node.
+    //
+    FileInfo = FileHandleGetInfo (FileHandle);
+    if (FileInfo != NULL) {
+      NewShellNode = CreateAndPopulateShellFileInfo (
+                       MapName,
+                       EFI_SUCCESS,
+                       L"\\",
+                       FileHandle,
+                       FileInfo
+                       );
+    }
+
+    SHELL_FREE_NON_NULL (FileInfo);
+  } else {
+    //
+    // Add the current parameter FileHandle to the list, then end...
+    //
+    NewShellNode = InternalDuplicateShellFileInfo ((EFI_SHELL_FILE_INFO *)ParentNode, TRUE);
+  }
+
+  if (NewShellNode == NULL) {
+    return EFI_OUT_OF_RESOURCES;
+  }
+
+  NewShellNode->Handle = NULL;
+
+  //
+  // Add to the returning to use list
+  //
+  InsertTailList (&(*FileList)->Link, &NewShellNode->Link);
+
+  return EFI_SUCCESS;
+}
+
+//
+// Forward declaration for the recursive file list search.
+//
+EFI_STATUS
+ShellSearchHandle (
+  IN     CONST CHAR16                          *FilePattern,
+  IN           EFI_UNICODE_COLLATION_PROTOCOL  *UnicodeCollation,
+  IN           SHELL_FILE_HANDLE               FileHandle,
+  IN OUT       EFI_SHELL_FILE_INFO             **FileList,
+  IN     CONST EFI_SHELL_FILE_INFO             *ParentNode OPTIONAL,
+  IN     CONST CHAR16                          *MapName
+  );
+
+/**
+  Searches a file list for matching entries and recurses into directories.
+
+  The caller must free ShellInfo after the search.
+
+  @param[in] CurrentFilePattern    The pattern to match against file names.
+  @param[in] NextFilePatternStart  The remaining pattern for directory searches.
+  @param[in] UnicodeCollation      The Unicode collation protocol.
+  @param[in] ShellInfo             The file list to search.
+  @param[in, out] FileList         The initialized list to append matching entries to.
+  @param[in] MapName               The file system mapping name.
+
+  @retval EFI_SUCCESS           The search succeeded.
+  @retval EFI_OUT_OF_RESOURCES  A memory allocation failed.
+  @return                      An error from a recursive search.
+**/
+STATIC
+EFI_STATUS
+InternalShellSearchFileList (
+  IN           CHAR16                          *CurrentFilePattern,
+  IN     CONST CHAR16                          *NextFilePatternStart,
+  IN           EFI_UNICODE_COLLATION_PROTOCOL  *UnicodeCollation,
+  IN           EFI_SHELL_FILE_INFO             *ShellInfo,
+  IN OUT       EFI_SHELL_FILE_INFO             **FileList,
+  IN     CONST CHAR16                          *MapName
+  )
+{
+  EFI_STATUS           Status;
+  EFI_SHELL_FILE_INFO  *ShellInfoNode;
+  EFI_SHELL_FILE_INFO  *NewShellNode;
+  BOOLEAN              Directory;
+  CHAR16               *NewFullName;
+  UINTN                Size;
+
+  if (StrStr (NextFilePatternStart, L"\\") != NULL) {
+    Directory = TRUE;
+  } else {
+    Directory = FALSE;
+  }
+
+  for ( ShellInfoNode = (EFI_SHELL_FILE_INFO *)GetFirstNode (&ShellInfo->Link)
+        ; !IsNull (&ShellInfo->Link, &ShellInfoNode->Link)
+        ; ShellInfoNode = (EFI_SHELL_FILE_INFO *)GetNextNode (&ShellInfo->Link, &ShellInfoNode->Link)
+        )
+  {
+    if (!UnicodeCollation->MetaiMatch (UnicodeCollation, (CHAR16 *)ShellInfoNode->FileName, CurrentFilePattern)) {
+      continue;
+    }
+
+    if ((ShellInfoNode->FullName != NULL) && (StrStr (ShellInfoNode->FullName, L":") == NULL)) {
+      Size        = StrSize (ShellInfoNode->FullName) + StrSize (MapName);
+      NewFullName = AllocateZeroPool (Size);
+      if (NewFullName == NULL) {
+        return EFI_OUT_OF_RESOURCES;
+      }
+
+      StrCpyS (NewFullName, Size / sizeof (CHAR16), MapName);
+      StrCatS (NewFullName, Size / sizeof (CHAR16), ShellInfoNode->FullName);
+      FreePool ((VOID *)ShellInfoNode->FullName);
+      ShellInfoNode->FullName = NewFullName;
+    }
+
+    if (Directory && (ShellInfoNode->FullName != NULL) && (ShellInfoNode->FileName != NULL)) {
+      //
+      // don't open the . and .. directories
+      //
+      if (!IsDotOrDotDot (ShellInfoNode->FileName)) {
+        // Open the directory since we need that handle in the next recursion.
+        ShellInfoNode->Status = EfiShellOpenFileByName (ShellInfoNode->FullName, &ShellInfoNode->Handle, EFI_FILE_MODE_READ);
+
+        // recurse with the next part of the pattern
+        Status = ShellSearchHandle (NextFilePatternStart, UnicodeCollation, ShellInfoNode->Handle, FileList, ShellInfoNode, MapName);
+        EfiShellClose (ShellInfoNode->Handle);
+        ShellInfoNode->Handle = NULL;
+
+        if (EFI_ERROR (Status)) {
+          return Status;
+        }
+      }
+
+      continue;
+    }
+
+    //
+    // should be a file
+    //
+
+    //
+    // copy the information we need into a new Node
+    //
+    NewShellNode = InternalDuplicateShellFileInfo (ShellInfoNode, FALSE);
+    if (NewShellNode == NULL) {
+      return EFI_OUT_OF_RESOURCES;
+    }
+
+    //
+    // Add to the returning to use list
+    //
+    InsertTailList (&(*FileList)->Link, &NewShellNode->Link);
+  }
+
+  return EFI_SUCCESS;
+}
+
+/**
   If FileHandle is a directory then the function reads from FileHandle and reads in
   each of the FileInfo structures.  If one of them matches the Pattern's first
   "level" then it opens that handle and calls itself on that handle.
@@ -2383,12 +2740,11 @@ EfiShellGetGuidName (
   @param[in] FilePattern         The FilePattern to check against.
   @param[in] UnicodeCollation    The pointer to EFI_UNICODE_COLLATION_PROTOCOL structure
   @param[in] FileHandle          The FileHandle to start with
-  @param[in, out] FileList       pointer to pointer to list of found files.
+  @param[in, out] FileList       The initialized list to append matching entries to.
   @param[in] ParentNode          The node for the parent. Same file as identified by HANDLE.
   @param[in] MapName             The file system name this file is on.
 
-  @retval EFI_SUCCESS           all files were found and the FileList contains a list.
-  @retval EFI_NOT_FOUND         no files were found
+  @retval EFI_SUCCESS           The search completed. FileList may be empty.
   @retval EFI_OUT_OF_RESOURCES  a memory allocation failed
 **/
 EFI_STATUS
@@ -2405,15 +2761,7 @@ ShellSearchHandle (
   CONST CHAR16         *NextFilePatternStart;
   CHAR16               *CurrentFilePattern;
   EFI_SHELL_FILE_INFO  *ShellInfo;
-  EFI_SHELL_FILE_INFO  *ShellInfoNode;
-  EFI_SHELL_FILE_INFO  *NewShellNode;
-  EFI_FILE_INFO        *FileInfo;
-  BOOLEAN              Directory;
-  CHAR16               *NewFullName;
-  UINTN                Size;
 
-  NewShellNode = NULL;
-  FileInfo     = NULL;
   if (  (FilePattern      == NULL)
      || (UnicodeCollation == NULL)
      || (FileList         == NULL)
@@ -2425,155 +2773,28 @@ ShellSearchHandle (
   ShellInfo          = NULL;
   CurrentFilePattern = NULL;
 
-  if (*FilePattern == L'\\') {
-    FilePattern++;
+  Status = InternalShellSplitFilePattern (FilePattern, &CurrentFilePattern, &NextFilePatternStart);
+  if (EFI_ERROR (Status)) {
+    return Status;
   }
-
-  for ( NextFilePatternStart = FilePattern
-        ; *NextFilePatternStart != CHAR_NULL && *NextFilePatternStart != L'\\'
-        ; NextFilePatternStart++)
-  {
-  }
-
-  CurrentFilePattern = AllocateZeroPool ((NextFilePatternStart-FilePattern+1)*sizeof (CHAR16));
-  if (CurrentFilePattern == NULL) {
-    return EFI_OUT_OF_RESOURCES;
-  }
-
-  StrnCpyS (CurrentFilePattern, NextFilePatternStart-FilePattern+1, FilePattern, NextFilePatternStart-FilePattern);
 
   if (  (CurrentFilePattern[0]   == CHAR_NULL)
      && (NextFilePatternStart[0] == CHAR_NULL)
         )
   {
-    //
-    // we want the parent or root node (if no parent)
-    //
-    if (ParentNode == NULL) {
-      //
-      // We want the root node.  create the node.
-      //
-      FileInfo = FileHandleGetInfo (FileHandle);
-      if (FileInfo != NULL) {
-        NewShellNode = CreateAndPopulateShellFileInfo (
-                         MapName,
-                         EFI_SUCCESS,
-                         L"\\",
-                         FileHandle,
-                         FileInfo
-                         );
-      }
-
-      SHELL_FREE_NON_NULL (FileInfo);
-    } else {
-      //
-      // Add the current parameter FileHandle to the list, then end...
-      //
-      NewShellNode = InternalDuplicateShellFileInfo ((EFI_SHELL_FILE_INFO *)ParentNode, TRUE);
-    }
-
-    if (NewShellNode == NULL) {
-      Status = EFI_OUT_OF_RESOURCES;
-    } else {
-      NewShellNode->Handle = NULL;
-      if (*FileList == NULL) {
-        *FileList = AllocateZeroPool (sizeof (EFI_SHELL_FILE_INFO));
-        InitializeListHead (&((*FileList)->Link));
-      }
-
-      //
-      // Add to the returning to use list
-      //
-      InsertTailList (&(*FileList)->Link, &NewShellNode->Link);
-
-      Status = EFI_SUCCESS;
-    }
+    Status = InternalShellAddParentOrRootNode (FileHandle, FileList, ParentNode, MapName);
   } else {
     Status = EfiShellFindFilesInDir (FileHandle, &ShellInfo);
 
     if (!EFI_ERROR (Status)) {
-      if (StrStr (NextFilePatternStart, L"\\") != NULL) {
-        Directory = TRUE;
-      } else {
-        Directory = FALSE;
-      }
-
-      for ( ShellInfoNode = (EFI_SHELL_FILE_INFO *)GetFirstNode (&ShellInfo->Link)
-            ; !IsNull (&ShellInfo->Link, &ShellInfoNode->Link)
-            ; ShellInfoNode = (EFI_SHELL_FILE_INFO *)GetNextNode (&ShellInfo->Link, &ShellInfoNode->Link)
-            )
-      {
-        if (UnicodeCollation->MetaiMatch (UnicodeCollation, (CHAR16 *)ShellInfoNode->FileName, CurrentFilePattern)) {
-          if ((ShellInfoNode->FullName != NULL) && (StrStr (ShellInfoNode->FullName, L":") == NULL)) {
-            Size        = StrSize (ShellInfoNode->FullName) + StrSize (MapName);
-            NewFullName = AllocateZeroPool (Size);
-            if (NewFullName == NULL) {
-              Status = EFI_OUT_OF_RESOURCES;
-            } else {
-              StrCpyS (NewFullName, Size / sizeof (CHAR16), MapName);
-              StrCatS (NewFullName, Size / sizeof (CHAR16), ShellInfoNode->FullName);
-              FreePool ((VOID *)ShellInfoNode->FullName);
-              ShellInfoNode->FullName = NewFullName;
-            }
-          }
-
-          if (Directory && !EFI_ERROR (Status) && (ShellInfoNode->FullName != NULL) && (ShellInfoNode->FileName != NULL)) {
-            //
-            // should be a directory
-            //
-
-            //
-            // don't open the . and .. directories
-            //
-            if (!IsDotOrDotDot (ShellInfoNode->FileName)) {
-              //
-              //
-              //
-              if (EFI_ERROR (Status)) {
-                break;
-              }
-
-              //
-              // Open the directory since we need that handle in the next recursion.
-              //
-              ShellInfoNode->Status = EfiShellOpenFileByName (ShellInfoNode->FullName, &ShellInfoNode->Handle, EFI_FILE_MODE_READ);
-
-              //
-              // recurse with the next part of the pattern
-              //
-              Status = ShellSearchHandle (NextFilePatternStart, UnicodeCollation, ShellInfoNode->Handle, FileList, ShellInfoNode, MapName);
-              EfiShellClose (ShellInfoNode->Handle);
-              ShellInfoNode->Handle = NULL;
-            }
-          } else if (!EFI_ERROR (Status)) {
-            //
-            // should be a file
-            //
-
-            //
-            // copy the information we need into a new Node
-            //
-            NewShellNode = InternalDuplicateShellFileInfo (ShellInfoNode, FALSE);
-            if (NewShellNode == NULL) {
-              Status = EFI_OUT_OF_RESOURCES;
-            }
-
-            if (*FileList == NULL) {
-              *FileList = AllocateZeroPool (sizeof (EFI_SHELL_FILE_INFO));
-              InitializeListHead (&((*FileList)->Link));
-            }
-
-            //
-            // Add to the returning to use list
-            //
-            InsertTailList (&(*FileList)->Link, &NewShellNode->Link);
-          }
-        }
-
-        if (EFI_ERROR (Status)) {
-          break;
-        }
-      }
+      Status = InternalShellSearchFileList (
+                 CurrentFilePattern,
+                 NextFilePatternStart,
+                 UnicodeCollation,
+                 ShellInfo,
+                 FileList,
+                 MapName
+                 );
 
       if (EFI_ERROR (Status)) {
         EfiShellFreeFileList (&ShellInfo);
@@ -2581,10 +2802,6 @@ ShellSearchHandle (
         Status = EfiShellFreeFileList (&ShellInfo);
       }
     }
-  }
-
-  if ((*FileList == NULL) || ((*FileList != NULL) && IsListEmpty (&(*FileList)->Link))) {
-    Status = EFI_NOT_FOUND;
   }
 
   FreePool (CurrentFilePattern);
@@ -2631,6 +2848,7 @@ EfiShellFindFiles (
   SHELL_FILE_HANDLE         RootFileHandle;
   CHAR16                    *MapName;
   UINTN                     Count;
+  BOOLEAN                   NewFileList;
 
   if (  (FilePattern      == NULL)
      || (FileList         == NULL)
@@ -2640,6 +2858,7 @@ EfiShellFindFiles (
     return (EFI_INVALID_PARAMETER);
   }
 
+  NewFileList    = FALSE;
   Status         = EFI_SUCCESS;
   RootDevicePath = NULL;
   RootFileHandle = NULL;
@@ -2661,26 +2880,54 @@ EfiShellFindFiles (
   MapName = StrnCatGrow (&MapName, NULL, PatternCopy, Count);
   if (MapName == NULL) {
     Status = EFI_OUT_OF_RESOURCES;
-  } else {
-    RootDevicePath = EfiShellGetDevicePathFromFilePath (PatternCopy);
-    if (RootDevicePath == NULL) {
-      Status = EFI_INVALID_PARAMETER;
-    } else {
-      Status = EfiShellOpenRoot (RootDevicePath, &RootFileHandle);
-      if (!EFI_ERROR (Status)) {
-        for ( PatternCurrentLocation = PatternCopy
-              ; *PatternCurrentLocation != ':'
-              ; PatternCurrentLocation++)
-        {
-        }
+    goto Exit;
+  }
 
-        PatternCurrentLocation++;
-        Status = ShellSearchHandle (PatternCurrentLocation, gUnicodeCollation, RootFileHandle, FileList, NULL, MapName);
-        EfiShellClose (RootFileHandle);
-      }
+  RootDevicePath = EfiShellGetDevicePathFromFilePath (PatternCopy);
+  if (RootDevicePath == NULL) {
+    Status = EFI_INVALID_PARAMETER;
+    goto Exit;
+  }
 
-      FreePool (RootDevicePath);
+  Status = EfiShellOpenRoot (RootDevicePath, &RootFileHandle);
+  if (EFI_ERROR (Status)) {
+    goto Exit;
+  }
+
+  for ( PatternCurrentLocation = PatternCopy
+        ; *PatternCurrentLocation != ':'
+        ; PatternCurrentLocation++)
+  {
+  }
+
+  PatternCurrentLocation++;
+  if (*FileList == NULL) {
+    *FileList = AllocateZeroPool (sizeof (EFI_SHELL_FILE_INFO));
+    if (*FileList == NULL) {
+      Status = EFI_OUT_OF_RESOURCES;
+      goto Exit;
     }
+
+    InitializeListHead (&((*FileList)->Link));
+    NewFileList = TRUE;
+  }
+
+  Status = ShellSearchHandle (PatternCurrentLocation, gUnicodeCollation, RootFileHandle, FileList, NULL, MapName);
+  if (!EFI_ERROR (Status) && IsListEmpty (&(*FileList)->Link)) {
+    Status = EFI_NOT_FOUND;
+  }
+
+Exit:
+  if (RootFileHandle != NULL) {
+    EfiShellClose (RootFileHandle);
+  }
+
+  if (NewFileList && IsListEmpty (&(*FileList)->Link)) {
+    EfiShellFreeFileList (FileList);
+  }
+
+  if (RootDevicePath != NULL) {
+    FreePool (RootDevicePath);
   }
 
   SHELL_FREE_NON_NULL (PatternCopy);
@@ -2793,167 +3040,6 @@ EfiShellOpenFileList (
 }
 
 /**
-  Gets the environment variable and Attributes, or list of environment variables.  Can be
-  used instead of GetEnv().
-
-  This function returns the current value of the specified environment variable and
-  the Attributes. If no variable name was specified, then all of the known
-  variables will be returned.
-
-  @param[in] Name               A pointer to the environment variable name. If Name is NULL,
-                                then the function will return all of the defined shell
-                                environment variables. In the case where multiple environment
-                                variables are being returned, each variable will be terminated
-                                by a NULL, and the list will be terminated by a double NULL.
-  @param[out] Attributes        If not NULL, a pointer to the returned attributes bitmask for
-                                the environment variable. In the case where Name is NULL, and
-                                multiple environment variables are being returned, Attributes
-                                is undefined.
-
-  @retval NULL                  The environment variable doesn't exist.
-  @return                       A non-NULL value points to the variable's value. The returned
-                                pointer does not need to be freed by the caller.
-**/
-CONST CHAR16 *
-EFIAPI
-EfiShellGetEnvEx (
-  IN  CONST CHAR16  *Name,
-  OUT       UINT32  *Attributes OPTIONAL
-  )
-{
-  EFI_STATUS    Status;
-  VOID          *Buffer;
-  UINTN         Size;
-  ENV_VAR_LIST  *Node;
-  CHAR16        *CurrentWriteLocation;
-
-  Size   = 0;
-  Buffer = NULL;
-
-  if (Name == NULL) {
-    //
-    // Build the semi-colon delimited list. (2 passes)
-    //
-    for ( Node = (ENV_VAR_LIST *)GetFirstNode (&gShellEnvVarList.Link)
-          ; !IsNull (&gShellEnvVarList.Link, &Node->Link)
-          ; Node = (ENV_VAR_LIST *)GetNextNode (&gShellEnvVarList.Link, &Node->Link)
-          )
-    {
-      if (Node->Key == NULL) {
-        ASSERT (FALSE);
-        continue;
-      }
-
-      Size += StrSize (Node->Key);
-    }
-
-    Size += 2*sizeof (CHAR16);
-
-    Buffer = AllocateZeroPool (Size);
-    if (Buffer == NULL) {
-      return (NULL);
-    }
-
-    CurrentWriteLocation = (CHAR16 *)Buffer;
-
-    for ( Node = (ENV_VAR_LIST *)GetFirstNode (&gShellEnvVarList.Link)
-          ; !IsNull (&gShellEnvVarList.Link, &Node->Link)
-          ; Node = (ENV_VAR_LIST *)GetNextNode (&gShellEnvVarList.Link, &Node->Link)
-          )
-    {
-      ASSERT (Node->Key != NULL);
-      StrCpyS (
-        CurrentWriteLocation,
-        (Size)/sizeof (CHAR16) - (CurrentWriteLocation - ((CHAR16 *)Buffer)),
-        Node->Key
-        );
-      CurrentWriteLocation += StrLen (CurrentWriteLocation) + 1;
-    }
-  } else {
-    //
-    // We are doing a specific environment variable
-    //
-    Status = ShellFindEnvVarInList (Name, (CHAR16 **)&Buffer, &Size, Attributes);
-
-    if (EFI_ERROR (Status)) {
-      //
-      // get the size we need for this EnvVariable
-      //
-      Status = SHELL_GET_ENVIRONMENT_VARIABLE_AND_ATTRIBUTES (Name, Attributes, &Size, Buffer);
-      if (Status == EFI_BUFFER_TOO_SMALL) {
-        //
-        // Allocate the space and recall the get function
-        //
-        Buffer = AllocateZeroPool (Size);
-        if (Buffer == NULL) {
-          return NULL;
-        }
-
-        Status = SHELL_GET_ENVIRONMENT_VARIABLE_AND_ATTRIBUTES (Name, Attributes, &Size, Buffer);
-      }
-
-      //
-      // we didn't get it (might not exist)
-      // free the memory if we allocated any and return NULL
-      //
-      if (EFI_ERROR (Status)) {
-        if (Buffer != NULL) {
-          FreePool (Buffer);
-        }
-
-        return (NULL);
-      } else {
-        //
-        // If we did not find the environment variable in the gShellEnvVarList
-        // but get it from UEFI variable storage successfully then we need update
-        // the gShellEnvVarList.
-        //
-        ShellFreeEnvVarList ();
-        Status = ShellInitEnvVarList ();
-        ASSERT (Status == EFI_SUCCESS);
-      }
-    }
-  }
-
-  //
-  // return the buffer
-  //
-  return (AddBufferToFreeList (Buffer));
-}
-
-/**
-  Gets either a single or list of environment variables.
-
-  If name is not NULL then this function returns the current value of the specified
-  environment variable.
-
-  If Name is NULL, then a list of all environment variable names is returned.  Each is a
-  NULL terminated string with a double NULL terminating the list.
-
-  @param Name                   A pointer to the environment variable name.  If
-                                Name is NULL, then the function will return all
-                                of the defined shell environment variables.  In
-                                the case where multiple environment variables are
-                                being returned, each variable will be terminated by
-                                a NULL, and the list will be terminated by a double
-                                NULL.
-
-  @retval !=NULL                A pointer to the returned string.
-                                The returned pointer does not need to be freed by the caller.
-
-  @retval NULL                  The environment variable doesn't exist or there are
-                                no environment variables.
-**/
-CONST CHAR16 *
-EFIAPI
-EfiShellGetEnv (
-  IN CONST CHAR16  *Name
-  )
-{
-  return (EfiShellGetEnvEx (Name, NULL));
-}
-
-/**
   Internal variable setting function.  Allows for setting of the read only variables.
 
   @param Name                   Points to the NULL-terminated environment variable name.
@@ -2974,25 +3060,30 @@ InternalEfiShellSetEnv (
 
   if ((Value == NULL) || (StrLen (Value) == 0)) {
     Status = SHELL_DELETE_ENVIRONMENT_VARIABLE (Name);
-    if (!EFI_ERROR (Status)) {
-      ShellRemvoeEnvVarFromList (Name);
+    if (EFI_ERROR (Status)) {
+      return Status;
     }
-  } else {
-    SHELL_DELETE_ENVIRONMENT_VARIABLE (Name);
-    Status = ShellAddEnvVarToList (
-               Name,
-               Value,
-               StrSize (Value),
-               EFI_VARIABLE_BOOTSERVICE_ACCESS | (Volatile ? 0 : EFI_VARIABLE_NON_VOLATILE)
-               );
-    if (!EFI_ERROR (Status)) {
-      Status = Volatile
-             ? SHELL_SET_ENVIRONMENT_VARIABLE_V (Name, StrSize (Value) - sizeof (CHAR16), Value)
-             : SHELL_SET_ENVIRONMENT_VARIABLE_NV (Name, StrSize (Value) - sizeof (CHAR16), Value);
-      if (EFI_ERROR (Status)) {
-        ShellRemvoeEnvVarFromList (Name);
-      }
-    }
+
+    ShellRemoveEnvVarFromList (Name);
+    return Status;
+  }
+
+  SHELL_DELETE_ENVIRONMENT_VARIABLE (Name);
+  Status = ShellAddEnvVarToList (
+             Name,
+             Value,
+             StrSize (Value),
+             EFI_VARIABLE_BOOTSERVICE_ACCESS | (Volatile ? 0 : EFI_VARIABLE_NON_VOLATILE)
+             );
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  Status = Volatile
+          ? SHELL_SET_ENVIRONMENT_VARIABLE_V (Name, StrSize (Value) - sizeof (CHAR16), Value)
+          : SHELL_SET_ENVIRONMENT_VARIABLE_NV (Name, StrSize (Value) - sizeof (CHAR16), Value);
+  if (EFI_ERROR (Status)) {
+    ShellRemoveEnvVarFromList (Name);
   }
 
   return Status;
@@ -3076,27 +3167,27 @@ EfiShellGetCurDir (
   UINTN           Size;
   SHELL_MAP_LIST  *MapListItem;
 
-  if (!IsListEmpty (&gShellMapList.Link)) {
-    //
-    // if parameter is NULL, use current
-    //
-    if (FileSystemMapping == NULL) {
-      return (EfiShellGetEnv (L"cwd"));
-    } else {
-      Size         = 0;
-      PathToReturn = NULL;
-      MapListItem  = ShellCommandFindMapItem (FileSystemMapping);
-      if (MapListItem != NULL) {
-        ASSERT ((PathToReturn == NULL && Size == 0) || (PathToReturn != NULL));
-        PathToReturn = StrnCatGrow (&PathToReturn, &Size, MapListItem->MapName, 0);
-        PathToReturn = StrnCatGrow (&PathToReturn, &Size, MapListItem->CurrentDirectoryPath, 0);
-      }
-    }
-
-    return (AddBufferToFreeList (PathToReturn));
-  } else {
-    return (NULL);
+  if (IsListEmpty (&gShellMapList.Link)) {
+    return NULL;
   }
+
+  //
+  // if parameter is NULL, use current
+  //
+  if (FileSystemMapping == NULL) {
+    return (EfiShellGetEnv (L"cwd"));
+  }
+
+  Size         = 0;
+  PathToReturn = NULL;
+  MapListItem  = ShellCommandFindMapItem (FileSystemMapping);
+  if (MapListItem != NULL) {
+    ASSERT ((PathToReturn == NULL && Size == 0) || (PathToReturn != NULL));
+    PathToReturn = StrnCatGrow (&PathToReturn, &Size, MapListItem->MapName, 0);
+    PathToReturn = StrnCatGrow (&PathToReturn, &Size, MapListItem->CurrentDirectoryPath, 0);
+  }
+
+  return (AddBufferToFreeList (PathToReturn));
 }
 
 /**
@@ -3328,31 +3419,31 @@ EfiShellGetHelpText (
 
   if (ManFileName != NULL) {
     return (ProcessManFile (ManFileName, Command, Sections, NULL, HelpText));
-  } else {
-    if (  (StrLen (Command) > 4)
-       && ((Command[StrLen (Command)-1] == L'i') || (Command[StrLen (Command)-1] == L'I'))
-       && ((Command[StrLen (Command)-2] == L'f') || (Command[StrLen (Command)-2] == L'F'))
-       && ((Command[StrLen (Command)-3] == L'e') || (Command[StrLen (Command)-3] == L'E'))
-       && (Command[StrLen (Command)-4] == L'.')
-          )
-    {
-      FixCommand = AllocateZeroPool (StrSize (Command) - 4 * sizeof (CHAR16));
-      if (FixCommand == NULL) {
-        return EFI_OUT_OF_RESOURCES;
-      }
+  }
 
-      StrnCpyS (
-        FixCommand,
-        (StrSize (Command) - 4 * sizeof (CHAR16))/sizeof (CHAR16),
-        Command,
-        StrLen (Command)-4
-        );
-      Status = ProcessManFile (FixCommand, FixCommand, Sections, NULL, HelpText);
-      FreePool (FixCommand);
-      return Status;
-    } else {
-      return (ProcessManFile (Command, Command, Sections, NULL, HelpText));
+  if (  (StrLen (Command) > 4)
+     && ((Command[StrLen (Command)-1] == L'i') || (Command[StrLen (Command)-1] == L'I'))
+     && ((Command[StrLen (Command)-2] == L'f') || (Command[StrLen (Command)-2] == L'F'))
+     && ((Command[StrLen (Command)-3] == L'e') || (Command[StrLen (Command)-3] == L'E'))
+     && (Command[StrLen (Command)-4] == L'.')
+        )
+  {
+    FixCommand = AllocateZeroPool (StrSize (Command) - 4 * sizeof (CHAR16));
+    if (FixCommand == NULL) {
+      return EFI_OUT_OF_RESOURCES;
     }
+
+    StrnCpyS (
+      FixCommand,
+      (StrSize (Command) - 4 * sizeof (CHAR16))/sizeof (CHAR16),
+      Command,
+      StrLen (Command)-4
+      );
+    Status = ProcessManFile (FixCommand, FixCommand, Sections, NULL, HelpText);
+    FreePool (FixCommand);
+    return Status;
+  } else {
+    return (ProcessManFile (Command, Command, Sections, NULL, HelpText));
   }
 }
 
@@ -3901,24 +3992,22 @@ CleanUpShellProtocol (
 {
   SHELL_PROTOCOL_HANDLE_LIST  *Node2;
 
-  //
-  // if we need to restore old protocols...
-  //
-  if (!IsListEmpty (&ShellInfoObject.OldShellList.Link)) {
-    for (Node2 = (SHELL_PROTOCOL_HANDLE_LIST *)GetFirstNode (&ShellInfoObject.OldShellList.Link)
-         ; !IsListEmpty (&ShellInfoObject.OldShellList.Link)
-         ; Node2 = (SHELL_PROTOCOL_HANDLE_LIST *)GetFirstNode (&ShellInfoObject.OldShellList.Link)
-         )
-    {
-      RemoveEntryList (&Node2->Link);
-      gBS->ReinstallProtocolInterface (Node2->Handle, &gEfiShellProtocolGuid, NewShell, Node2->Interface);
-      FreePool (Node2);
-    }
-  } else {
+  if (IsListEmpty (&ShellInfoObject.OldShellList.Link)) {
     //
-    // no need to restore
+    // no need to restore old protocols
     //
     gBS->UninstallProtocolInterface (gImageHandle, &gEfiShellProtocolGuid, NewShell);
+    return EFI_SUCCESS;
+  }
+
+  for (Node2 = (SHELL_PROTOCOL_HANDLE_LIST *)GetFirstNode (&ShellInfoObject.OldShellList.Link)
+       ; !IsListEmpty (&ShellInfoObject.OldShellList.Link)
+       ; Node2 = (SHELL_PROTOCOL_HANDLE_LIST *)GetFirstNode (&ShellInfoObject.OldShellList.Link)
+       )
+  {
+    RemoveEntryList (&Node2->Link);
+    gBS->ReinstallProtocolInterface (Node2->Handle, &gEfiShellProtocolGuid, NewShell, Node2->Interface);
+    FreePool (Node2);
   }
 
   return EFI_SUCCESS;
