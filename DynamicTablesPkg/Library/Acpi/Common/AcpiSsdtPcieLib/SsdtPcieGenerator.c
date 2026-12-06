@@ -3,6 +3,7 @@
 
   Copyright (c) 2021 - 2022, Arm Limited. All rights reserved.<BR>
   Copyright (C) 2025 Advanced Micro Devices, Inc. All rights reserved.
+  Copyright (c) 2026, Google LLC. All rights reserved.<BR>
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 
@@ -10,6 +11,7 @@
   - PCI Firmware Specification - Revision 3.0
   - ACPI 6.4 specification:
    - s6.2.13 "_PRT (PCI Routing Table)"
+   - s6.2.14 "_PXM (Proximity)"
    - s6.1.1 "_ADR (Address)"
   - linux kernel code
   - Arm Base Boot Requirements v1.0
@@ -28,6 +30,7 @@
 #include <ConfigurationManagerObject.h>
 #include <ConfigurationManagerHelper.h>
 #include <Library/AcpiHelperLib.h>
+#include <Library/CmObjHelperLib.h>
 #include <Library/TableHelperLib.h>
 #include <Library/AmlLib/AmlLib.h>
 #include <Library/SsdtPcieSupportLib.h>
@@ -49,6 +52,7 @@ Requirements:
   - EArchCommonObjPciAddressMapInfo
   - EArchCommonObjPciInterruptMapInfo
   - EArchCommonObjPciRootPortInfo (OPTIONAL)
+  - EArchCommonObjProximityDomainInfo (OPTIONAL)
 */
 
 /** This macro expands to a function that retrieves the cross-CM-object-
@@ -206,28 +210,35 @@ MappingTableAdd (
     Name (_CID, EISAID ("PNP0A03"))   // Compatible PCI Root Bridge
     Name (_SEG, <Pci segment group>)  // PCI Segment Group number
     Name (_BBN, <Bus number>)         // PCI Base Bus Number
+    Name (_PXM, <Proximity domain>)   // Proximity domain (optional)
     Name (_CCA, 1)                    // Initially mark the PCI coherent
 
+  @param [in]       CfgMgrProtocol  Pointer to the Configuration Manager
+                                    Protocol interface.
   @param [in]       PciInfo         Pci device information.
   @param [in]       Uid             Unique Id of the Pci device.
   @param [in, out]  PciNode         Pci node to amend.
 
   @retval EFI_SUCCESS            Success.
   @retval EFI_INVALID_PARAMETER  Invalid parameter.
+  @retval EFI_NOT_FOUND          Could not find proximity domain information.
   @retval EFI_OUT_OF_RESOURCES   Failed to allocate memory.
 **/
 STATIC
 EFI_STATUS
 EFIAPI
 GeneratePciDeviceInfo (
-  IN      CONST CM_ARCH_COMMON_PCI_CONFIG_SPACE_INFO  *PciInfo,
-  IN            UINT32                                Uid,
-  IN  OUT       AML_OBJECT_NODE_HANDLE                PciNode
+  IN      CONST EDKII_CONFIGURATION_MANAGER_PROTOCOL  *CONST  CfgMgrProtocol,
+  IN      CONST CM_ARCH_COMMON_PCI_CONFIG_SPACE_INFO          *PciInfo,
+  IN            UINT32                                        Uid,
+  IN  OUT       AML_OBJECT_NODE_HANDLE                        PciNode
   )
 {
   EFI_STATUS  Status;
   UINT32      EisaId;
+  UINT32      ProximityDomain;
 
+  ASSERT (CfgMgrProtocol != NULL);
   ASSERT (PciInfo != NULL);
   ASSERT (PciNode != NULL);
 
@@ -286,6 +297,36 @@ GeneratePciDeviceInfo (
   if (EFI_ERROR (Status)) {
     ASSERT (0);
     return Status;
+  }
+
+  if (PciInfo->ProximityDomainToken != CM_NULL_TOKEN) {
+    Status = GetProximityDomainId (
+               CfgMgrProtocol,
+               0,
+               PciInfo->ProximityDomainToken,
+               &ProximityDomain
+               );
+    if (EFI_ERROR (Status)) {
+      DEBUG ((
+        DEBUG_ERROR,
+        "ERROR: SSDT-PCI: Failed to get Proximity Domain. Status = %r\n",
+        Status
+        ));
+      ASSERT_EFI_ERROR (Status);
+      return Status;
+    }
+
+    // ASL: Name (_PXM, <Proximity domain>)
+    Status = AmlCodeGenNameInteger (
+               "_PXM",
+               ProximityDomain,
+               PciNode,
+               NULL
+               );
+    if (EFI_ERROR (Status)) {
+      ASSERT (0);
+      return Status;
+    }
   }
 
   // ASL: Name (_CCA, 1)
@@ -796,32 +837,43 @@ GeneratePciCrs (
         break;
 
       case PCI_SS_M32:
-        ASSERT ((AddrMapInfo->PciAddress & ~MAX_UINT32) == 0);
-        ASSERT (((AddrMapInfo->PciAddress + AddrMapInfo->AddressSize - 1) & ~MAX_UINT32) == 0);
-        ASSERT (((Translation ? AddrMapInfo->CpuAddress - AddrMapInfo->PciAddress : 0) & ~MAX_UINT32) == 0);
-        ASSERT ((AddrMapInfo->AddressSize & ~MAX_UINT32) == 0);
+        if ((AddrMapInfo->AddressSize == 0) ||
+            (AddrMapInfo->PciAddress > MAX_UINT32) ||
+            ((AddrMapInfo->AddressSize - 1) >
+             (MAX_UINT32 - AddrMapInfo->PciAddress)))
+        {
+          Status = EFI_INVALID_PARAMETER;
+          break;
+        }
 
-        Status = AmlCodeGenRdDWordMemory (
-                   FALSE,
-                   IsPosDecode,
-                   TRUE,
-                   TRUE,
-                   AmlMemoryCacheable,
-                   TRUE,
-                   0,
-                   (UINT32)(AddrMapInfo->PciAddress),
-                   (UINT32)(AddrMapInfo->PciAddress + AddrMapInfo->AddressSize - 1),
-                   (UINT32)(Translation ? AddrMapInfo->CpuAddress - AddrMapInfo->PciAddress : 0),
-                   (UINT32)(AddrMapInfo->AddressSize),
-                   0,
-                   NULL,
-                   AmlAddressRangeMemory,
-                   TRUE,
-                   CrsNode,
-                   NULL
-                   );
-        break;
+        // Use the QWord descriptor of PCI_SS_M64 if the range length or the
+        // translation offset does not fit the DWord descriptor.
+        if ((AddrMapInfo->AddressSize <= MAX_UINT32) &&
+            ((AddrMapInfo->CpuAddress - AddrMapInfo->PciAddress) <= MAX_UINT32))
+        {
+          Status = AmlCodeGenRdDWordMemory (
+                     FALSE,
+                     IsPosDecode,
+                     TRUE,
+                     TRUE,
+                     AmlMemoryCacheable,
+                     TRUE,
+                     0,
+                     (UINT32)(AddrMapInfo->PciAddress),
+                     (UINT32)(AddrMapInfo->PciAddress + AddrMapInfo->AddressSize - 1),
+                     (UINT32)(Translation ? AddrMapInfo->CpuAddress - AddrMapInfo->PciAddress : 0),
+                     (UINT32)(AddrMapInfo->AddressSize),
+                     0,
+                     NULL,
+                     AmlAddressRangeMemory,
+                     TRUE,
+                     CrsNode,
+                     NULL
+                     );
+          break;
+        }
 
+      // Fall through.
       case PCI_SS_M64:
         Status = AmlCodeGenRdQWordMemory (
                    FALSE,
@@ -868,31 +920,43 @@ GeneratePciCrs (
                    );
         break;
       case PCI_SS_M32_UC:
-        ASSERT ((AddrMapInfo->PciAddress & ~MAX_UINT32) == 0);
-        ASSERT (((AddrMapInfo->PciAddress + AddrMapInfo->AddressSize - 1) & ~MAX_UINT32) == 0);
-        ASSERT (((Translation ? AddrMapInfo->CpuAddress - AddrMapInfo->PciAddress : 0) & ~MAX_UINT32) == 0);
-        ASSERT ((AddrMapInfo->AddressSize & ~MAX_UINT32) == 0);
+        if ((AddrMapInfo->AddressSize == 0) ||
+            (AddrMapInfo->PciAddress > MAX_UINT32) ||
+            ((AddrMapInfo->AddressSize - 1) >
+             (MAX_UINT32 - AddrMapInfo->PciAddress)))
+        {
+          Status = EFI_INVALID_PARAMETER;
+          break;
+        }
 
-        Status = AmlCodeGenRdDWordMemory (
-                   FALSE,
-                   IsPosDecode,
-                   TRUE,
-                   TRUE,
-                   AmlMemoryNonCacheable,
-                   TRUE,
-                   0,
-                   (UINT32)(AddrMapInfo->PciAddress),
-                   (UINT32)(AddrMapInfo->PciAddress + AddrMapInfo->AddressSize - 1),
-                   (UINT32)(Translation ? AddrMapInfo->CpuAddress - AddrMapInfo->PciAddress : 0),
-                   (UINT32)(AddrMapInfo->AddressSize),
-                   0,
-                   NULL,
-                   AmlAddressRangeMemory,
-                   TRUE,
-                   CrsNode,
-                   NULL
-                   );
-        break;
+        // Use the QWord descriptor of PCI_SS_M64_UC if the range length or the
+        // translation offset does not fit the DWord descriptor.
+        if ((AddrMapInfo->AddressSize <= MAX_UINT32) &&
+            ((AddrMapInfo->CpuAddress - AddrMapInfo->PciAddress) <= MAX_UINT32))
+        {
+          Status = AmlCodeGenRdDWordMemory (
+                     FALSE,
+                     IsPosDecode,
+                     TRUE,
+                     TRUE,
+                     AmlMemoryNonCacheable,
+                     TRUE,
+                     0,
+                     (UINT32)(AddrMapInfo->PciAddress),
+                     (UINT32)(AddrMapInfo->PciAddress + AddrMapInfo->AddressSize - 1),
+                     (UINT32)(Translation ? AddrMapInfo->CpuAddress - AddrMapInfo->PciAddress : 0),
+                     (UINT32)(AddrMapInfo->AddressSize),
+                     0,
+                     NULL,
+                     AmlAddressRangeMemory,
+                     TRUE,
+                     CrsNode,
+                     NULL
+                     );
+          break;
+        }
+
+      // Fall through.
       case PCI_SS_M64_UC:
         Status = AmlCodeGenRdQWordMemory (
                    FALSE,
@@ -1110,7 +1174,7 @@ GeneratePciDevice (
   }
 
   // Populate the PCIx node with some Id values.
-  Status = GeneratePciDeviceInfo (PciInfo, Uid, PciNode);
+  Status = GeneratePciDeviceInfo (CfgMgrProtocol, PciInfo, Uid, PciNode);
   if (EFI_ERROR (Status)) {
     ASSERT (0);
     return Status;

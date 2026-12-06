@@ -3,6 +3,7 @@
 
   Copyright (c) 2019 - 2026, Arm Limited. All rights reserved.<BR>
   Copyright (C) 2023 - 2026, Advanced Micro Devices, Inc. All rights reserved.<BR>
+  Copyright (c) 2026, Google LLC. All rights reserved.<BR>
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
@@ -413,6 +414,29 @@ EFIAPI
 AmlDeviceOpUpdateName (
   IN  AML_OBJECT_NODE_HANDLE  DeviceOpNode,
   IN  CONST CHAR8             *NewNameString
+  );
+
+/** Get an integer value defined by a NameOp object node.
+
+  The NameOpNode must contain an integer (Byte/Word/DWord/QWord/Zero/One).
+  AML_ONES_OP is not supported.
+
+  @ingroup UserApis
+
+  @param  [in]  NameOpNode   NameOp object node.
+                             Must have an OpCode=AML_NAME_OP, SubOpCode=0.
+                             NameOp object nodes are defined in ASL
+                             using the "Name ()" function.
+  @param  [out] OutInt       Pointer holding the integer value.
+
+  @retval EFI_SUCCESS             The function completed successfully.
+  @retval EFI_INVALID_PARAMETER   Invalid parameter.
+**/
+EFI_STATUS
+EFIAPI
+AmlNameOpGetInteger (
+  IN  AML_OBJECT_NODE_HANDLE  NameOpNode,
+  OUT UINT64                  *OutInt
   );
 
 /** Update an integer value defined by a NameOp object node.
@@ -1186,6 +1210,130 @@ AmlCodeGenDefinitionBlock (
   IN  CONST CHAR8                 *OemTableId,
   IN        UINT32                OemRevision,
   OUT       AML_ROOT_NODE_HANDLE  *NewRootNode
+  );
+
+/** Create an SCMI PCC transport property.
+
+  The property contains the revision, transport count, and an initially empty
+  list of transport descriptors.
+
+  It generates the following ASL package:
+    Package () {
+      "arm-arml0001-transport-pcc",
+      Package () {
+        Revision,
+        TransportCount
+      }
+    }
+
+  @ingroup CodeGenApis
+
+  @param [in]  Revision           SCMI Device Properties revision.
+  @param [in]  TransportCount     Number of PCC transport descriptors.
+  @param [in]  PropertiesNode     SCMI Device Properties Package.
+  @param [out] TransportListNode  Package receiving transport descriptors.
+
+  @retval EFI_SUCCESS            Success.
+  @retval EFI_INVALID_PARAMETER  A parameter is invalid.
+  @retval EFI_OUT_OF_RESOURCES   Failed to allocate memory.
+**/
+EFI_STATUS
+EFIAPI
+AmlCodeGenScmiPccTransportProperty (
+  IN  UINT64                  Revision,
+  IN  UINT64                  TransportCount,
+  IN  AML_OBJECT_NODE_HANDLE  PropertiesNode,
+  OUT AML_OBJECT_NODE_HANDLE  *TransportListNode
+  );
+
+/** Add a PCC transport descriptor to an SCMI transport property.
+
+  It appends the following ASL package to the transport list:
+    Package () {
+      PccSubspaceId,
+      TransportUid,
+      Flags
+    }
+
+  @ingroup CodeGenApis
+
+  @param [in] PccSubspaceId     PCCT subspace identifier.
+  @param [in] TransportUid      SCMI transport UID.
+  @param [in] Flags             SCMI PCC transport flags.
+  @param [in] TransportListNode Package receiving the descriptor.
+
+  @retval EFI_SUCCESS            Success.
+  @retval EFI_INVALID_PARAMETER  A parameter is invalid.
+  @retval EFI_OUT_OF_RESOURCES   Failed to allocate memory.
+**/
+EFI_STATUS
+EFIAPI
+AmlAddScmiPccTransportDescriptor (
+  IN UINT64                  PccSubspaceId,
+  IN UINT64                  TransportUid,
+  IN UINT64                  Flags,
+  IN AML_OBJECT_NODE_HANDLE  TransportListNode
+  );
+
+/** Create an SCMI protocol property.
+
+  The property contains the revision, an initially empty exclusive transport
+  package, and the empty revision 1 protocol association package.
+
+  It generates the following ASL package:
+    Package () {
+      PropertyName,
+      Package () {
+        Revision,
+        Package () {},
+        Package () {}
+      }
+    }
+
+  @ingroup CodeGenApis
+
+  @param [in]  PropertyName           SCMI protocol property name.
+  @param [in]  Revision               SCMI Device Properties revision.
+  @param [in]  PropertiesNode         SCMI Device Properties Package.
+  @param [out] ExclusiveTransportNode Package receiving exclusive transports.
+
+  @retval EFI_SUCCESS            Success.
+  @retval EFI_INVALID_PARAMETER  A parameter is invalid.
+  @retval EFI_OUT_OF_RESOURCES   Failed to allocate memory.
+**/
+EFI_STATUS
+EFIAPI
+AmlCodeGenScmiProtocolProperty (
+  IN  CONST CHAR8                   *PropertyName,
+  IN        UINT64                  Revision,
+  IN        AML_OBJECT_NODE_HANDLE  PropertiesNode,
+  OUT       AML_OBJECT_NODE_HANDLE  *ExclusiveTransportNode
+  );
+
+/** Add an exclusive transport descriptor to an SCMI protocol property.
+
+  It appends the following ASL package to the exclusive transport list:
+    Package () {
+      TransportUid,
+      Flags
+    }
+
+  @ingroup CodeGenApis
+
+  @param [in] TransportUid           SCMI transport UID.
+  @param [in] Flags                  Reserved transport flags.
+  @param [in] ExclusiveTransportNode Package receiving the descriptor.
+
+  @retval EFI_SUCCESS            Success.
+  @retval EFI_INVALID_PARAMETER  A parameter is invalid.
+  @retval EFI_OUT_OF_RESOURCES   Failed to allocate memory.
+**/
+EFI_STATUS
+EFIAPI
+AmlAddScmiProtocolTransportDescriptor (
+  IN UINT64                  TransportUid,
+  IN UINT64                  Flags,
+  IN AML_OBJECT_NODE_HANDLE  ExclusiveTransportNode
   );
 
 /** AML code generation for a Name object node, containing a String.
