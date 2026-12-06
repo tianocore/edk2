@@ -429,6 +429,10 @@ CoreDispatcher (
              &DxeDispatchEvent
              );
   if (EFI_ERROR (Status)) {
+    //
+    // Set gDispatcherRunning to FALSE so that the dispatcher can be called again.
+    //
+    gDispatcherRunning = FALSE;
     PERF_FUNCTION_END ();
     return Status;
   }
