@@ -18,8 +18,8 @@ for use on any system, including desktop, server, and small embedded systems.
   In UEFI/EDKII environment, Redfish project consumes jansson to achieve JSON
 operations.
 
-* Jansson version on edk2: 2.13.1, API reference is on the below URL,
-  https://jansson.readthedocs.io/en/2.13/apiref.html
+* Jansson version on edk2: 2.14, API reference is on the below URL,
+  https://jansson.readthedocs.io/en/latest/apiref.html
 
 * EDKII jansson library wrapper:
    - JsonLib.h:
