@@ -229,6 +229,7 @@ IpmiBlobTransferSendIpmi (
   @retval Other                  An error occurred
 **/
 EFI_STATUS
+EFIAPI
 IpmiBlobTransferGetCount (
   OUT UINT32  *Count
   );
@@ -243,6 +244,7 @@ IpmiBlobTransferGetCount (
   @retval Other                      An error occurred
 **/
 EFI_STATUS
+EFIAPI
 IpmiBlobTransferEnumerate (
   IN  UINT32  BlobIndex,
   OUT CHAR8   *BlobId
@@ -266,6 +268,7 @@ IpmiBlobTransferEnumerate (
   @retval Other                      An error occurred
 **/
 EFI_STATUS
+EFIAPI
 IpmiBlobTransferOpen (
   IN  CHAR8   *BlobId,
   IN  UINT16  Flags,
@@ -285,6 +288,7 @@ IpmiBlobTransferOpen (
   @retval Other                      An error occurred
 **/
 EFI_STATUS
+EFIAPI
 IpmiBlobTransferRead (
   IN  UINT16  SessionId,
   IN  UINT32  Offset,
@@ -305,6 +309,7 @@ IpmiBlobTransferRead (
   @retval Other                      An error occurred
 **/
 EFI_STATUS
+EFIAPI
 IpmiBlobTransferWrite (
   IN  UINT16  SessionId,
   IN  UINT32  Offset,
@@ -323,6 +328,7 @@ IpmiBlobTransferWrite (
   @retval Other                      An error occurred
 **/
 EFI_STATUS
+EFIAPI
 IpmiBlobTransferCommit (
   IN  UINT16  SessionId,
   IN  UINT8   CommitDataLength,
@@ -338,6 +344,7 @@ IpmiBlobTransferCommit (
   @retval Other                      An error occurred
 **/
 EFI_STATUS
+EFIAPI
 IpmiBlobTransferClose (
   IN  UINT16  SessionId
   );
@@ -351,6 +358,7 @@ IpmiBlobTransferClose (
   @retval Other                      An error occurred
 **/
 EFI_STATUS
+EFIAPI
 IpmiBlobTransferDelete (
   IN  CHAR8  *BlobId
   );
@@ -368,6 +376,7 @@ IpmiBlobTransferDelete (
   @retval Other                      An error occurred
 **/
 EFI_STATUS
+EFIAPI
 IpmiBlobTransferStat (
   IN  CHAR8   *BlobId,
   OUT UINT16  *BlobState,
@@ -389,6 +398,7 @@ IpmiBlobTransferStat (
   @retval Other                      An error occurred
 **/
 EFI_STATUS
+EFIAPI
 IpmiBlobTransferSessionStat (
   IN  UINT16  SessionId,
   OUT UINT16  *BlobState,
@@ -409,6 +419,7 @@ IpmiBlobTransferSessionStat (
   @retval Other                      An error occurred
 **/
 EFI_STATUS
+EFIAPI
 IpmiBlobTransferWriteMeta (
   IN  UINT16  SessionId,
   IN  UINT32  Offset,
