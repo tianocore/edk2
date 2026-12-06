@@ -266,6 +266,7 @@ ValidateFvHeader (
   BufferSizeRequested = sizeof (VARIABLE_STORE_HEADER);
   VariableStoreHeader = (VARIABLE_STORE_HEADER *)AllocatePool (BufferSizeRequested);
   if (!VariableStoreHeader) {
+    FreePool (FwVolHeader);
     return EFI_OUT_OF_RESOURCES;
   }
 
