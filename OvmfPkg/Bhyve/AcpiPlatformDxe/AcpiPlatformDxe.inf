@@ -37,13 +37,12 @@
   AcpiPlatformLib
   BaseLib
   BaseMemoryLib
-  BhyveFwCtlLib
+  BhyvePlatformLib
   DebugLib
   DxeServicesTableLib
   MemoryAllocationLib
   OrderedCollectionLib
   PcdLib
-  QemuFwCfgLib
   UefiBootServicesTableLib
   UefiDriverEntryPoint
   UefiLib
