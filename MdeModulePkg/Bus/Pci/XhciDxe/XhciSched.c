@@ -214,6 +214,121 @@ XhcFreeUrb (
 }
 
 /**
+  Calculate the xHCI 1.2 Section 4.11.2.4.1 TDSize value for a Transfer TRB.
+
+  @param  TotalLen   Bytes queued in preceding TRBs of this TD.
+  @param  CurLen     Bytes in the current TRB.
+  @param  DataLen    Total byte length of the TD.
+  @param  MaxPacket  Endpoint maximum packet size in bytes.
+
+  @return Remaining packet count clamped to [0, 31], or 0 on the final TRB.
+
+**/
+STATIC
+UINT32
+XhcCalcTdSize (
+  IN UINTN  TotalLen,
+  IN UINTN  CurLen,
+  IN UINTN  DataLen,
+  IN UINTN  MaxPacket
+  )
+{
+  UINTN  TotalPackets;
+  UINTN  PacketsTransferred;
+  UINTN  RemainPackets;
+
+  if (((TotalLen + CurLen) >= DataLen) || (MaxPacket == 0)) {
+    return 0;
+  }
+
+  TotalPackets       = (DataLen + MaxPacket - 1) / MaxPacket;
+  PacketsTransferred = (TotalLen + CurLen) / MaxPacket;
+  if (TotalPackets <= PacketsTransferred) {
+    return 0;
+  }
+
+  RemainPackets = TotalPackets - PacketsTransferred;
+  return (UINT32)((RemainPackets > 31) ? 31 : RemainPackets);
+}
+
+/**
+  Calculate total bytes transferred in a TD up through TargetTrb.
+
+  Walks from Urb->TrbStart across any Link TRB to TargetTrb, summing prior
+  data TRB lengths plus (TargetTrb->Length - EvtResidual).
+
+  @param  Xhc          The XHCI Instance.
+  @param  Urb          The URB owning TargetTrb.
+  @param  TargetTrb    The TRB reported by the Transfer Event.
+  @param  EvtResidual  Residual byte count from the Transfer Event.
+
+  @return Total bytes transferred up to and including TargetTrb.
+
+**/
+STATIC
+UINTN
+XhcCalcCompletedLen (
+  IN USB_XHCI_INSTANCE  *Xhc,
+  IN URB                *Urb,
+  IN TRB_TEMPLATE       *TargetTrb,
+  IN UINT32             EvtResidual
+  )
+{
+  LINK_TRB              *LinkTrb;
+  TRB_TEMPLATE          *CheckedTrb;
+  UINTN                 Index;
+  UINTN                 Completed;
+  UINT32                TrbLen;
+  UINT8                 TrbType;
+  EFI_PHYSICAL_ADDRESS  PhyAddr;
+
+  Completed  = 0;
+  CheckedTrb = Urb->TrbStart;
+  if (CheckedTrb == NULL) {
+    return 0;
+  }
+
+  for (Index = 0; Index < Urb->TrbNum; Index++) {
+    TrbType = (UINT8)CheckedTrb->Type;
+    if ((TrbType == TRB_TYPE_DATA_STAGE) ||
+        (TrbType == TRB_TYPE_NORMAL) ||
+        (TrbType == TRB_TYPE_ISOCH))
+    {
+      TrbLen = ((TRANSFER_TRB_NORMAL *)CheckedTrb)->Length;
+      if (CheckedTrb == TargetTrb) {
+        if (TrbLen >= EvtResidual) {
+          Completed += (TrbLen - EvtResidual);
+        }
+
+        return Completed;
+      }
+
+      Completed += TrbLen;
+    } else if (CheckedTrb == TargetTrb) {
+      return Completed;
+    }
+
+    CheckedTrb++;
+    if (CheckedTrb->Type == TRB_TYPE_LINK) {
+      LinkTrb    = (LINK_TRB *)CheckedTrb;
+      PhyAddr    = (EFI_PHYSICAL_ADDRESS)(LinkTrb->PtrLo | LShiftU64 ((UINT64)LinkTrb->PtrHi, 32));
+      CheckedTrb = (TRB_TEMPLATE *)(UINTN)UsbHcGetHostAddrForPciAddr (
+                                            Xhc->MemPool,
+                                            (VOID *)(UINTN)PhyAddr,
+                                            sizeof (TRB_TEMPLATE),
+                                            FALSE
+                                            );
+      ASSERT (CheckedTrb == Urb->Ring->RingSeg0);
+      if (CheckedTrb == NULL) {
+        return Completed;
+      }
+    }
+  }
+
+  return Completed;
+}
+
+/**
   Create a transfer TRB.
 
   @param  Xhc     The XHCI Instance
@@ -237,6 +352,8 @@ XhcCreateTransferTrb (
   UINTN                          TotalLen;
   UINTN                          Len;
   UINTN                          TrbNum;
+  UINTN                          MaxLenTo64K;
+  BOOLEAN                        IsLastTrb;
   EFI_PCI_IO_PROTOCOL_OPERATION  MapOp;
   EFI_PHYSICAL_ADDRESS           PhyAddr;
   VOID                           *Map;
@@ -247,11 +364,13 @@ XhcCreateTransferTrb (
     return EFI_DEVICE_ERROR;
   }
 
-  Urb->Finished  = FALSE;
-  Urb->StartDone = FALSE;
-  Urb->EndDone   = FALSE;
-  Urb->Completed = 0;
-  Urb->Result    = EFI_USB_NOERROR;
+  Urb->Finished    = FALSE;
+  Urb->StartDone   = FALSE;
+  Urb->EndDone     = FALSE;
+  Urb->ShortPacket = FALSE;
+  Urb->Completed   = 0;
+  Urb->TrbNum      = 0;
+  Urb->Result      = EFI_USB_NOERROR;
 
   Dci = XhcEndpointToDci (Urb->Ep.EpAddr, (UINT8)(Urb->Ep.Direction));
   ASSERT (Dci < 32);
@@ -331,34 +450,56 @@ XhcCreateTransferTrb (
       Urb->TrbNum++;
 
       //
-      // For control transfer, create DATA_STAGE_TRB.
+      // For control transfer, create DATA_STAGE_TRB (chaining NORMAL TRBs
+      // if the buffer crosses a 64KB physical boundary per xHCI 1.2
+      // Section 4.11.7.1).
       //
       if (Urb->DataLen > 0) {
-        XhcSyncTrsRing (Xhc, EPRing);
-        TrbStart                       = (TRB *)(UINTN)EPRing->RingEnqueue;
-        TrbStart->TrbCtrData.TRBPtrLo  = XHC_LOW_32BIT (Urb->DataPhy);
-        TrbStart->TrbCtrData.TRBPtrHi  = XHC_HIGH_32BIT (Urb->DataPhy);
-        TrbStart->TrbCtrData.Length    = (UINT32)Urb->DataLen;
-        TrbStart->TrbCtrData.TDSize    = 0;
-        TrbStart->TrbCtrData.IntTarget = 0;
-        TrbStart->TrbCtrData.ISP       = 1;
-        TrbStart->TrbCtrData.IOC       = 1;
-        TrbStart->TrbCtrData.IDT       = 0;
-        TrbStart->TrbCtrData.CH        = 0;
-        TrbStart->TrbCtrData.Type      = TRB_TYPE_DATA_STAGE;
-        if (Urb->Ep.Direction == EfiUsbDataIn) {
-          TrbStart->TrbCtrData.DIR = 1;
-        } else if (Urb->Ep.Direction == EfiUsbDataOut) {
-          TrbStart->TrbCtrData.DIR = 0;
-        } else {
-          TrbStart->TrbCtrData.DIR = 0;
-        }
+        TotalLen = 0;
+        while (TotalLen < Urb->DataLen) {
+          Len         = Urb->DataLen - TotalLen;
+          MaxLenTo64K = 0x10000 - (((UINTN)((UINT8 *)Urb->DataPhy + TotalLen)) & 0xFFFF);
+          if (Len > MaxLenTo64K) {
+            Len = MaxLenTo64K;
+          }
 
-        //
-        // Update the cycle bit
-        //
-        TrbStart->TrbCtrData.CycleBit = EPRing->RingPCS & BIT0;
-        Urb->TrbNum++;
+          IsLastTrb = ((TotalLen + Len) >= Urb->DataLen);
+          XhcSyncTrsRing (Xhc, EPRing);
+          TrbStart = (TRB *)(UINTN)EPRing->RingEnqueue;
+          if (TotalLen == 0) {
+            TrbStart->TrbCtrData.TRBPtrLo  = XHC_LOW_32BIT ((UINT8 *)Urb->DataPhy + TotalLen);
+            TrbStart->TrbCtrData.TRBPtrHi  = XHC_HIGH_32BIT ((UINT8 *)Urb->DataPhy + TotalLen);
+            TrbStart->TrbCtrData.Length    = (UINT32)Len;
+            TrbStart->TrbCtrData.TDSize    = XhcCalcTdSize (TotalLen, Len, Urb->DataLen, Urb->Ep.MaxPacket);
+            TrbStart->TrbCtrData.IntTarget = 0;
+            TrbStart->TrbCtrData.ISP       = 1;
+            TrbStart->TrbCtrData.CH        = IsLastTrb ? 0 : 1;
+            TrbStart->TrbCtrData.IOC       = IsLastTrb ? 1 : 0;
+            TrbStart->TrbCtrData.IDT       = 0;
+            TrbStart->TrbCtrData.Type      = TRB_TYPE_DATA_STAGE;
+            if (Urb->Ep.Direction == EfiUsbDataIn) {
+              TrbStart->TrbCtrData.DIR = 1;
+            } else {
+              TrbStart->TrbCtrData.DIR = 0;
+            }
+
+            TrbStart->TrbCtrData.CycleBit = EPRing->RingPCS & BIT0;
+          } else {
+            TrbStart->TrbNormal.TRBPtrLo  = XHC_LOW_32BIT ((UINT8 *)Urb->DataPhy + TotalLen);
+            TrbStart->TrbNormal.TRBPtrHi  = XHC_HIGH_32BIT ((UINT8 *)Urb->DataPhy + TotalLen);
+            TrbStart->TrbNormal.Length    = (UINT32)Len;
+            TrbStart->TrbNormal.TDSize    = XhcCalcTdSize (TotalLen, Len, Urb->DataLen, Urb->Ep.MaxPacket);
+            TrbStart->TrbNormal.IntTarget = 0;
+            TrbStart->TrbNormal.ISP       = 1;
+            TrbStart->TrbNormal.CH        = IsLastTrb ? 0 : 1;
+            TrbStart->TrbNormal.IOC       = IsLastTrb ? 1 : 0;
+            TrbStart->TrbNormal.Type      = TRB_TYPE_NORMAL;
+            TrbStart->TrbNormal.CycleBit  = EPRing->RingPCS & BIT0;
+          }
+
+          Urb->TrbNum++;
+          TotalLen += Len;
+        }
       }
 
       //
@@ -405,14 +546,21 @@ XhcCreateTransferTrb (
           Len = 0x10000;
         }
 
+        MaxLenTo64K = 0x10000 - (((UINTN)((UINT8 *)Urb->DataPhy + TotalLen)) & 0xFFFF);
+        if (Len > MaxLenTo64K) {
+          Len = MaxLenTo64K;
+        }
+
+        IsLastTrb                     = ((TotalLen + Len) >= Urb->DataLen);
         TrbStart                      = (TRB *)(UINTN)EPRing->RingEnqueue;
         TrbStart->TrbNormal.TRBPtrLo  = XHC_LOW_32BIT ((UINT8 *)Urb->DataPhy + TotalLen);
         TrbStart->TrbNormal.TRBPtrHi  = XHC_HIGH_32BIT ((UINT8 *)Urb->DataPhy + TotalLen);
         TrbStart->TrbNormal.Length    = (UINT32)Len;
-        TrbStart->TrbNormal.TDSize    = 0;
+        TrbStart->TrbNormal.TDSize    = XhcCalcTdSize (TotalLen, Len, Urb->DataLen, Urb->Ep.MaxPacket);
         TrbStart->TrbNormal.IntTarget = 0;
         TrbStart->TrbNormal.ISP       = 1;
-        TrbStart->TrbNormal.IOC       = 1;
+        TrbStart->TrbNormal.CH        = IsLastTrb ? 0 : 1;
+        TrbStart->TrbNormal.IOC       = IsLastTrb ? 1 : 0;
         TrbStart->TrbNormal.Type      = TRB_TYPE_NORMAL;
         //
         // Update the cycle bit
@@ -441,14 +589,21 @@ XhcCreateTransferTrb (
           Len = 0x10000;
         }
 
+        MaxLenTo64K = 0x10000 - (((UINTN)((UINT8 *)Urb->DataPhy + TotalLen)) & 0xFFFF);
+        if (Len > MaxLenTo64K) {
+          Len = MaxLenTo64K;
+        }
+
+        IsLastTrb                     = ((TotalLen + Len) >= Urb->DataLen);
         TrbStart                      = (TRB *)(UINTN)EPRing->RingEnqueue;
         TrbStart->TrbNormal.TRBPtrLo  = XHC_LOW_32BIT ((UINT8 *)Urb->DataPhy + TotalLen);
         TrbStart->TrbNormal.TRBPtrHi  = XHC_HIGH_32BIT ((UINT8 *)Urb->DataPhy + TotalLen);
         TrbStart->TrbNormal.Length    = (UINT32)Len;
-        TrbStart->TrbNormal.TDSize    = 0;
+        TrbStart->TrbNormal.TDSize    = XhcCalcTdSize (TotalLen, Len, Urb->DataLen, Urb->Ep.MaxPacket);
         TrbStart->TrbNormal.IntTarget = 0;
         TrbStart->TrbNormal.ISP       = 1;
-        TrbStart->TrbNormal.IOC       = 1;
+        TrbStart->TrbNormal.CH        = IsLastTrb ? 0 : 1;
+        TrbStart->TrbNormal.IOC       = IsLastTrb ? 1 : 0;
         TrbStart->TrbNormal.Type      = TRB_TYPE_NORMAL;
         //
         // Update the cycle bit
@@ -1252,11 +1407,21 @@ XhcCheckUrbResult (
         }
 
         TRBType = (UINT8)(TRBPtr->Type);
-        if ((TRBType == TRB_TYPE_DATA_STAGE) ||
-            (TRBType == TRB_TYPE_NORMAL) ||
-            (TRBType == TRB_TYPE_ISOCH))
+        if (!CheckedUrb->ShortPacket &&
+            ((TRBType == TRB_TYPE_DATA_STAGE) ||
+             (TRBType == TRB_TYPE_NORMAL) ||
+             (TRBType == TRB_TYPE_ISOCH)))
         {
-          CheckedUrb->Completed += (((TRANSFER_TRB_NORMAL *)TRBPtr)->Length - EvtTrb->Length);
+          CheckedUrb->Completed = XhcCalcCompletedLen (
+                                    Xhc,
+                                    CheckedUrb,
+                                    TRBPtr,
+                                    EvtTrb->Length
+                                    );
+        }
+
+        if (EvtTrb->Completecode == TRB_COMPLETION_SHORT_PACKET) {
+          CheckedUrb->ShortPacket = TRUE;
         }
 
         break;
@@ -1269,7 +1434,9 @@ XhcCheckUrbResult (
     }
 
     //
-    // Only check first and end Trb event address
+    // Only check first and end Trb event address. Non-control chained TDs
+    // set IOC only on TrbEnd, so TrbEnd completion drains any trailing
+    // short-packet event (xHCI 1.2 Section 4.10.1.1) and finalizes the URB.
     //
     if (TRBPtr == CheckedUrb->TrbStart) {
       CheckedUrb->StartDone = TRUE;
@@ -1277,6 +1444,9 @@ XhcCheckUrbResult (
 
     if (TRBPtr == CheckedUrb->TrbEnd) {
       CheckedUrb->EndDone = TRUE;
+      if ((UINT8)(TRBPtr->Type) != TRB_TYPE_STATUS_STAGE) {
+        CheckedUrb->StartDone = TRUE;
+      }
     }
 
     if (CheckedUrb->StartDone && CheckedUrb->EndDone) {
