@@ -201,6 +201,9 @@ HelperManageabilityDebugPrint (
   This function returns a human readable string of IPMI KCS Completion Code
   and returns the corresponding additional status of transport interface.
 
+  Only standard generic codes (00, C0-D6 and FF) are mapped. EFI_SUCCESS means
+  the code is recognized, not that the IPMI command succeeded.
+
   @param [in]  CompletionCode     The Completion Code returned from KCS.
   @param [out] CompletionCodeStr  Human readable string of IPMI Completion Code.
   @param [out] AdditionalStatus   Return the additional status.
