@@ -676,3 +676,190 @@ TEST_F (PxeBcDhcp6DiscoverTest, MultipleRequestsAttemptOverflow) {
     EFI_OUT_OF_RESOURCES
     );
 }
+
+///////////////////////////////////////////////////////////////////////////////
+// PxeBcExtractBootFileUrl Tests
+///////////////////////////////////////////////////////////////////////////////
+
+typedef struct {
+  const CHAR8    *Name;        // Case name, reported on failure
+  const CHAR8    *Option;      // Boot file URL option bytes, may embed a NUL
+  UINTN          OptionLen;    // Number of option bytes passed as Length
+  const CHAR8    *Expected;    // Expected decoded boot file name
+  UINTN          ExpectedLen;  // Expected decoded length, excluding the NUL
+} PXEBC_BOOT_FILE_URL_CASE;
+
+//
+// A '%' not followed by two hex digits is malformed. These used to decode
+// whatever followed the escape, and a truncated escape at the end of the
+// option read and wrote past the decode buffer.
+//
+static const PXEBC_BOOT_FILE_URL_CASE  mMalformedUrlCases[] = {
+  //
+  // Truncated escape at the end of the name: the original overread.
+  //
+  { "TrailingPercent",        "tftp://[fe80::1]/boot.efi%",          26, NULL, 0 },
+  { "TrailingSingleHex",      "tftp://[fe80::1]/boot.efi%4",         27, NULL, 0 },
+  //
+  // Non-hex escapes in the middle of the name.
+  //
+  { "NonHexFirstDigit",       "tftp://[fe80::1]/%G0boot.efi",        28, NULL, 0 },
+  { "NonHexSecondDigit",      "tftp://[fe80::1]/%0Gboot.efi",        28, NULL, 0 },
+  { "SpaceAfterPercent",      "tftp://[fe80::1]/% 1boot.efi",        28, NULL, 0 },
+  { "PlusAfterPercent",       "tftp://[fe80::1]/%+1boot.efi",        28, NULL, 0 },
+  { "NonHexTrailingX",        "tftp://[fe80::1]/%0xboot.efi",        28, NULL, 0 },
+  { "DoublePercent",          "tftp://[fe80::1]/%%41.efi",           25, NULL, 0 },
+  { "ValidThenMalformed",     "tftp://[fe80::1]/boot%20file%GG.efi", 35, NULL, 0 },
+  //
+  // A malformed escape before ";mode=octet". The mode suffix is stripped
+  // first, so the escape ends up at the end of the name.
+  //
+  { "MalformedBeforeMode",    "tftp://[fe80::1]/boot%;mode=octet",   33, NULL, 0 },
+  //
+  // The escape is complete in the string but cut short by the option length.
+  // Length excludes the final '1'.
+  //
+  { "TruncatedByLength",      "tftp://[fe80::1]/boot%41",            23, NULL, 0 },
+  //
+  // The escape is cut short by a NUL embedded in the option data.
+  //
+  { "TruncatedByEmbeddedNul", "tftp://[fe80::1]/boot%4\0" "1",       25, NULL, 0 }
+};
+
+//
+// Well formed escapes still decode, and decode only once.
+//
+static const PXEBC_BOOT_FILE_URL_CASE  mValidUrlCases[] = {
+  { "NoEscapes",         "tftp://[fe80::1]/boot.efi",            25, "boot.efi",     8  },
+  { "UpperCaseHex",      "tftp://[fe80::1]/%41%42.efi",          27, "AB.efi",       6  },
+  { "LowerCaseHex",      "tftp://[fe80::1]/boot%2dx.efi",        29, "boot-x.efi",   10 },
+  { "ModeOctetStripped", "tftp://[fe80::1]/boot.efi;mode=octet", 36, "boot.efi",     8  },
+  //
+  // Decoding happens once only: "%2520" is "%25" ("%") followed by "20".
+  //
+  { "DecodedOnlyOnce",   "tftp://[fe80::1]/a%2520b.efi",         28, "a%20b.efi",    9  },
+  //
+  // Escapes above 0x7f must survive the round trip through UINT8.
+  //
+  { "HighBytes",         "tftp://[fe80::1]/%80%fF.efi",          27, "\x80\xff.efi", 6  }
+};
+
+class PxeBcExtractBootFileUrlTest : public ::testing::TestWithParam<PXEBC_BOOT_FILE_URL_CASE> {
+public:
+  PXEBC_PRIVATE_DATA Private = { 0 };
+  EFI_IPv6_ADDRESS SrvAddr   = { 0 };
+  UINT8 *FileName            = NULL;
+
+  //
+  // Copy the option bytes into an exactly sized allocation before calling, so
+  // that the option data is not NUL terminated and a read past Length lands
+  // outside the allocation where the sanitizers can see it.
+  //
+  EFI_STATUS
+  Extract (
+    const PXEBC_BOOT_FILE_URL_CASE  &Param
+    )
+  {
+    CHAR8       *Option;
+    EFI_STATUS  Status;
+
+    Option = (CHAR8 *)AllocatePool (Param.OptionLen);
+    if (Option == NULL) {
+      return EFI_OUT_OF_RESOURCES;
+    }
+
+    CopyMem (Option, Param.Option, Param.OptionLen);
+
+    Status = PxeBcExtractBootFileUrl (
+               &Private,
+               &FileName,
+               &SrvAddr,
+               Option,
+               (UINT16)Param.OptionLen
+               );
+
+    FreePool (Option);
+
+    return Status;
+  }
+
+protected:
+  virtual void
+  TearDown (
+    )
+  {
+    if (FileName != NULL) {
+      FreePool (FileName);
+      FileName = NULL;
+    }
+  }
+};
+
+class PxeBcExtractBootFileUrlMalformedTest : public PxeBcExtractBootFileUrlTest {
+};
+
+TEST_P (PxeBcExtractBootFileUrlMalformedTest, RejectsMalformedPercentEncoding) {
+  const PXEBC_BOOT_FILE_URL_CASE  &Param = GetParam ();
+
+  SCOPED_TRACE (Param.Name);
+
+  ASSERT_EQ (Extract (Param), EFI_INVALID_PARAMETER);
+  ASSERT_EQ (FileName, (UINT8 *)NULL);
+}
+
+INSTANTIATE_TEST_SUITE_P (
+  BootFileUrl,
+  PxeBcExtractBootFileUrlMalformedTest,
+  ::testing::ValuesIn (mMalformedUrlCases)
+  );
+
+class PxeBcExtractBootFileUrlValidTest : public PxeBcExtractBootFileUrlTest {
+};
+
+TEST_P (PxeBcExtractBootFileUrlValidTest, DecodesPercentEncoding) {
+  const PXEBC_BOOT_FILE_URL_CASE  &Param = GetParam ();
+
+  SCOPED_TRACE (Param.Name);
+
+  ASSERT_EQ (Extract (Param), EFI_SUCCESS);
+  ASSERT_NE (FileName, (UINT8 *)NULL);
+  EXPECT_EQ (AsciiStrLen ((CHAR8 *)FileName), Param.ExpectedLen);
+  EXPECT_EQ (CompareMem (FileName, Param.Expected, Param.ExpectedLen + 1), 0);
+}
+
+INSTANTIATE_TEST_SUITE_P (
+  BootFileUrl,
+  PxeBcExtractBootFileUrlValidTest,
+  ::testing::ValuesIn (mValidUrlCases)
+  );
+
+//
+// A malformed escape must leave the caller's pointer alone. Both callers pass
+// &Private->BootFileName, so clearing it on failure would drop whatever the
+// field held before the call.
+//
+TEST (PxeBcExtractBootFileUrlOwnershipTest, LeavesFileNameUntouchedOnFailure) {
+  PXEBC_PRIVATE_DATA  Private = { 0 };
+  EFI_IPv6_ADDRESS    SrvAddr = { 0 };
+  UINT8               *FileName;
+  UINT8               *Sentinel;
+  CHAR8               Url[] = "tftp://[fe80::1]/boot.efi%";
+
+  Sentinel = (UINT8 *)AllocateZeroPool (sizeof (Url));
+  ASSERT_NE (Sentinel, (UINT8 *)NULL);
+  FileName = Sentinel;
+
+  ASSERT_EQ (
+    PxeBcExtractBootFileUrl (
+      &Private,
+      &FileName,
+      &SrvAddr,
+      Url,
+      (UINT16)AsciiStrLen (Url)
+      ),
+    EFI_INVALID_PARAMETER
+    );
+  EXPECT_EQ (FileName, Sentinel);
+
+  FreePool (Sentinel);
+}
