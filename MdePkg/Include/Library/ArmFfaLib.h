@@ -506,6 +506,34 @@ ArmFfaLibGetPartitionInfoWithSize (
   );
 
 /**
+  Wrapper function to facilitate retrieving the first partition information descriptor associated with
+  a service GUID.
+
+  @param [in]   ServiceGuid       Service guid.
+  @param [out]  PartDesc          Partition information Buffer, caller is
+                                  responsible for freeing it.
+  @param [out]  PartDescSize      Return size of requested partition info
+                                  related to Service guid copied in PartDesc.
+                                  On success, this will be at least the size of
+                                  EFI_FFA_PART_INFO_DESC.
+
+  @retval EFI_SUCCESS               The partition info was retrieved successfully.
+  @retval EFI_INVALID_PARAMETER     One or more of the input parameters are NULL.
+  @retval EFI_DEVICE_ERROR          ArmFfaLibGetPartitionInfoWithSize returned an unexpected status for the size query run.
+  @retval EFI_OUT_OF_RESOURCES      Unable to allocate memory to host return data.
+  @retval EFI_UNSUPPORTED           The returned partition information is smaller than EFI_FFA_PART_INFO_DESC.
+  @retval Other                     Other errors encountered during the operation.
+
+**/
+EFI_STATUS
+EFIAPI
+ArmFfaLibGetAllocatedPartitionInfo (
+  IN EFI_GUID  *ServiceGuid,
+  OUT VOID     **PartDesc,
+  OUT UINT32   *PartDescSize
+  );
+
+/**
   Send FF-A Non-secure Resource Info Get Command.
 
   @param [in]   TargetId         Partition ID to query info from
