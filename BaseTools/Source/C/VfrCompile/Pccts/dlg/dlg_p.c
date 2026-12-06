@@ -39,7 +39,9 @@ Fix for Borland C++ 4.x & 5.x compiling with ALL warnings enabled
 #pragma warn -aus  /* unused assignment of 'xxx' */
 #endif
 
+#if defined(__clang__)
 #pragma clang diagnostic ignored "-Wparentheses-equality"
+#endif
 
 int	action_no = 0;	   /* keep track of actions outputted */
 int	nfa_allocated = 0; /* keeps track of number of nfa nodes */
