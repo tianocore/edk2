@@ -133,6 +133,7 @@ InvalidateRootBridgeAperture (
 
   Aperture->Base  = MAX_UINT64;
   Aperture->Limit = 0;
+  Aperture->Translation = 0;
 }
 
 /**
@@ -187,6 +188,7 @@ FillHostBridgeAperture (
   } else {
     Aperture->Base  = Start;
     Aperture->Limit = End;
+    Aperture->Translation = 0;
   }
 
   return EFI_SUCCESS;
