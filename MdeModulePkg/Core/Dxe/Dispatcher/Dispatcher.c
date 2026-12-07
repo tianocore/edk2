@@ -27,6 +27,7 @@
   SOR   - Schedule On Request - Don't schedule if this bit is set.
 
 Copyright (c) 2006 - 2018, Intel Corporation. All rights reserved.<BR>
+Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.<BR>
 SPDX-License-Identifier: BSD-2-Clause-Patent
 
 **/
@@ -727,7 +728,11 @@ FvIsBeingProcessed (
     Status = GetFwVolHeader (Fvb, &FwVolHeader);
     if (!EFI_ERROR (Status)) {
       ASSERT (FwVolHeader != NULL);
-      if (VerifyFvHeaderChecksum (FwVolHeader) && (FwVolHeader->ExtHeaderOffset != 0)) {
+      if (VerifyFvHeaderChecksum (FwVolHeader) &&
+          (FwVolHeader->ExtHeaderOffset != 0) &&
+          (FwVolHeader->ExtHeaderOffset >= FwVolHeader->HeaderLength) &&
+          ((UINT64)FwVolHeader->ExtHeaderOffset <= (FwVolHeader->FvLength - sizeof (EFI_FIRMWARE_VOLUME_EXT_HEADER))))
+      {
         ExtHeaderOffset = (UINT32)FwVolHeader->ExtHeaderOffset;
         BlockMap        = FwVolHeader->BlockMap;
         LbaIndex        = 0;

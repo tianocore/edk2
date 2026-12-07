@@ -435,6 +435,7 @@ FvCheck (
   BOOLEAN                             FileCached;
   UINTN                               WholeFileSize;
   EFI_FFS_FILE_HEADER                 *CacheFfsHeader;
+  UINT32                              ExtHeaderSize;
 
   FileCached     = FALSE;
   CacheFfsHeader = NULL;
@@ -563,11 +564,26 @@ FvCheck (
   // Build FFS list
   //
   if (FwVolHeader->ExtHeaderOffset != 0) {
+    if ((FwVolHeader->ExtHeaderOffset < FwVolHeader->HeaderLength) ||
+        ((UINT64)FwVolHeader->ExtHeaderOffset > (FwVolHeader->FvLength - sizeof (EFI_FIRMWARE_VOLUME_EXT_HEADER))))
+    {
+      Status = EFI_VOLUME_CORRUPTED;
+      goto Done;
+    }
+
     //
     // Searching for files starts on an 8 byte aligned boundary after the end of the Extended Header if it exists.
     //
     FwVolExtHeader = (EFI_FIRMWARE_VOLUME_EXT_HEADER *)(FvDevice->CachedFv + FwVolHeader->ExtHeaderOffset);
-    FfsHeader      = (EFI_FFS_FILE_HEADER *)((UINT8 *)FwVolExtHeader + FwVolExtHeader->ExtHeaderSize);
+    ExtHeaderSize  = ReadUnaligned32 (&FwVolExtHeader->ExtHeaderSize);
+    if ((ExtHeaderSize < sizeof (EFI_FIRMWARE_VOLUME_EXT_HEADER)) ||
+        ((UINT64)ExtHeaderSize > (FwVolHeader->FvLength - FwVolHeader->ExtHeaderOffset)))
+    {
+      Status = EFI_VOLUME_CORRUPTED;
+      goto Done;
+    }
+
+    FfsHeader = (EFI_FFS_FILE_HEADER *)((UINT8 *)FwVolExtHeader + ExtHeaderSize);
   } else {
     FfsHeader = (EFI_FFS_FILE_HEADER *)(FvDevice->CachedFv + FwVolHeader->HeaderLength);
   }
