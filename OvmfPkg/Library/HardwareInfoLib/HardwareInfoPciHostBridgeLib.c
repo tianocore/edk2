@@ -131,8 +131,8 @@ InvalidateRootBridgeAperture (
     return;
   }
 
-  Aperture->Base  = MAX_UINT64;
-  Aperture->Limit = 0;
+  Aperture->Base        = MAX_UINT64;
+  Aperture->Limit       = 0;
   Aperture->Translation = 0;
 }
 
@@ -186,8 +186,8 @@ FillHostBridgeAperture (
     //
     InvalidateRootBridgeAperture (Aperture);
   } else {
-    Aperture->Base  = Start;
-    Aperture->Limit = End;
+    Aperture->Base        = Start;
+    Aperture->Limit       = End;
     Aperture->Translation = 0;
   }
 
