@@ -21,7 +21,6 @@
 #include <AmlInclude.h>
 #include <Api/AmlApiHelper.h>
 #include <String/AmlString.h>
-#include <Utils/AmlUtility.h>
 
 /** Update the name of a DeviceOp object node.
 
@@ -150,7 +149,7 @@ AmlNameOpGetInteger (
   }
 
   // Get the Integer value.
-  Status = AmlNodeGetIntegerValue (IntegerOpNode, OutInt);
+  Status = AmlGetInteger (IntegerOpNode, OutInt);
   ASSERT_EFI_ERROR (Status);
 
   return Status;
@@ -209,6 +208,114 @@ AmlNameOpUpdateInteger (
   ASSERT_EFI_ERROR (Status);
 
   return Status;
+}
+
+/** Get a string value defined by a NameOp object node.
+
+  The NameOpNode must contain a string (OpCode=AML_STRING_PREFIX, SubOpCode=0).
+  The EISAID ASL macro converts a string to an integer and is not accepted.
+
+  BufferSize is always updated to the size of the NULL-terminated string
+  (including the NULL terminator).
+
+  If Buffer is NULL or *BufferSize is smaller than the required size,
+  *BufferSize is updated with the required size and EFI_BUFFER_TOO_SMALL is
+  returned.
+
+  @param  [in]      NameOpNode  NameOp object node.
+                                Must have an OpCode=AML_NAME_OP, SubOpCode=0.
+                                NameOp object nodes are defined in ASL
+                                using the "Name ()" function.
+  @param  [out]     Buffer      Buffer to write the NULL-terminated string to.
+                                Optional; if NULL, only update *BufferSize.
+  @param  [in, out] BufferSize  Pointer holding:
+                                 - At entry, the size of Buffer in bytes;
+                                 - At exit, the size of the string in bytes
+                                   (including the NULL terminator).
+
+  @retval EFI_SUCCESS             The function completed successfully.
+  @retval EFI_BUFFER_TOO_SMALL    Buffer is NULL or too small.
+  @retval EFI_INVALID_PARAMETER   Invalid parameter.
+**/
+EFI_STATUS
+EFIAPI
+AmlNameOpGetString (
+  IN      AML_OBJECT_NODE_HANDLE  NameOpNode,
+  OUT     CHAR8                   *Buffer      OPTIONAL,
+  IN  OUT UINT32                  *BufferSize
+  )
+{
+  EFI_STATUS              Status;
+  AML_OBJECT_NODE_HANDLE  StringOpNode;
+  AML_DATA_NODE_HANDLE    StringDataNode;
+  UINT32                  InputSize;
+
+  if ((NameOpNode == NULL)                                             ||
+      (AmlGetNodeType ((AML_NODE_HANDLE)NameOpNode) != EAmlNodeObject) ||
+      (!AmlNodeHasOpCode (NameOpNode, AML_NAME_OP, 0))                 ||
+      (BufferSize == NULL))
+  {
+    ASSERT (0);
+    return EFI_INVALID_PARAMETER;
+  }
+
+  // Get the String object node defined by the "Name ()" function:
+  // it must have a StringPrefix OpCode.
+  // It is the 2nd fixed argument (i.e. index 1) of the NameOp node.
+  StringOpNode = (AML_OBJECT_NODE_HANDLE)AmlGetFixedArgument (
+                                           NameOpNode,
+                                           EAmlParseIndexTerm1
+                                           );
+  if ((StringOpNode == NULL)                                             ||
+      (AmlGetNodeType ((AML_NODE_HANDLE)StringOpNode) != EAmlNodeObject) ||
+      (!AmlNodeHasOpCode (StringOpNode, AML_STRING_PREFIX, 0)))
+  {
+    ASSERT (0);
+    return EFI_INVALID_PARAMETER;
+  }
+
+  // Get the string data node.
+  // It is the 1st fixed argument (i.e. index 0) of the StringOpNode node.
+  StringDataNode = (AML_DATA_NODE_HANDLE)AmlGetFixedArgument (
+                                           StringOpNode,
+                                           EAmlParseIndexTerm0
+                                           );
+  if ((StringDataNode == NULL)                                            ||
+      (AmlGetNodeType ((AML_NODE_HANDLE)StringDataNode) != EAmlNodeData)  ||
+      (!AmlNodeHasDataType (StringDataNode, EAmlNodeDataTypeString)))
+  {
+    ASSERT (0);
+    return EFI_INVALID_PARAMETER;
+  }
+
+  // Copy the string buffer if Buffer is large enough, and always update
+  // *BufferSize with the required size (including NULL terminator).
+  InputSize = *BufferSize;
+  Status    = AmlGetDataNodeBuffer (
+                StringDataNode,
+                (UINT8 *)Buffer,
+                BufferSize
+                );
+  if (EFI_ERROR (Status)) {
+    ASSERT (0);
+    return Status;
+  }
+
+  if (*BufferSize == 0) {
+    ASSERT (0);
+    return EFI_INVALID_PARAMETER;
+  }
+
+  if ((Buffer == NULL) || (InputSize < *BufferSize)) {
+    return EFI_BUFFER_TOO_SMALL;
+  }
+
+  if (Buffer[*BufferSize - 1] != '\0') {
+    ASSERT (0);
+    return EFI_INVALID_PARAMETER;
+  }
+
+  return EFI_SUCCESS;
 }
 
 /** Update a string value defined by a NameOp object node.
