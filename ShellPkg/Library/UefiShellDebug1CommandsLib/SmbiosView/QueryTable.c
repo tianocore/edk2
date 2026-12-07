@@ -3976,6 +3976,10 @@ TABLE_ITEM  StructureTypeInfoTable[] = {
     0x7F,
     L" End-of-Table "
   },
+  {
+    0xFF80,
+    L" OEM defined "
+  },
 };
 
 /**
