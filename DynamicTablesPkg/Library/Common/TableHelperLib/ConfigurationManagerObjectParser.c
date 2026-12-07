@@ -207,7 +207,8 @@ STATIC CONST CM_OBJ_PARSER  CmArchCommonPciConfigSpaceInfoParser[] = {
   { "EndBusNumber",          1,                        "0x%x",   NULL },
   { "AddressMapToken",       sizeof (CM_OBJECT_TOKEN), "0x%p",   NULL },
   { "InterruptMapToken",     sizeof (CM_OBJECT_TOKEN), "0x%p",   NULL },
-  { "RootPortInfoToken",     sizeof (CM_OBJECT_TOKEN), "0x%p",   NULL }
+  { "RootPortInfoToken",     sizeof (CM_OBJECT_TOKEN), "0x%p",   NULL },
+  { "ProximityDomainToken",  sizeof (CM_OBJECT_TOKEN), "0x%p",   NULL }
 };
 
 /** A parser for EArchCommonObjHypervisorVendorIdentity.
@@ -1524,6 +1525,31 @@ STATIC CONST CM_OBJ_PARSER  CmArchCommonGroupAssociationItemParser[] = {
   { "ReferencedTableGeneratorId", sizeof (SMBIOS_TABLE_GENERATOR_ID), "0x%x", NULL },
 };
 
+/** A parser for EArchCommonObjFirmwareInventoryInfo.
+*/
+STATIC CONST CM_OBJ_PARSER  CmArchCommonFirmwareInventoryInfoParser[] = {
+  { "FirmwareInventoryInfoToken",   sizeof (CM_OBJECT_TOKEN),          "0x%p",  NULL        },
+  { "FirmwareComponentName",        SMBIOS_MAX_STRING_SIZE,            NULL,    PrintString },
+  { "FirmwareVersion",              SMBIOS_MAX_STRING_SIZE,            NULL,    PrintString },
+  { "FirmwareVersionFormat",        sizeof (UINT8),                    "0x%x",  NULL        },
+  { "FirmwareId",                   SMBIOS_MAX_STRING_SIZE,            NULL,    PrintString },
+  { "FirmwareIdFormat",             sizeof (UINT8),                    "0x%x",  NULL        },
+  { "ReleaseDate",                  SMBIOS_MAX_STRING_SIZE,            NULL,    PrintString },
+  { "Manufacturer",                 SMBIOS_MAX_STRING_SIZE,            NULL,    PrintString },
+  { "LowestSupportedVersion",       SMBIOS_MAX_STRING_SIZE,            NULL,    PrintString },
+  { "ImageSize",                    sizeof (UINT64),                   "0x%lx", NULL        },
+  { "Characteristics",              sizeof (FIRMWARE_CHARACTERISTICS), NULL,    HexDump     },
+  { "State",                        sizeof (UINT8),                    "0x%x",  NULL        },
+  { "AssociatedComponentListToken", sizeof (CM_OBJECT_TOKEN),          "0x%p",  NULL        },
+};
+
+/** A parser for EArchCommonObjFirmwareInventoryComponent.
+*/
+STATIC CONST CM_OBJ_PARSER  CmArchCommonFirmwareInventoryComponentParser[] = {
+  { "ReferencedObjectToken",      sizeof (CM_OBJECT_TOKEN),           "0x%p", NULL },
+  { "ReferencedTableGeneratorId", sizeof (SMBIOS_TABLE_GENERATOR_ID), "0x%x", NULL },
+};
+
 /** A parser for EArchCommonObjBiosLanguageInfo.
 */
 STATIC CONST CM_OBJ_PARSER  CmArchCommonBiosLanguageInfoParser[] = {
@@ -1889,6 +1915,15 @@ STATIC CONST CM_OBJ_PARSER  CmArchCommonMchiNetworkDeviceDescPciInfoParser[] = {
   { "IpmiToken",         sizeof (CM_OBJECT_TOKEN), "0x%p", NULL    },
 };
 
+/** A parser for EArchCommonObjRas2PccInfo.
+*/
+STATIC CONST CM_OBJ_PARSER  CmArchCommonRas2PccInfoParser[] = {
+  { "PccSubspaceType",  sizeof (UINT8),           "0x%x", NULL },
+  { "PccSubspaceToken", sizeof (CM_OBJECT_TOKEN), "0x%p", NULL },
+  { "FeatureType",      sizeof (UINT8),           "0x%x", NULL },
+  { "InstanceToken",    sizeof (CM_OBJECT_TOKEN), "0x%p", NULL }
+};
+
 /** A parser for Arch Common namespace objects.
 */
 STATIC CONST CM_OBJ_PARSER_ARRAY  ArchCommonNamespaceObjectParser[] = {
@@ -1994,6 +2029,9 @@ STATIC CONST CM_OBJ_PARSER_ARRAY  ArchCommonNamespaceObjectParser[] = {
   CM_PARSER_ADD_OBJECT (EArchCommonObjGroupAssociationInfo,             CmArchCommonGroupAssociationInfoParser),
   CM_PARSER_ADD_OBJECT (EArchCommonObjGroupAssociationItem,             CmArchCommonGroupAssociationItemParser),
   CM_PARSER_ADD_OBJECT (EArchCommonObjVirtioMmioDeviceInfo,             CmArchCommonVirtioMmioDeviceInfoParser),
+  CM_PARSER_ADD_OBJECT (EArchCommonObjFirmwareInventoryInfo,            CmArchCommonFirmwareInventoryInfoParser),
+  CM_PARSER_ADD_OBJECT (EArchCommonObjFirmwareInventoryComponent,       CmArchCommonFirmwareInventoryComponentParser),
+  CM_PARSER_ADD_OBJECT (EArchCommonObjRas2PccInfo,                      CmArchCommonRas2PccInfoParser),
   CM_PARSER_ADD_OBJECT_RESERVED (EArchCommonObjMax)
 };
 
@@ -2592,11 +2630,7 @@ HexDump (
   IN UINT32       Length
   )
 {
-  UINT32  Index;
-
-  for (Index = 0; Index < Length; Index++) {
-    DEBUG ((DEBUG_INFO, "0x%02x ", *Ptr++));
-  }
+  DUMP_HEX (DEBUG_INFO, 0, Ptr, Length, "");
 }
 
 /** Print fields of the objects.
