@@ -289,7 +289,8 @@ EfiMtftp6GetInfo (
   @retval  EFI_SUCCESS           The OACK packet was valid and the OptionCount, and
                                  OptionList parameters have been updated.
   @retval  EFI_INVALID_PARAMETER One or more of the following conditions is TRUE:
-                                 - PacketLen is 0.
+                                 - PacketLen is less than the length of the
+                                   MTFTPv6 opcode.
                                  - Packet is NULL or Packet is not a valid MTFTPv6 packet.
                                  - OptionCount is NULL.
   @retval  EFI_NOT_FOUND         No options were found in the OACK packet.
