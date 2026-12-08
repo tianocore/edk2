@@ -103,6 +103,8 @@ The Dynamic Tables Framework implements the following ACPI table generators:
   - ERST  : The ERST generator collates the error record serialization
             instructions from the Configuration Manager and builds the ERST
             table.
+  - RAS2  : The RAS2 generator collates PCC references for RAS features
+            from the Configuration Manager and builds the RAS2 table.
   - SSDT BMU:
             The SSDT BMU generator collates the BMU specific information
             from the Configuration Manager and uses the Dynamic AML CodeGen
@@ -111,6 +113,8 @@ The Dynamic Tables Framework implements the following ACPI table generators:
             The SSDT SCMI generator collates the SCMI device, protocol, and
             PCC transport information from the Configuration Manager and uses
             the Dynamic AML CodeGen APIs to build the SSDT SCMI table.
+  - SDEI  : The SDEI generator builds the Software Delegated Exceptions
+            Interface table.
 */
 
 /** The ACPI_TABLE_GENERATOR_ID type describes ACPI table generator ID.
@@ -162,6 +166,9 @@ typedef enum StdAcpiTableId {
   EStdAcpiTableIdSsdtSmc91x,                    ///< SSDT SMC91X Network Device Generator
   EStdAcpiTableIdSsdtVirtioMmioDevice,          ///< SSDT Virtio MMIO Device Generator
   EStdAcpiTableIdSsdtScmi,                      ///< SSDT SCMI Generator
+  EStdAcpiTableIdSdei,                          ///< SDEI Generator
+  EStdAcpiTableIdRas2,                          ///< RAS2 Generator
+  EStdAcpiTableIdAest,                          ///< AEST Generator
   EStdAcpiTableIdMax
 } ESTD_ACPI_TABLE_ID;
 
