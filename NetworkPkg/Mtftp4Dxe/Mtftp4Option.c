@@ -271,9 +271,10 @@ Mtftp4ExtractOptions (
 
   //
   // Allocate memory for the options, then call Mtftp4FillOptions to
-  // fill it if caller want that.
+  // fill it if caller want that. Nothing to allocate if the packet
+  // carries no options.
   //
-  if (OptionList == NULL) {
+  if ((OptionList == NULL) || (*OptionCount == 0)) {
     return EFI_SUCCESS;
   }
 
