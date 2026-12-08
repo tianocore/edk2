@@ -173,10 +173,12 @@ Ip6IsNDOptionValid (
 
   //
   // RFC 4861 states that Neighbor Discovery packet can contain zero or more
-  // options. Start processing the options if at least Type + Length fields
-  // fit within the input buffer.
+  // options. RFC 4861 Section 4.6 states that every ND option length is in
+  // units of 8 octets, so the smallest valid option is 8 bytes (Length
+  // field = 1). Only enter the loop when at least one complete minimum-size
+  // option can exist in the remaining buffer.
   //
-  while (Offset + sizeof (IP6_OPTION_HEADER) - 1 < OptionLen) {
+  while (Offset + 8 <= (UINT32)OptionLen) {
     OptionHeader = (IP6_OPTION_HEADER *)(Option + Offset);
     Length       = (UINT16)OptionHeader->Length * 8;
 
@@ -234,7 +236,12 @@ Ip6IsNDOptionValid (
     Offset += Length;
   }
 
-  return TRUE;
+  //
+  // Per RFC 4861 Section 4.6, a well-formed option region is an exact
+  // integer multiple of 8 octets. If any bytes remain after the loop,
+  // the option region contains a malformed trailing fragment.
+  //
+  return (Offset == (UINT32)OptionLen);
 }
 
 /**
@@ -409,6 +416,12 @@ Ip6IsExtsValid (
       // Fall through
       //
       case IP6_DESTINATION:
+        if ((ExtHdrsLen - Offset < sizeof (IP6_EXT_HDR)) ||
+            ((UINT32)IP6_HDR_EXT_LEN (ExtHdrs[Offset + 1]) > ExtHdrsLen - Offset))
+        {
+          return FALSE;
+        }
+
         //
         // See https://www.rfc-editor.org/rfc/rfc2460#section-4.2 page 23
         //
@@ -473,6 +486,12 @@ Ip6IsExtsValid (
         break;
 
       case IP6_ROUTING:
+        if ((ExtHdrsLen - Offset < sizeof (IP6_ROUTING_HEADER)) ||
+            ((UINT32)IP6_HDR_EXT_LEN (ExtHdrs[Offset + 1]) > ExtHdrsLen - Offset))
+        {
+          return FALSE;
+        }
+
         NextHeader  = ExtHdrs + Offset;
         RoutingHead = (IP6_ROUTING_HEADER *)NextHeader;
 
@@ -516,6 +535,9 @@ Ip6IsExtsValid (
         break;
 
       case IP6_FRAGMENT:
+        if (ExtHdrsLen - Offset < sizeof (IP6_FRAGMENT_HEADER)) {
+          return FALSE;
+        }
 
         //
         // RFC2402, AH header should after fragment header.
@@ -571,6 +593,10 @@ Ip6IsExtsValid (
         break;
 
       case IP6_AH:
+        if (ExtHdrsLen - Offset < sizeof (IP6_EXT_HDR)) {
+          return FALSE;
+        }
+
         if (++CountA > 1) {
           return FALSE;
         }
@@ -582,7 +608,11 @@ Ip6IsExtsValid (
         // RFC2402, Payload length is specified in 32-bit words, minus "2".
         //
         OptionLen = ((UINT16)(*Option + 2) * 4);
-        Offset    = Offset + OptionLen;
+        if (OptionLen > ExtHdrsLen - Offset) {
+          return FALSE;
+        }
+
+        Offset = Offset + OptionLen;
         break;
 
       case IP6_NO_NEXT_HEADER:

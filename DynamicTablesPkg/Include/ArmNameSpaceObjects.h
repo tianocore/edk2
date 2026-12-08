@@ -1,10 +1,11 @@
 /** @file
 
-  Copyright (c) 2017 - 2024, Arm Limited. All rights reserved.<BR>
+  Copyright (c) 2017 - 2026, Arm Limited. All rights reserved.<BR>
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 
   @par Glossary:
+    - AEST       - Arm Error Source Table
     - Cm or CM   - Configuration Manager
     - Obj or OBJ - Object
     - Std or STD - Standard
@@ -47,15 +48,33 @@ typedef enum ArmObjectID {
   EArmObjGicItsIdentifierArray,                                ///< 17 - GIC ITS Identifier Array
   EArmObjIdMappingArray,                                       ///< 18 - ID Mapping Array
   EArmObjSmmuInterruptArray,                                   ///< 19 - SMMU Interrupt Array
-  EArmObjCmn600Info,                                           ///< 20 - CMN-600 Info
+  EArmObjCmnInfo,                                              ///< 20 - CMN Info
   EArmObjRmr,                                                  ///< 21 - Reserved Memory Range Node
   EArmObjMemoryRangeDescriptor,                                ///< 22 - Memory Range Descriptor
   EArmObjEtInfo,                                               ///< 23 - Embedded Trace Extension/Module Info
-  EArmObjDmc620PmuSocketInfo,                                  ///< 24 - DMC620 Socket Info
-  EArmObjDmc620PmuRegInfo,                                     ///< 25 - DMC620 PMU Reg Info
+  EArmObjDmcPmuSocketInfo,                                     ///< 24 - DMC Socket Info
+  EArmObjDmcPmuRegInfo,                                        ///< 25 - DMC PMU Reg Info
   EArmObjProcessorSpecificBlockInfo,                           ///< 26 - Processor Specific Block.
   EArmObjProcessorSpecificSubDataArchInfo,                     ///< 27 - Processor Specific Sub Data (ArchData)
   EArmObjCoresightPmuInfo,                                     ///< 28 - Coresight PMU Info
+  EArmObjGicIrsInfo,                                           ///< 29 - GIC IRS Info
+  EArmObjGicItsV5Info,                                         ///< 30 - GIC ITS v5 Info
+  EArmObjGicItsV5TranslateFrameInfo,                           ///< 31 - GIC ITS v5 Translate Frame Info
+  EArmObjGicIwbInfo,                                           ///< 32 - GIC IWB Info
+  EArmObjBmuRegInfo,                                           ///< 33 - BMU Reg Info
+  EArmObjPl050Info,                                            ///< 34 - PL050 Info
+  EArmObjScmiDeviceInfo,                                       ///< 35 - SCMI Device Information
+  EArmObjScmiPccTransportInfo,                                 ///< 36 - SCMI PCC Transport Information
+  EArmObjScmiProtocolInfo,                                     ///< 37 - SCMI Protocol Information
+  EArmObjAestProcessorNode,                                    ///< 38 - AEST processor node
+  EArmObjAestBitmapArray,                                      ///< 39 - AEST bitmap words
+  EArmObjAestInterruptArray,                                   ///< 40 - AEST interrupts
+  EArmObjAestMemoryNode,                                       ///< 41 - AEST memory controller node
+  EArmObjAestSmmuNode,                                         ///< 42 - AEST SMMU node
+  EArmObjAestVendorNode,                                       ///< 43 - AEST vendor-defined node
+  EArmObjAestGicNode,                                          ///< 44 - AEST GIC node
+  EArmObjAestPcieRootComplexNode,                              ///< 45 - AEST PCIe Root Complex node
+  EArmObjAestProxyNode,                                        ///< 46 - AEST proxy node
   EArmObjMax
 } EARM_OBJECT_ID;
 
@@ -206,6 +225,16 @@ typedef struct CmArmGicCInfo {
         CM_ARM_GICC_INFO.ClockDomain
   */
   CM_OBJECT_TOKEN    ClockDomainToken;
+
+  /** GICv5 Interrupt Controller processor affinity ID.
+      This must be 0 for pre-v5 GIC.
+  */
+  UINT16             IAffId;
+
+  /** The ID of the IRS that this processor is connected to.
+      This must be CM_NULL_TOKEN for pre-v5 GIC.
+  */
+  CM_OBJECT_TOKEN    IrsToken;
 } CM_ARM_GICC_INFO;
 
 /** A structure that describes the
@@ -622,7 +651,7 @@ typedef struct CmArmPmcgNode {
     ID: EArmObjGicItsIdentifierArray
 */
 typedef struct CmArmGicItsIdentifier {
-  /// The ITS Identifier
+  /// The ITS Identifier or ITS Translate Id (GicV5)
   UINT32    ItsId;
 } CM_ARM_ITS_IDENTIFIER;
 
@@ -663,66 +692,92 @@ typedef CM_ARCH_COMMON_GENERIC_INTERRUPT CM_ARM_SMMU_INTERRUPT;
 */
 typedef CM_ARCH_COMMON_GENERIC_INTERRUPT CM_ARM_EXTENDED_INTERRUPT;
 
-/** A structure that describes the CMN-600 hardware.
+/** A structure that describes a PL050 keyboard or mouse interface.
 
-    ID: EArmObjCmn600Info
+    ID: EArmObjPl050Info
 */
-typedef struct CmArmCmn600Info {
+typedef struct CmArmPl050Info {
+  /// FALSE for a keyboard interface; TRUE for a mouse interface.
+  BOOLEAN                      IsMouse;
+
+  /// Controller MMIO base address.
+  UINT64                       BaseAddress;
+
+  /// AML Extended Interrupt descriptor information.
+  CM_ARM_EXTENDED_INTERRUPT    Interrupt;
+} CM_ARM_PL050_INFO;
+
+/** CMN implementation types. */
+typedef enum ArmCmnType {
+  ArmCmnType600,
+  ArmCmnType650,
+  ArmCmnType700,
+  ArmCmnTypeS3,
+  ArmCmnTypeMax
+} ARM_CMN_TYPE;
+
+/** A structure that describes CMN hardware.
+
+    ID: EArmObjCmnInfo
+*/
+typedef struct CmArmCmnInfo {
   /// The PERIPHBASE address.
   /// Corresponds to the Configuration Node Region (CFGR) base address.
-  UINT64    PeriphBaseAddress;
+  UINT64                       PeriphBaseAddress;
 
   /// The PERIPHBASE address length.
   /// Corresponds to the CFGR base address length.
-  UINT64    PeriphBaseAddressLength;
+  UINT64                       PeriphBaseAddressLength;
 
   /// The ROOTNODEBASE address.
   /// Corresponds to the Root node (ROOT) base address.
-  UINT64    RootNodeBaseAddress;
+  /// Required only for CMN-600; must be zero for other CMN types.
+  UINT64                       RootNodeBaseAddress;
 
-  /// The Debug and Trace Logic Controller (DTC) count.
-  /// CMN-600 can have maximum 4 DTCs.
-  UINT8     DtcCount;
+  /// Number of Debug and Trace Logic Controller interrupts.
+  /// A maximum of four DTC interrupts can be described.
+  UINT8                        DtcCount;
 
-  /// DTC Interrupt list.
-  /// The first interrupt resource descriptor pertains to
-  /// DTC[0], the second to DTC[1] and so on.
-  /// DtcCount determines the number of DTC Interrupts that
-  /// are populated. If DTC count is 2 then DtcInterrupt[2]
-  /// and DtcInterrupt[3] are ignored.
-  /// Note: The size of CM_ARM_CMN_600_INFO structure remains
-  /// constant and does not vary with the DTC count.
+  /// DTC interrupt descriptors.
+  /// Entries must be ordered by increasing hardware-assigned DTC Logical ID.
+  /// DtcCount determines the number of valid entries.
   CM_ARM_EXTENDED_INTERRUPT    DtcInterrupt[4];
-} CM_ARM_CMN_600_INFO;
 
-/** A structure that describes the DMC620 PMU hardware
+  /// CMN implementation type.
+  ARM_CMN_TYPE                 CmnType;
+
+  /// Length of the optional root-node region. Zero means no ROOT resource.
+  UINT64                       RootNodeBaseAddressLength;
+} CM_ARM_CMN_INFO;
+
+/** A structure that describes the DMC PMU hardware
     registers and interrupt.
 
-    ID: EArmObjDmc620PmuRegInfo
+    ID: EArmObjDmcPmuRegInfo
 */
-typedef struct CmArmDmc620PmuRegInfo {
-  /// The Base address of PMU register space in the DMC620 device.
+typedef struct CmArmDmcPmuRegInfo {
+  /// The Base address of PMU register space in the DMC device.
   UINT64                       BaseAddress;
 
-  /// Length of the DMC620 PMU registers
+  /// Length of the DMC PMU registers
   UINT64                       Length;
 
-  /// The DMC620 PMU interrupt descriptor
+  /// The DMC PMU interrupt descriptor
   CM_ARM_EXTENDED_INTERRUPT    PmuIntr;
-} CM_ARM_DMC620_PMU_REG_INFO;
+} CM_ARM_DMC_PMU_REG_INFO;
 
-/** A structure that describes the DMC620 PMU hardware
+/** A structure that describes the DMC PMU hardware
     on a socket.
 
-    ID: EArmObjDmc620PmuSocketInfo
+    ID: EArmObjDmcPmuSocketInfo
 */
-typedef struct CmArmDmc620PmuSocketInfo {
+typedef struct CmArmDmcPmuSocketInfo {
   /// Number of devices on this socket
   UINT8              NumDevices;
 
-  /// Array of DMC620 PMU devices on this socket
-  CM_OBJECT_TOKEN    Dmc620PmuRegInfoToken;
-} CM_ARM_DMC620_INFO;
+  /// Array of DMC PMU devices on this socket
+  CM_OBJECT_TOKEN    DmcPmuRegInfoToken;
+} CM_ARM_DMC_INFO;
 
 /** A structure that describes the
     RMR node for the Platform.
@@ -934,5 +989,383 @@ typedef struct CmArmCoresightPmuInfo {
   ///
   UINT32             ImplementationId;
 } CM_ARM_CORESIGHT_PMU_INFO;
+
+/** A structure that describes GIC interrupt Routing Service (IRS).
+
+    ID: EArmObjGicIrsInfo
+*/
+typedef struct CmArmGicIrsInfo {
+  /// An unique token used to identify this object
+  CM_OBJECT_TOKEN    Token;
+  /// GIC version.
+  UINT32             GicVersion;
+  /// The GIC IRS ID
+  UINT32             GicIrsId;
+  /// Flags
+  UINT32             Flags;
+  /// Base address of the IRS config frame
+  UINT64             ConfigFrameBase;
+  /// Base address of the IRS SET_LPI frame
+  UINT64             SetLpiFrameBase;
+  /// Proximity domain that this IRS belongs to
+  UINT32             ProximityDomain;
+
+  /** Optional field: Reference Token to the ProximityDomain this object
+      belongs to. If this field is used, the following field is ignored:
+        CM_ARM_GIC_IRS_INFO.ProximityDomain
+  */
+  CM_OBJECT_TOKEN    ProximityDomainToken;
+} CM_ARM_GIC_IRS_INFO;
+
+/** A structure that describes the
+    GICv5 Interrupt Translation Service information for the Platform.
+
+    ID: EArmObjGicItsV5Info
+*/
+typedef struct CmArmGicItsV5Info {
+  /// An unique token used to identify this object
+  CM_OBJECT_TOKEN    Token;
+  /// The GIC ITSv5 ID
+  UINT32             GicItsId;
+  /// Flags
+  UINT32             Flags;
+  /// Base address of the ITS config frame
+  UINT64             PhysicalBaseAddress;
+
+  /** The proximity domain to which the logical processor belongs.
+      This field is used to populate the GIC ITS affinity structure
+      in the SRAT table.
+  */
+  UINT32             ProximityDomain;
+
+  /** Optional field: Reference Token to the ProximityDomain this object
+      belongs to. If this field is used, the following field is ignored:
+        CM_ARM_GIC_ITSV5_INFO.ProximityDomain
+  */
+  CM_OBJECT_TOKEN    ProximityDomainToken;
+} CM_ARM_GIC_ITSV5_INFO;
+
+/** A structure that describes the
+    frame information for GICv5 Interrupt Translation Service.
+
+    ID: EArmObjGicItsV5TranslateFrameInfo
+*/
+typedef struct CmArmGicItsV5TranslateFrameInfo {
+  /// Relevant ITSv5 Token
+  CM_OBJECT_TOKEN    ItsV5Token;
+  /// The GIC ITSv5 translate frame ID
+  UINT32             ItsTranslateId;
+  /// Base address of the ITS translate frame
+  UINT64             ItsTranslateFrameBase;
+} CM_ARM_GIC_ITSV5_TRANSLATE_FRAME_INFO;
+
+/** A structure that describes the
+    Interrupt Wire Bridge (IWB) information.
+
+    ID: EArmObjGicIwbInfo
+*/
+typedef struct CmArmGicIwbInfo {
+  /// An unique token used to identify this object
+  CM_OBJECT_TOKEN    Token;
+  /// The GIC IWB ID
+  UINT32             GicIwbId;
+  /// Linked ITSv5 ID Token
+  CM_OBJECT_TOKEN    ItsV5Token;
+  /// Base address of the IWB config frame
+  UINT64             ConfigFrameBase;
+  /// Device ID used to signal any interrupt to the connected ITS
+  UINT32             DeviceId;
+  /// Base GSIV for this IWB
+  UINT32             BaseGsiv;
+  /// Number of wires handled by this IWB
+  UINT32             NumWires;
+  /// Reference token for the ID mapping array
+  CM_OBJECT_TOKEN    IdMappingToken;
+  /// Unique identifier for this node.
+  UINT32             Identifier;
+} CM_ARM_GIC_IWB_INFO;
+
+/** A structure that describes the BMU hardware
+    registers and interrupt.
+
+    ID: EArmObjBmuRegInfo
+*/
+typedef struct CmArmBmuRegInfo {
+  /// The Base address of BMU register space.
+  UINT64                       BaseAddress;
+
+  /// Length of the BMU registers
+  UINT64                       Length;
+
+  /// The BMU interrupt descriptor
+  CM_ARM_EXTENDED_INTERRUPT    BmuIntr;
+} CM_ARM_BMU_REG_INFO;
+
+/** SCMI protocols described by an SCMI ACPI device.
+*/
+typedef enum ArmScmiProtocolType {
+  ArmScmiProtocolTypePcap,
+  ArmScmiProtocolTypeSystemTelemetry,
+  ArmScmiProtocolTypeMax
+} CM_ARM_SCMI_PROTOCOL_TYPE;
+
+/** SCMI transport directions.
+*/
+typedef enum ArmScmiTransportDirection {
+  ArmScmiTransportDirectionA2p,
+  ArmScmiTransportDirectionP2a,
+  ArmScmiTransportDirectionMax
+} CM_ARM_SCMI_TRANSPORT_DIRECTION;
+
+/** A structure that describes an SCMI ACPI device.
+
+    ID: EArmObjScmiDeviceInfo
+*/
+typedef struct CmArmScmiDeviceInfo {
+  /// A unique token identifying this SCMI device.
+  CM_OBJECT_TOKEN    Token;
+
+  /// Tokens identifying the common transports for each direction.
+  /// The agent-to-platform transport is required. The platform-to-agent
+  /// transport is optional and uses CM_NULL_TOKEN when absent.
+  CM_OBJECT_TOKEN    CommonTransportToken[ArmScmiTransportDirectionMax];
+
+  /// Token referencing an array of SCMI protocol information objects.
+  CM_OBJECT_TOKEN    ProtocolInfoToken;
+} CM_ARM_SCMI_DEVICE_INFO;
+
+/** A structure that describes an SCMI PCC transport.
+
+    ID: EArmObjScmiPccTransportInfo
+*/
+typedef struct CmArmScmiPccTransportInfo {
+  /// A unique token identifying this SCMI PCC transport.
+  CM_OBJECT_TOKEN    Token;
+
+  /// Token identifying the referenced PCC subspace object.
+  CM_OBJECT_TOKEN    PccSubspaceToken;
+} CM_ARM_SCMI_PCC_TRANSPORT_INFO;
+
+/** A structure that describes an SCMI protocol.
+
+    ID: EArmObjScmiProtocolInfo
+*/
+typedef struct CmArmScmiProtocolInfo {
+  /// SCMI protocol type.
+  CM_ARM_SCMI_PROTOCOL_TYPE    ProtocolType;
+
+  /// Tokens identifying optional exclusive transports for each direction.
+  /// An absent transport uses CM_NULL_TOKEN.
+  CM_OBJECT_TOKEN              ExclusiveTransportToken[ArmScmiTransportDirectionMax];
+
+  /// Indicates whether the protocol supports notifications.
+  BOOLEAN                      NotificationsSupported;
+} CM_ARM_SCMI_PROTOCOL_INFO;
+
+/** A structure that describes one AEST error-record bitmap word.
+
+    A token selects 1, 4, or 14 words according to GroupFormat.
+
+    ID: EArmObjAestBitmapArray
+*/
+typedef struct CmArmAestBitmapWord {
+  /// One 64-bit word in the selected bitmap.
+  UINT64    Word;
+} CM_ARM_AEST_BITMAP_WORD;
+
+/** A structure that describes AEST FHI or ERI interrupt entry.
+
+    A token selects an array whose entry count is returned in
+    CM_OBJ_DESCRIPTOR.Count.
+
+    ID: EArmObjAestInterruptArray
+*/
+typedef struct CmArmAestInterrupt {
+  /// Fault Handling or Error Recovery interrupt type.
+  UINT8                               Type;
+  /// Interrupt GSIV and generic flags; zero GSIV selects MSI.
+  /// Only the trigger type flag is used.
+  CM_ARCH_COMMON_GENERIC_INTERRUPT    Interrupt;
+  /// Whether this error node supports FHI for uncorrectable errors.
+  BOOLEAN                             FhiOnUeSupported;
+} CM_ARM_AEST_INTERRUPT;
+
+/** A structure that describes the interface shared by AEST nodes.
+
+    The three bitmap tokens select EArmObjAestBitmapArray lists.
+    Their lengths depend on GroupFormat.
+    ProcessorHierarchyToken selects EArchCommonObjProcHierarchyInfo.
+*/
+typedef struct CmArmAestInterface {
+  /// System-register, group-MMIO, or single-record-MMIO interface type.
+  UINT8              Type;
+  /// Error-record group format.
+  UINT8              GroupFormat;
+  /// Node interface flags.
+  UINT32             Flags;
+  /// Base address of the error-record group or single record.
+  UINT64             BaseAddress;
+  /// Zero-based index of this node's first error record.
+  UINT32             StartErrorRecordIndex;
+  /// Number of error records belonging to this node.
+  UINT32             NumberErrorRecords;
+  /// Token selecting the implemented-record bitmap words.
+  CM_OBJECT_TOKEN    ImplementedBitmapToken;
+  /// Token selecting the group-status bitmap words.
+  CM_OBJECT_TOKEN    GroupStatusBitmapToken;
+  /// Token selecting the addressing-mode bitmap words.
+  CM_OBJECT_TOKEN    AddressModeBitmapToken;
+  /// Token selecting a processor leaf or container for affinity.
+  CM_OBJECT_TOKEN    ProcessorHierarchyToken;
+  /// AEST device UID.
+  UINT32             ArmErrorNodeDeviceUid;
+  /// Base address of the group-status register set.
+  UINT64             GroupStatusRegistersBaseAddress;
+  /// Base address of the fault-injection register set.
+  UINT64             FaultInjectionRegistersBaseAddress;
+  /// Base address of the interrupt-configuration register set.
+  UINT64             InterruptConfigurationRegistersBaseAddress;
+} CM_ARM_AEST_INTERFACE;
+
+/** A structure that describes fields shared by AEST node CM objects.
+
+    Interface contains register access and affinity data.
+    InterruptArrayToken selects EArmObjAestInterruptArray; its
+    entry count is returned in CM_OBJ_DESCRIPTOR.Count.
+*/
+typedef struct CmArmAestCommon {
+  /// Timestamp counter rate in hertz.
+  UINT64                   TimestampRate;
+  /// Signed timebase offset in nanoseconds.
+  INT64                    TimebaseOffset;
+  /// Error injection countdown rate in hertz.
+  UINT64                   ErrorInjectionCountdownRate;
+  /// Interface inputs embedded in the node.
+  CM_ARM_AEST_INTERFACE    Interface;
+  /// Token selecting the interrupt array, or CM_NULL_TOKEN if none.
+  CM_OBJECT_TOKEN          InterruptArrayToken;
+} CM_ARM_AEST_COMMON;
+
+/** A union that describes an AEST processor error resource.
+*/
+typedef union CmArmAestProcessorResource {
+  /// Token selecting cache information for a Cache resource.
+  CM_OBJECT_TOKEN    CacheToken;
+  /// TLB level for a TLB resource.
+  UINT32             TlbLevel;
+  /// Vendor-defined data for a Generic resource.
+  UINT32             GenericData;
+} CM_ARM_AEST_PROCESSOR_RESOURCE;
+
+/** A structure that describes an AEST processor error node.
+
+    Common is the first member. For a Cache resource, CacheToken selects
+    EArchCommonObjCacheInfo.
+
+    ID: EArmObjAestProcessorNode
+*/
+typedef struct CmArmAestProcessorNode {
+  /// Common fields shared by all AEST node types.
+  CM_ARM_AEST_COMMON                Common;
+  /// Cache, TLB, or Generic resource type.
+  UINT8                             ResourceType;
+  /// Global and Shared processor node flags.
+  UINT8                             Flags;
+  /// Resource data selected by ResourceType.
+  CM_ARM_AEST_PROCESSOR_RESOURCE    Resource;
+} CM_ARM_AEST_PROCESSOR_NODE;
+
+/** A structure that describes an AEST memory controller error node.
+
+    ProximityDomainToken selects EArchCommonObjProximityDomainInfo.
+    CM_NULL_TOKEN means no SRAT proximity domain is referenced.
+
+    ID: EArmObjAestMemoryNode
+*/
+typedef struct CmArmAestMemoryNode {
+  /// Common fields shared by all AEST node types.
+  CM_ARM_AEST_COMMON    Common;
+  /// Token selecting the SRAT proximity domain identifier owner.
+  CM_OBJECT_TOKEN       ProximityDomainToken;
+} CM_ARM_AEST_MEMORY_NODE;
+
+/** A structure that describes an AEST SMMU error node.
+
+    SmmuToken selects EArmObjSmmuV1SmmuV2 or EArmObjSmmuV3.
+    SubcomponentToken selects EArmObjRootComplex, EArmObjNamedComponent,
+    or the SMMU selected by SmmuToken.
+
+    ID: EArmObjAestSmmuNode
+*/
+typedef struct CmArmAestSmmuNode {
+  /// Common fields shared by all AEST node types.
+  CM_ARM_AEST_COMMON    Common;
+  /// Owner of the IORT SMMU Identifier.
+  CM_OBJECT_TOKEN       SmmuToken;
+  /// Token selecting the IORT subcomponent Identifier owner.
+  CM_OBJECT_TOKEN       SubcomponentToken;
+} CM_ARM_AEST_SMMU_NODE;
+
+/** A structure that describes an AEST vendor-defined error node.
+
+    The platform CM supplies the vendor-defined payload.
+
+    ID: EArmObjAestVendorNode
+*/
+typedef struct CmArmAestVendorNode {
+  /// Common fields shared by all AEST node types.
+  CM_ARM_AEST_COMMON    Common;
+  /// Eight-byte hardware ID as carried by AEST.
+  UINT8                 HardwareId[8];
+  /// Four-byte unique ID as carried by AEST.
+  UINT32                UniqueId;
+  /// Vendor-defined supplementary data.
+  UINT8                 VendorData[16];
+} CM_ARM_AEST_VENDOR_NODE;
+
+/** A structure that describes an AEST GIC error node.
+
+    InterfaceType selects GICC, GICD, GICR, or GITS.
+    InstanceToken selects EArmObjGicCInfo for GICC/GICR and
+    EArmObjGicItsInfo for GITS. GICD uses CM_NULL_TOKEN.
+
+    Cf. ACPI Specification 6.6, Section 5.2.12.15 an Arm MADT
+    must contain exactly one GICD structure. Its instance
+    identifier is emitted as zero to match the Arm MADT generator's GIC ID.
+
+    ID: EArmObjAestGicNode
+*/
+typedef struct CmArmAestGicNode {
+  /// Common fields shared by all AEST node types.
+  CM_ARM_AEST_COMMON    Common;
+  /// GICC, GICD, GICR, or GITS interface type.
+  UINT32                InterfaceType;
+  /// Token selecting the GIC identifier owner.
+  CM_OBJECT_TOKEN       InstanceToken;
+} CM_ARM_AEST_GIC_NODE;
+
+/** A structure that describes an AEST PCIe Root Complex error node.
+
+    RootComplexToken selects EArmObjRootComplex object.
+
+    ID: EArmObjAestPcieRootComplexNode
+*/
+typedef struct CmArmAestPcieRootComplexNode {
+  /// Common fields shared by all AEST node types.
+  CM_ARM_AEST_COMMON    Common;
+  /// Token selecting the IORT Root Complex.
+  CM_OBJECT_TOKEN       RootComplexToken;
+} CM_ARM_AEST_PCIE_ROOT_COMPLEX_NODE;
+
+/** A structure that describes an AEST proxy error node.
+
+    ID: EArmObjAestProxyNode
+*/
+typedef struct CmArmAestProxyNode {
+  /// Common fields shared by all AEST node types.
+  CM_ARM_AEST_COMMON    Common;
+  /// Address of the proxied error-record group's first record.
+  UINT64                NodeAddress;
+} CM_ARM_AEST_PROXY_NODE;
 
 #pragma pack()

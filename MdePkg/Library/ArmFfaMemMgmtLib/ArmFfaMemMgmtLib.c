@@ -25,8 +25,8 @@
 #include <Library/BaseMemoryLib.h>
 
 /**
-  @brief      Starts a transaction to transfer of ownership of a memory region
-              from a Sender endpoint to a Receiver endpoint.
+  Starts a transaction to transfer of ownership of a memory region from a Sender
+  endpoint to a Receiver endpoint.
 
   @param[in]  TotalLength     Total length of the memory transaction descriptor
                               in bytes
@@ -59,6 +59,7 @@ ArmFfaMemLibDonate (
     return EFI_INVALID_PARAMETER;
   }
 
+  ZeroMem (&FfaArgs, sizeof (ARM_FFA_ARGS));
   FfaArgs.Arg0 = ((UINTN)BufferAddr > MAX_UINT32) ? ARM_FID_FFA_MEM_DONATE_AARCH64 : ARM_FID_FFA_MEM_DONATE_AARCH32;
 
   Status = ArmFfaLibGetFeatures (
@@ -95,8 +96,8 @@ ArmFfaMemLibDonate (
 }
 
 /**
-  @brief      Starts a transaction to transfer of ownership of a memory region
-              from a Sender endpoint to a Receiver endpoint.
+  Starts a transaction to transfer of ownership of a memory region from a Sender
+  endpoint to a Receiver endpoint.
 
   @param[in]  TotalLength     Total length of the memory transaction descriptor
                               in bytes
@@ -119,8 +120,8 @@ ArmFfaMemLibDonateRxTx (
 }
 
 /**
-  @brief      Starts a transaction to transfer an Owner's access to a memory
-              region and  grant access to it to one or more Borrowers.
+  Starts a transaction to transfer an Owner's access to a memory region and grant
+  access to it to one or more Borrowers.
 
   @param[in]  TotalLength     Total length of the memory transaction descriptor
                               in bytes
@@ -154,6 +155,7 @@ ArmFfaMemLibLend (
     return EFI_INVALID_PARAMETER;
   }
 
+  ZeroMem (&FfaArgs, sizeof (ARM_FFA_ARGS));
   FfaArgs.Arg0 = ((UINTN)BufferAddr > MAX_UINT32) ? ARM_FID_FFA_MEM_LEND_AARCH64 : ARM_FID_FFA_MEM_LEND_AARCH32;
 
   Status = ArmFfaLibGetFeatures (
@@ -190,9 +192,8 @@ ArmFfaMemLibLend (
 }
 
 /**
-  @brief      Starts a transaction to transfer an Owner's access to a memory
-              region and  grant access to it to one or more Borrowers through
-              Rx/Tx buffer.
+  Starts a transaction to transfer an Owner's access to a memory region and grant
+  access to it to one or more Borrowers through Rx/Tx buffer.
 
   @param[in]  TotalLength     Total length of the memory transaction descriptor
                               in bytes
@@ -215,8 +216,7 @@ ArmFfaMemLibLendRxTx (
 }
 
 /**
-  @brief      Starts a transaction to grant access to a memory region to one or
-              more Borrowers.
+  Starts a transaction to grant access to a memory region to one or more Borrowers.
 
   @param[in]  TotalLength     Total length of the memory transaction descriptor
                               in bytes
@@ -249,6 +249,7 @@ ArmFfaMemLibShare (
     return EFI_INVALID_PARAMETER;
   }
 
+  ZeroMem (&FfaArgs, sizeof (ARM_FFA_ARGS));
   FfaArgs.Arg0 = ((UINTN)BufferAddr > MAX_UINT32) ? ARM_FID_FFA_MEM_SHARE_AARCH64 : ARM_FID_FFA_MEM_SHARE_AARCH32;
 
   Status = ArmFfaLibGetFeatures (
@@ -286,8 +287,8 @@ ArmFfaMemLibShare (
 }
 
 /**
-  @brief      Starts a transaction to grant access to a memory region to one or
-              more Borrowers through Rx/Tx buffer.
+  Starts a transaction to grant access to a memory region to one or more Borrowers
+  through Rx/Tx buffer.
 
   @param[in]  TotalLength     Total length of the memory transaction descriptor
                               in bytes
@@ -310,8 +311,7 @@ ArmFfaMemLibShareRxTx (
 }
 
 /**
-  @brief      Requests completion of a donate, lend or share memory management
-              transaction.
+  Requests completion of a donate, lend or share memory management transaction.
 
   @param[in]  TotalLength         Total length of the memory transaction descriptor
                                   in bytes
@@ -347,6 +347,7 @@ ArmFfaMemLibRetrieveReq (
     return EFI_INVALID_PARAMETER;
   }
 
+  ZeroMem (&FfaArgs, sizeof (ARM_FFA_ARGS));
   FfaArgs.Arg0 = ((UINTN)BufferAddr > MAX_UINT32) ? ARM_FID_FFA_MEM_RETRIEVE_REQ_AARCH64 : ARM_FID_FFA_MEM_RETRIEVE_REQ_AARCH32;
 
   Status = ArmFfaLibGetFeatures (
@@ -382,8 +383,8 @@ ArmFfaMemLibRetrieveReq (
 }
 
 /**
-  @brief      Requests completion of a donate, lend or share memory management
-              transaction through Rx/Tx buffer.
+  Requests completion of a donate, lend or share memory management transaction
+  through Rx/Tx buffer.
 
   @param[in]  TotalLength         Total length of the memory transaction descriptor
                                   in bytes
@@ -416,8 +417,8 @@ ArmFfaMemLibRetrieveReqRxTx (
 }
 
 /**
-  @brief      Starts a transaction to transfer access to a shared or lent
-              memory region from a Borrower back to its Owner.
+  Starts a transaction to transfer access to a shared or lent memory region from
+  a Borrower back to its Owner.
 
   @retval     The translated FF-A error status code
 **/
@@ -430,6 +431,7 @@ ArmFfaMemLibRelinquish (
   ARM_FFA_ARGS  FfaArgs;
   EFI_STATUS    Status;
 
+  ZeroMem (&FfaArgs, sizeof (ARM_FFA_ARGS));
   FfaArgs.Arg0 = ARM_FID_FFA_MEM_RETRIEVE_RELINQUISH;
 
   Status = ArmFfaLibGetFeatures (
@@ -443,6 +445,10 @@ ArmFfaMemLibRelinquish (
     return Status;
   }
 
+  // Clear the arg1 and arg2 fields before making the FFA call
+  FfaArgs.Arg1 = 0;
+  FfaArgs.Arg2 = 0;
+
   ArmCallFfa (&FfaArgs);
 
   if (FfaArgs.Arg0 == ARM_FID_FFA_ERROR) {
@@ -454,7 +460,7 @@ ArmFfaMemLibRelinquish (
 }
 
 /**
-  @brief      Restores exclusive access to a memory region back to its Owner.
+  Restores exclusive access to a memory region back to its Owner.
 
   @param[in]  Handle  Globally unique Handle to identify the memory region
   @param[in]  Flags   Flags for modifying the reclaim behavior
@@ -473,6 +479,7 @@ ArmFfaMemLibReclaim (
   UINT32        HandleHi = 0;
   UINT32        HandleLo = 0;
 
+  ZeroMem (&FfaArgs, sizeof (ARM_FFA_ARGS));
   FfaArgs.Arg0 = ARM_FID_FFA_MEM_RETRIEVE_RECLAIM;
 
   Status = ArmFfaLibGetFeatures (
@@ -504,10 +511,9 @@ ArmFfaMemLibReclaim (
 }
 
 /**
-  @brief       Queries the memory attributes of a memory region. This function
-               can only access the regions of the SP's own translation regine.
-               Moreover this interface is only available in the boot phase,
-               i.e. before invoking FFA_MSG_WAIT interface.
+  Queries the memory attributes of a memory region. This function can only access
+  the regions of the SP's own translation regine. Moreover this interface is only
+  available in the boot phase, i.e. before invoking FFA_MSG_WAIT interface.
 
   @param[in]   BaseAddr     Base VA of a translation granule whose
                             permission attributes must be returned.
@@ -534,6 +540,7 @@ ArmFfaMemLibPermGet (
     return EFI_INVALID_PARAMETER;
   }
 
+  ZeroMem (&FfaArgs, sizeof (ARM_FFA_ARGS));
   FfaArgs.Arg0 = ((UINTN)BaseAddr > MAX_UINT32) ? ARM_FID_FFA_MEM_PERM_GET_AARCH64 : ARM_FID_FFA_MEM_PERM_GET_AARCH32;
 
   Status = ArmFfaLibGetFeatures (
@@ -562,10 +569,9 @@ ArmFfaMemLibPermGet (
 }
 
 /**
-  @brief       Sets the memory attributes of a memory regions. This function
-               can only access the regions of the SP's own translation regine.
-               Moreover this interface is only available in the boot phase,
-               i.e. before invoking FFA_MSG_WAIT interface.
+  Sets the memory attributes of a memory regions. This function can only access
+  the regions of the SP's own translation regine. Moreover this interface is only
+  available in the boot phase, i.e. before invoking FFA_MSG_WAIT interface.
 
   @param[in]   BaseAddr     Base VA of a memory region whose permission
                             attributes must be set.
@@ -590,6 +596,7 @@ ArmFfaMemLibPermSet (
 
   ASSERT ((MemoryPerm & ARM_FFA_MEM_PERM_RESERVED_MASK) == 0);
 
+  ZeroMem (&FfaArgs, sizeof (ARM_FFA_ARGS));
   FfaArgs.Arg0 = ((UINTN)BaseAddr > MAX_UINT32) ? ARM_FID_FFA_MEM_PERM_SET_AARCH64 : ARM_FID_FFA_MEM_PERM_SET_AARCH32;
 
   Status = ArmFfaLibGetFeatures (
