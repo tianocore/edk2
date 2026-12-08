@@ -345,7 +345,7 @@ Mtftp6ParseStart (
 {
   EFI_STATUS  Status;
 
-  if ((PacketLen == 0) || (Packet == NULL) || (OptionCount == NULL)) {
+  if ((PacketLen < MTFTP6_OPCODE_LEN) || (Packet == NULL) || (OptionCount == NULL)) {
     return EFI_INVALID_PARAMETER;
   }
 
