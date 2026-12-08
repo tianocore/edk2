@@ -1,0 +1,39 @@
+## @file
+#  Google Test application for SSDT PCIe Generator.
+#
+#  Copyright (c) 2026, Google LLC. All rights reserved. <BR>
+#
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION                    = 1.29
+  BASE_NAME                      = SsdtPcieGeneratorGoogleTest
+  FILE_GUID                      = ed9319a2-f851-4600-9c03-74d8733d180b
+  MODULE_TYPE                    = HOST_APPLICATION
+  VERSION_STRING                 = 1.0
+
+[Sources]
+  SsdtPcieGeneratorGoogleTest.cpp
+  ../../../../../Test/Mock/Library/GoogleTest/Protocol/MockConfigurationManagerProtocol.cpp
+
+[Packages]
+  DynamicTablesPkg/DynamicTablesPkg.dec
+  EmbeddedPkg/EmbeddedPkg.dec
+  MdePkg/MdePkg.dec
+  UnitTestFrameworkPkg/UnitTestFrameworkPkg.dec
+
+[LibraryClasses]
+  AmlGoogleTestLib
+  BaseLib
+  CmObjHelperLib
+  GoogleTestLib
+  MetadataHandlerLib
+  MetadataObjLib
+  TableHelperLib
+
+[Protocols]
+  gEdkiiConfigurationManagerProtocolGuid  ## CONSUMES
+
+[BuildOptions]
+  MSFT:*_*_*_CC_FLAGS = /EHsc
