@@ -280,7 +280,7 @@ PlatformNoexecDxeInitialization (
   IN OUT EFI_HOB_PLATFORM_INFO  *PlatformInfoHob
   )
 {
-  if (TdIsEnabled ()) {
+  if (TdIsEnabled () || MemEncryptSevSnpIsEnabled ()) {
     PlatformInfoHob->PcdSetNxForStack = TRUE;
     return EFI_SUCCESS;
   }
