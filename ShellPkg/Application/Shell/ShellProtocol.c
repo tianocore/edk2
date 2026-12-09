@@ -1616,6 +1616,7 @@ InternalShellExecuteLoadedImage (
 
   *ImageStarted = FALSE;
   InitializeListHead (&OrigEnvs);
+  ZeroMem (&ShellParamsProtocol, sizeof (EFI_SHELL_PARAMETERS_PROTOCOL));
 
   Status = gBS->OpenProtocol (
                   NewHandle,
@@ -1652,12 +1653,15 @@ InternalShellExecuteLoadedImage (
   //
   if (Environment != NULL) {
     Status = GetEnvironmentVariableList (&OrigEnvs);
-    if (!EFI_ERROR (Status)) {
-      Status = SetEnvironmentVariables (Environment);
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+
+    Status = SetEnvironmentVariables (Environment);
+    if (EFI_ERROR (Status)) {
+      goto FreeAlloc;
     }
   }
-
-  ZeroMem (&ShellParamsProtocol, sizeof (EFI_SHELL_PARAMETERS_PROTOCOL));
 
   //
   // Initialize the shell parameters protocol for the image.
@@ -1691,9 +1695,13 @@ FreeAlloc:
   }
 
   // Restore environment variables
-  if (!IsListEmpty (&OrigEnvs)) {
+  if (Environment != NULL) {
     CleanupStatus = SetEnvironmentVariableList (&OrigEnvs);
-    ASSERT_EFI_ERROR (CleanupStatus);
+    // Don't override Status if it contains an error code.
+    if (!EFI_ERROR (Status)) {
+      ASSERT_EFI_ERROR (CleanupStatus);
+      return CleanupStatus;
+    }
   }
 
   return Status;
