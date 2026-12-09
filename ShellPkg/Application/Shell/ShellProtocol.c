@@ -842,6 +842,7 @@ EfiShellGetDeviceName (
                                 could not be opened.
   @retval EFI_VOLUME_CORRUPTED  The data structures in the volume were corrupted.
   @retval EFI_DEVICE_ERROR      The device had an error.
+  @retval EFI_OUT_OF_RESOURCES  Not enough memory.
   @retval Others                Error status returned from EFI_SIMPLE_FILE_SYSTEM_PROTOCOL->OpenVolume().
 **/
 EFI_STATUS
@@ -892,6 +893,11 @@ EfiShellOpenRootByHandle (
   }
 
   *FileHandle = ConvertEfiFileProtocolToShellHandle (RealFileHandle, EfiShellGetMapFromDevicePath (&DevPath));
+  if (*FileHandle == NULL) {
+    RealFileHandle->Close (RealFileHandle);
+    return EFI_OUT_OF_RESOURCES;
+  }
+
   return (EFI_SUCCESS);
 }
 
@@ -911,6 +917,7 @@ EfiShellOpenRootByHandle (
   @retval EFI_VOLUME_CORRUPTED  The data structures in the volume were corrupted.
   @retval EFI_DEVICE_ERROR      The device had an error
   @retval EFI_INVALID_PARAMETER FileHandle is NULL.
+  @retval EFI_OUT_OF_RESOURCES  Not enough memory.
 **/
 EFI_STATUS
 EFIAPI
@@ -1104,6 +1111,7 @@ InternalOpenFileDevicePath (
 
   Handle1 = ConvertShellHandleToEfiFileProtocol (ShellHandle);
   if (Handle1 == NULL) {
+    ASSERT (Handle1 == NULL);
     return EFI_NOT_FOUND;
   }
 
