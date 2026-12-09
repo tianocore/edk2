@@ -160,6 +160,13 @@
 
 #string STR_gUefiCpuPkgTokenSpaceGuid_PcdCpuNumberOfReservedVariableMtrrs_HELP  #language en-US "Specifies the number of variable MTRRs reserved for OS use."
 
+#string STR_gUefiCpuPkgTokenSpaceGuid_PcdMtrrSkipWbinvdOnSelfSnoop_PROMPT  #language en-US "Skip WBINVD when updating MTRRs on self-snooping processors"
+
+#string STR_gUefiCpuPkgTokenSpaceGuid_PcdMtrrSkipWbinvdOnSelfSnoop_HELP  #language en-US "Indicates if MtrrLib may skip the WBINVD instructions of the MTRR update sequence. Only takes effect on processors that report self-snoop (CPUID.01H:EDX[27]). Set TRUE only if no MTRR update on the platform changes a cached range from WB to another memory type (for example WB to UC for memory-mapped I/O)."
+                                                                                          "TRUE  - WBINVD is skipped on self-snooping processorsn"
+                                                                                           "FALSE - WBINVD is always executed."
+
+
 #string STR_gUefiCpuPkgTokenSpaceGuid_PcdCpuApLoopMode_PROMPT  #language en-US "The AP wait loop state"
 
 #string STR_gUefiCpuPkgTokenSpaceGuid_PcdCpuApLoopMode_HELP  #language en-US "Specifies the AP wait loop state during POST phase."

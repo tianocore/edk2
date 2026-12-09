@@ -44,6 +44,7 @@ typedef struct {
 
 extern UINT32   mFixedMtrrsIndex[];
 extern BOOLEAN  mRandomInput;
+extern CPUID_VERSION_INFO_EDX  mCpuidVersionInfoEdx
 
 /**
   Initialize the MTRR registers.
