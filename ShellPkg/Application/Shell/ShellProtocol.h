@@ -228,6 +228,8 @@ EfiShellGetDeviceName (
                                 could not be opened.
   @retval EFI_VOLUME_CORRUPTED  The data structures in the volume were corrupted.
   @retval EFI_DEVICE_ERROR      The device had an error
+  @retval EFI_OUT_OF_RESOURCES  Not enough memory.
+  @retval Others                Error status returned from EFI_SIMPLE_FILE_SYSTEM_PROTOCOL->OpenVolume().
 **/
 EFI_STATUS
 EFIAPI
@@ -251,6 +253,7 @@ EfiShellOpenRootByHandle (
                                 could not be opened.
   @retval EFI_VOLUME_CORRUPTED  The data structures in the volume were corrupted.
   @retval EFI_DEVICE_ERROR      The device had an error
+  @retval EFI_OUT_OF_RESOURCES  Not enough memory.
 **/
 EFI_STATUS
 EFIAPI
