@@ -169,6 +169,9 @@ typedef enum ArchCommonObjectID {
   EArchCommonObjGroupAssociationInfo,              ///< 99 - Group Association Information
   EArchCommonObjGroupAssociationItem,              ///< 100 - Group Association Item
   EArchCommonObjVirtioMmioDeviceInfo,              ///< 101 - Virtio MMIO Device Information
+  EArchCommonObjFirmwareInventoryInfo,             ///< 102 - Firmware Inventory Information
+  EArchCommonObjFirmwareInventoryComponent,        ///< 103 - Firmware Inventory Associated Component
+  EArchCommonObjRas2PccInfo,                       ///< 104 - RAS2 PCC Info
   EArchCommonObjMax
 } EARCH_COMMON_OBJECT_ID;
 
@@ -284,6 +287,10 @@ typedef struct CmArchCommonPciConfigSpaceInfo {
   /// Optional field: Reference Token for PCI root bridge information.
   /// Token identifying a CM_ARCH_COMMON_PCI_ROOT_PORT_INFO structure.
   CM_OBJECT_TOKEN    RootPortInfoToken;
+
+  /// Optional field: Reference Token for proximity domain information.
+  /// Token identifying a CM_ARCH_COMMON_PROXIMITY_DOMAIN_INFO structure.
+  CM_OBJECT_TOKEN    ProximityDomainToken;
 } CM_ARCH_COMMON_PCI_CONFIG_SPACE_INFO;
 
 /** A structure that describes a PCI Address Map.
@@ -2364,6 +2371,68 @@ typedef struct CmArchCommonGroupAssociationInfo {
   CHAR8              GroupName[SMBIOS_MAX_STRING_SIZE];
 } CM_ARCH_COMMON_GROUP_ASSOCIATION_INFO;
 
+/** A structure that identifies an SMBIOS component associated with firmware.
+
+  SMBIOS Specification v3.9.0 Type 45
+
+  ID: EArchCommonObjFirmwareInventoryComponent
+**/
+typedef struct CmArchCommonFirmwareInventoryComponent {
+  /// CM Object Token identifying the associated SMBIOS object.
+  CM_OBJECT_TOKEN              ReferencedObjectToken;
+
+  /// Generator ID for the associated SMBIOS object.
+  SMBIOS_TABLE_GENERATOR_ID    ReferencedTableGeneratorId;
+} CM_ARCH_COMMON_FIRMWARE_INVENTORY_COMPONENT;
+
+/** A structure that describes Firmware Inventory Information.
+
+  SMBIOS Specification v3.9.0 Type 45
+
+  ID: EArchCommonObjFirmwareInventoryInfo
+**/
+typedef struct CmArchCommonFirmwareInventoryInfo {
+  /// CM Object Token uniquely identifying this firmware component.
+  CM_OBJECT_TOKEN             FirmwareInventoryInfoToken;
+
+  /// Firmware component name encoded as UTF-8.
+  CHAR8                       FirmwareComponentName[SMBIOS_MAX_STRING_SIZE];
+
+  /// Firmware version encoded as UTF-8.
+  CHAR8                       FirmwareVersion[SMBIOS_MAX_STRING_SIZE];
+
+  /// Firmware version format defined by SMBIOS Specification v3.9.0, Table 134.
+  UINT8                       FirmwareVersionFormat;
+
+  /// Firmware identifier encoded as UTF-8.
+  CHAR8                       FirmwareId[SMBIOS_MAX_STRING_SIZE];
+
+  /// Firmware ID format defined by SMBIOS Specification v3.9.0, Table 135.
+  UINT8                       FirmwareIdFormat;
+
+  /// Firmware release date encoded as a DSP0266 Date-Time value, or an empty string.
+  CHAR8                       ReleaseDate[SMBIOS_MAX_STRING_SIZE];
+
+  /// Firmware manufacturer encoded as UTF-8.
+  CHAR8                       Manufacturer[SMBIOS_MAX_STRING_SIZE];
+
+  /// Lowest supported firmware version encoded as UTF-8.
+  CHAR8                       LowestSupportedVersion[SMBIOS_MAX_STRING_SIZE];
+
+  /// Firmware image size in bytes, or MAX_UINT64 if unknown.
+  UINT64                      ImageSize;
+
+  /// Firmware characteristics defined by SMBIOS Specification v3.9.0, Table 136.
+  FIRMWARE_CHARACTERISTICS    Characteristics;
+
+  /// Firmware state defined by SMBIOS Specification v3.9.0, Table 137.
+  UINT8                       State;
+
+  /// Token referencing an array of associated SMBIOS components.
+  /// CM_NULL_TOKEN indicates that no associated components are supplied.
+  CM_OBJECT_TOKEN             AssociatedComponentListToken;
+} CM_ARCH_COMMON_FIRMWARE_INVENTORY_INFO;
+
 /** A structure that describes an installable firmware language.
 
   SMBIOS Specification v3.9.0 Type 13
@@ -2633,5 +2702,29 @@ typedef struct CmArchCommonVirtioMmioDeviceInfo {
   /// TRUE indicates coherent DMA; FALSE indicates non-coherent DMA.
   BOOLEAN                              CacheCoherent;
 } CM_ARCH_COMMON_VIRTIO_MMIO_DEVICE_INFO;
+
+/** A structure that describes a RAS2 Platform Communication Channel.
+
+    ACPI Specification 6.6, Section 5.2.21.
+
+    ID: EArchCommonObjRas2PccInfo
+*/
+typedef struct CmArchCommonRas2PccInfo {
+  /// PCC subspace type, used to select the CM object type
+  /// when resolving PccSubspaceToken.
+  UINT8              PccSubspaceType;
+
+  /// Token identifying the referenced PCC subspace instance.
+  CM_OBJECT_TOKEN    PccSubspaceToken;
+
+  /// RAS feature type.
+  /// 0x00 = Memory RAS.
+  UINT8              FeatureType;
+
+  /// Token identifying the feature-specific instance.
+  /// - 0x00 (Memory RAS): Proximity domain.
+  ///   Token referencing a CM_ARCH_COMMON_PROXIMITY_DOMAIN_INFO object.
+  CM_OBJECT_TOKEN    InstanceToken;
+} CM_ARCH_COMMON_RAS2_PCC_INFO;
 
 #pragma pack()
