@@ -2641,6 +2641,8 @@ UpdateDeletePage (
         CompareGuid (&CertList->SignatureType, &gEfiCertX509Guid) ||
         CompareGuid (&CertList->SignatureType, &gEfiCertSha1Guid) ||
         CompareGuid (&CertList->SignatureType, &gEfiCertSha256Guid) ||
+        CompareGuid (&CertList->SignatureType, &gEfiCertSha384Guid) ||
+        CompareGuid (&CertList->SignatureType, &gEfiCertSha512Guid) ||
         CompareGuid (&CertList->SignatureType, &gEfiCertX509Sha256Guid) ||
         CompareGuid (&CertList->SignatureType, &gEfiCertX509Sha384Guid) ||
         CompareGuid (&CertList->SignatureType, &gEfiCertX509Sha512Guid)
@@ -2673,10 +2675,17 @@ UpdateDeletePage (
             );
         }
       }
-
-      ItemDataSize -= CertList->SignatureListSize;
-      CertList      = (EFI_SIGNATURE_LIST *)((UINT8 *)CertList + CertList->SignatureListSize);
+    } else {
+      DEBUG ((
+        DEBUG_INFO,
+        "%a: Skip unknown signature type %g\n",
+        __func__,
+        &CertList->SignatureType
+        ));
     }
+
+    ItemDataSize -= CertList->SignatureListSize;
+    CertList      = (EFI_SIGNATURE_LIST *)((UINT8 *)CertList + CertList->SignatureListSize);
   }
 
 ON_EXIT:
@@ -2996,6 +3005,8 @@ DeleteSignature (
         CompareGuid (&CertList->SignatureType, &gEfiCertX509Guid) ||
         CompareGuid (&CertList->SignatureType, &gEfiCertSha1Guid) ||
         CompareGuid (&CertList->SignatureType, &gEfiCertSha256Guid) ||
+        CompareGuid (&CertList->SignatureType, &gEfiCertSha384Guid) ||
+        CompareGuid (&CertList->SignatureType, &gEfiCertSha512Guid) ||
         CompareGuid (&CertList->SignatureType, &gEfiCertX509Sha256Guid) ||
         CompareGuid (&CertList->SignatureType, &gEfiCertX509Sha384Guid) ||
         CompareGuid (&CertList->SignatureType, &gEfiCertX509Sha512Guid)
@@ -4012,7 +4023,7 @@ ON_EXIT:
 
 /**
   Format the help info for the signature data, each help info contain 3 parts.
-  1. Onwer Guid.
+  1. Owner Guid.
   2. Content, depends on the type of the signature list.
   3. Revocation time.
 
