@@ -325,6 +325,82 @@ STATIC CONST ACPI_PARSER  InterruptSourceOverride[] = {
   { L"Flags",                   2, 8, L"0x%x", NULL, NULL, NULL, NULL }
 };
 
+/**
+  An ACPI_PARSER array describing the Non-Maskable Interrupt (NMI) Source
+  Structure.
+**/
+STATIC CONST ACPI_PARSER  NmiSource[] = {
+  { L"Type",                    1, 0, L"0x%x", NULL, NULL, NULL, NULL },
+  { L"Length",                  1, 1, L"%d",   NULL, NULL, NULL, NULL },
+  { L"Flags",                   2, 2, L"0x%x", NULL, NULL, NULL, NULL },
+  { L"Global System Interrupt", 4, 4, L"0x%x", NULL, NULL, NULL, NULL }
+};
+
+/**
+  An ACPI_PARSER array describing the Local APIC Address Override Structure.
+**/
+STATIC CONST ACPI_PARSER  LocalApicAddressOverride[] = {
+  { L"Type",               1, 0, L"0x%x",  NULL, NULL, NULL, NULL },
+  { L"Length",             1, 1, L"%d",    NULL, NULL, NULL, NULL },
+  { L"Reserved",           2, 2, L"0x%x",  NULL, NULL, NULL, NULL },
+  { L"Local APIC Address", 8, 4, L"0x%lx", NULL, NULL, NULL, NULL }
+};
+
+/**
+  An ACPI_PARSER array describing the I/O SAPIC Structure.
+**/
+STATIC CONST ACPI_PARSER  IoSapic[] = {
+  { L"Type",                         1, 0, L"0x%x",  NULL, NULL, NULL, NULL },
+  { L"Length",                       1, 1, L"%d",    NULL, NULL, NULL, NULL },
+  { L"I/O APIC ID",                  1, 2, L"0x%x",  NULL, NULL, NULL, NULL },
+  { L"Reserved",                     1, 3, L"0x%x",  NULL, NULL, NULL, NULL },
+  { L"Global System Interrupt Base", 4, 4, L"0x%x",  NULL, NULL, NULL, NULL },
+  { L"I/O SAPIC Address",            8, 8, L"0x%lx", NULL, NULL, NULL, NULL }
+};
+
+/**
+  An ACPI_PARSER array describing the fixed part of the Processor Local
+  SAPIC Structure. The ACPI Processor UID String that follows it is
+  traced separately.
+**/
+STATIC CONST ACPI_PARSER  LocalSapic[] = {
+  { L"Type",                     1, 0,  L"0x%x",     NULL,       NULL, NULL, NULL },
+  { L"Length",                   1, 1,  L"%d",       NULL,       NULL, NULL, NULL },
+  { L"ACPI Processor ID",        1, 2,  L"0x%x",     NULL,       NULL, NULL, NULL },
+  { L"Local SAPIC ID",           1, 3,  L"0x%x",     NULL,       NULL, NULL, NULL },
+  { L"Local SAPIC EID",          1, 4,  L"0x%x",     NULL,       NULL, NULL, NULL },
+  { L"Reserved",                 3, 5,  L"0x%x%x%x", Dump3Chars, NULL, NULL, NULL },
+  { L"Flags",                    4, 8,  L"0x%x",     NULL,       NULL, NULL, NULL },
+  { L"ACPI Processor UID Value", 4, 12, L"0x%x",     NULL,       NULL, NULL, NULL }
+};
+
+/**
+  An ACPI_PARSER array describing the Platform Interrupt Sources Structure.
+**/
+STATIC CONST ACPI_PARSER  PlatformInterruptSources[] = {
+  { L"Type",                            1, 0,  L"0x%x", NULL, NULL, NULL, NULL },
+  { L"Length",                          1, 1,  L"%d",   NULL, NULL, NULL, NULL },
+  { L"Flags",                           2, 2,  L"0x%x", NULL, NULL, NULL, NULL },
+  { L"Interrupt Type",                  1, 4,  L"0x%x", NULL, NULL, NULL, NULL },
+  { L"Processor ID",                    1, 5,  L"0x%x", NULL, NULL, NULL, NULL },
+  { L"Processor EID",                   1, 6,  L"0x%x", NULL, NULL, NULL, NULL },
+  { L"I/O SAPIC Vector",                1, 7,  L"0x%x", NULL, NULL, NULL, NULL },
+  { L"Global System Interrupt",         4, 8,  L"0x%x", NULL, NULL, NULL, NULL },
+  { L"Platform Interrupt Source Flags", 4, 12, L"0x%x", NULL, NULL, NULL, NULL }
+};
+
+/**
+  An ACPI_PARSER array describing the Multiprocessor Wakeup Structure.
+**/
+STATIC CONST ACPI_PARSER  MultiprocessorWakeup[] = {
+  { L"Type",            1, 0,  L"0x%x",  NULL, NULL, NULL, NULL },
+  { L"Length",          1, 1,  L"%d",    NULL, NULL, NULL, NULL },
+  { L"Mailbox Version", 2, 2,  L"0x%x",  NULL, NULL, NULL, NULL },
+  { L"Reserved",        4, 4,  L"0x%x",  NULL, NULL, NULL, NULL },
+  { L"Mailbox Address", 8, 8,  L"0x%lx", NULL, NULL, NULL, NULL },
+  { L"Reset Vector",    8, 16, L"0x%lx", NULL, NULL, NULL, NULL }
+};
+
 STATIC CONST ACPI_PARSER  LocalApicFlags[] = {
   { L"Enabled",        1,  0, L"%d", NULL, NULL, NULL, NULL },
   { L"Online Capable", 1,  1, L"%d", NULL, NULL, NULL, NULL },
@@ -386,6 +462,17 @@ STATIC CONST ACPI_PARSER  ProcessorLocalX2Apic[] = {
   { L"X2APIC ID",          4, 4,  L"0x%x", NULL,                  NULL, NULL, NULL },
   { L"Flags",              4, 8,  NULL,    DumpLocalApicBitFlags, NULL, NULL, NULL },
   { L"ACPI Processor UID", 4, 12, L"0x%x", NULL,                  NULL, NULL, NULL }
+};
+
+/**
+  An ACPI_PARSER array describing the Local APIC NMI Structure.
+**/
+STATIC CONST ACPI_PARSER  LocalApicNmi[] = {
+  { L"Type",               1, 0, L"0x%x", NULL, NULL, NULL, NULL },
+  { L"Length",             1, 1, L"%d",   NULL, NULL, NULL, NULL },
+  { L"ACPI Processor UID", 1, 2, L"0x%x", NULL, NULL, NULL, NULL },
+  { L"Flags",              2, 3, L"0x%x", NULL, NULL, NULL, NULL },
+  { L"Local APIC LINT#",   1, 5, L"0x%x", NULL, NULL, NULL, NULL }
 };
 
 /**
@@ -488,6 +575,77 @@ STATIC CONST ACPI_PARSER  LpcPic[] = {
 };
 
 /**
+  An ACPI_PARSER array describing the RISC-V Interrupt Controller (RINTC)
+  Structure.
+**/
+STATIC CONST ACPI_PARSER  Rintc[] = {
+  { L"Type",                             1, 0,  L"0x%x",  NULL, NULL, NULL, NULL },
+  { L"Length",                           1, 1,  L"%d",    NULL, NULL, NULL, NULL },
+  { L"Version",                          1, 2,  L"%d",    NULL, NULL, NULL, NULL },
+  { L"Reserved",                         1, 3,  L"0x%x",  NULL, NULL, NULL, NULL },
+  { L"Flags",                            4, 4,  L"0x%x",  NULL, NULL, NULL, NULL },
+  { L"Hart ID",                          8, 8,  L"0x%lx", NULL, NULL, NULL, NULL },
+  { L"ACPI Processor UID",               4, 16, L"0x%x",  NULL, NULL, NULL, NULL },
+  { L"External Interrupt Controller ID", 4, 20, L"0x%x",  NULL, NULL, NULL, NULL },
+  { L"IMSIC Base Address",               8, 24, L"0x%lx", NULL, NULL, NULL, NULL },
+  { L"IMSIC Size",                       4, 32, L"0x%x",  NULL, NULL, NULL, NULL }
+};
+
+/**
+  An ACPI_PARSER array describing the RISC-V Incoming MSI Controller (IMSIC)
+  Structure.
+**/
+STATIC CONST ACPI_PARSER  Imsic[] = {
+  { L"Type",                1, 0,  L"0x%x", NULL, NULL, NULL, NULL },
+  { L"Length",              1, 1,  L"%d",   NULL, NULL, NULL, NULL },
+  { L"Version",             1, 2,  L"%d",   NULL, NULL, NULL, NULL },
+  { L"Reserved",            1, 3,  L"0x%x", NULL, NULL, NULL, NULL },
+  { L"Flags",               4, 4,  L"0x%x", NULL, NULL, NULL, NULL },
+  { L"Number of IDs",       2, 8,  L"%d",   NULL, NULL, NULL, NULL },
+  { L"Number of Guest IDs", 2, 10, L"%d",   NULL, NULL, NULL, NULL },
+  { L"Guest Index Bits",    1, 12, L"%d",   NULL, NULL, NULL, NULL },
+  { L"Hart Index Bits",     1, 13, L"%d",   NULL, NULL, NULL, NULL },
+  { L"Group Index Bits",    1, 14, L"%d",   NULL, NULL, NULL, NULL },
+  { L"Group Index Shift",   1, 15, L"%d",   NULL, NULL, NULL, NULL }
+};
+
+/**
+  An ACPI_PARSER array describing the RISC-V Advanced Platform Level
+  Interrupt Controller (APLIC) Structure.
+**/
+STATIC CONST ACPI_PARSER  Aplic[] = {
+  { L"Type",                             1, 0,  L"0x%x",  NULL,       NULL, NULL, NULL },
+  { L"Length",                           1, 1,  L"%d",    NULL,       NULL, NULL, NULL },
+  { L"Version",                          1, 2,  L"%d",    NULL,       NULL, NULL, NULL },
+  { L"APLIC ID",                         1, 3,  L"0x%x",  NULL,       NULL, NULL, NULL },
+  { L"Flags",                            4, 4,  L"0x%x",  NULL,       NULL, NULL, NULL },
+  { L"Hardware ID",                      8, 8,  NULL,     Dump8Chars, NULL, NULL, NULL },
+  { L"Number of IDCs",                   2, 16, L"%d",    NULL,       NULL, NULL, NULL },
+  { L"Total External Interrupt Sources", 2, 18, L"%d",    NULL,       NULL, NULL, NULL },
+  { L"Global System Interrupt Base",     4, 20, L"0x%x",  NULL,       NULL, NULL, NULL },
+  { L"APLIC Address",                    8, 24, L"0x%lx", NULL,       NULL, NULL, NULL },
+  { L"APLIC Size",                       4, 32, L"0x%x",  NULL,       NULL, NULL, NULL }
+};
+
+/**
+  An ACPI_PARSER array describing the RISC-V Platform Level Interrupt
+  Controller (PLIC) Structure.
+**/
+STATIC CONST ACPI_PARSER  Plic[] = {
+  { L"Type",                             1, 0,  L"0x%x",  NULL,       NULL, NULL, NULL },
+  { L"Length",                           1, 1,  L"%d",    NULL,       NULL, NULL, NULL },
+  { L"Version",                          1, 2,  L"%d",    NULL,       NULL, NULL, NULL },
+  { L"PLIC ID",                          1, 3,  L"0x%x",  NULL,       NULL, NULL, NULL },
+  { L"Hardware ID",                      8, 4,  NULL,     Dump8Chars, NULL, NULL, NULL },
+  { L"Total External Interrupt Sources", 2, 12, L"%d",    NULL,       NULL, NULL, NULL },
+  { L"Max Priority",                     2, 14, L"%d",    NULL,       NULL, NULL, NULL },
+  { L"Flags",                            4, 16, L"0x%x",  NULL,       NULL, NULL, NULL },
+  { L"PLIC Size",                        4, 20, L"0x%x",  NULL,       NULL, NULL, NULL },
+  { L"PLIC Address",                     8, 24, L"0x%lx", NULL,       NULL, NULL, NULL },
+  { L"Global System Interrupt Base",     4, 32, L"0x%x",  NULL,       NULL, NULL, NULL }
+};
+
+/**
   An ACPI_PARSER array describing the GIC IRS Interrupt Controller Structure.
 **/
 STATIC CONST ACPI_PARSER  GicIrsParser[] = {
@@ -549,6 +707,37 @@ STATIC CONST ACPI_PARSER  MadtInterruptControllerHeaderParser[] = {
     NULL },
   { L"Reserved", 2, 2, NULL, NULL, NULL,                                    NULL, NULL }
 };
+
+/**
+  This function traces the ACPI Processor UID String of a Processor Local
+  SAPIC Structure. The string is null-terminated and starts right after the
+  fixed part of the structure.
+
+  @param [in] Ptr     Pointer to the start of the Local SAPIC Structure.
+  @param [in] Length  Length of the Local SAPIC Structure.
+**/
+STATIC
+VOID
+DumpLocalSapicUidString (
+  IN CONST UINT8  *Ptr,
+  IN UINT32       Length
+  )
+{
+  UINT32  Offset;
+
+  Offset = sizeof (EFI_ACPI_6_3_PROCESSOR_LOCAL_SAPIC_STRUCTURE);
+  if (Length <= Offset) {
+    return;
+  }
+
+  PrintFieldName (4, L"ACPI Processor UID String");
+  while ((Offset < Length) && (Ptr[Offset] != '\0')) {
+    Print (L"%c", Ptr[Offset]);
+    Offset++;
+  }
+
+  Print (L"\n");
+}
 
 /**
   This function parses the ACPI MADT table.
@@ -742,6 +931,20 @@ ParseAcpiMadt (
           );
         break;
       }
+
+      case EFI_ACPI_6_3_NON_MASKABLE_INTERRUPT_SOURCE:
+      {
+        ParseAcpi (
+          TRUE,
+          2,
+          "NMI SOURCE",
+          InterruptContollerPtr,
+          *MadtInterruptControllerLength,
+          PARSER_PARAMS (NmiSource)
+          );
+        break;
+      }
+
       case EFI_ACPI_6_3_PROCESSOR_LOCAL_APIC:
       {
         ParseAcpi (
@@ -754,6 +957,76 @@ ParseAcpiMadt (
           );
         break;
       }
+
+      case EFI_ACPI_6_3_LOCAL_APIC_NMI:
+      {
+        ParseAcpi (
+          TRUE,
+          2,
+          "LOCAL APIC NMI",
+          InterruptContollerPtr,
+          *MadtInterruptControllerLength,
+          PARSER_PARAMS (LocalApicNmi)
+          );
+        break;
+      }
+
+      case EFI_ACPI_6_3_LOCAL_APIC_ADDRESS_OVERRIDE:
+      {
+        ParseAcpi (
+          TRUE,
+          2,
+          "LOCAL APIC ADDRESS OVERRIDE",
+          InterruptContollerPtr,
+          *MadtInterruptControllerLength,
+          PARSER_PARAMS (LocalApicAddressOverride)
+          );
+        break;
+      }
+
+      case EFI_ACPI_6_3_IO_SAPIC:
+      {
+        ParseAcpi (
+          TRUE,
+          2,
+          "IO SAPIC",
+          InterruptContollerPtr,
+          *MadtInterruptControllerLength,
+          PARSER_PARAMS (IoSapic)
+          );
+        break;
+      }
+
+      case EFI_ACPI_6_3_LOCAL_SAPIC:
+      {
+        ParseAcpi (
+          TRUE,
+          2,
+          "PROCESSOR LOCAL SAPIC",
+          InterruptContollerPtr,
+          *MadtInterruptControllerLength,
+          PARSER_PARAMS (LocalSapic)
+          );
+        DumpLocalSapicUidString (
+          InterruptContollerPtr,
+          *MadtInterruptControllerLength
+          );
+        break;
+      }
+
+      case EFI_ACPI_6_3_PLATFORM_INTERRUPT_SOURCES:
+      {
+        ParseAcpi (
+          TRUE,
+          2,
+          "PLATFORM INTERRUPT SOURCES",
+          InterruptContollerPtr,
+          *MadtInterruptControllerLength,
+          PARSER_PARAMS (PlatformInterruptSources)
+          );
+        break;
+      }
+
       case EFI_ACPI_6_3_PROCESSOR_LOCAL_X2APIC:
       {
         ParseAcpi (
@@ -776,6 +1049,19 @@ ParseAcpiMadt (
           InterruptContollerPtr,
           *MadtInterruptControllerLength,
           PARSER_PARAMS (LocalX2ApicNmi)
+          );
+        break;
+      }
+
+      case EFI_ACPI_6_4_MULTIPROCESSOR_WAKEUP:
+      {
+        ParseAcpi (
+          TRUE,
+          2,
+          "MULTIPROCESSOR WAKEUP",
+          InterruptContollerPtr,
+          *MadtInterruptControllerLength,
+          PARSER_PARAMS (MultiprocessorWakeup)
           );
         break;
       }
@@ -867,6 +1153,58 @@ ParseAcpiMadt (
           InterruptContollerPtr,
           *MadtInterruptControllerLength,
           PARSER_PARAMS (LpcPic)
+          );
+        break;
+      }
+
+      case EFI_ACPI_6_6_RINTC:
+      {
+        ParseAcpi (
+          TRUE,
+          2,
+          "RINTC",
+          InterruptContollerPtr,
+          *MadtInterruptControllerLength,
+          PARSER_PARAMS (Rintc)
+          );
+        break;
+      }
+
+      case EFI_ACPI_6_6_IMSIC:
+      {
+        ParseAcpi (
+          TRUE,
+          2,
+          "IMSIC",
+          InterruptContollerPtr,
+          *MadtInterruptControllerLength,
+          PARSER_PARAMS (Imsic)
+          );
+        break;
+      }
+
+      case EFI_ACPI_6_6_APLIC:
+      {
+        ParseAcpi (
+          TRUE,
+          2,
+          "APLIC",
+          InterruptContollerPtr,
+          *MadtInterruptControllerLength,
+          PARSER_PARAMS (Aplic)
+          );
+        break;
+      }
+
+      case EFI_ACPI_6_6_PLIC:
+      {
+        ParseAcpi (
+          TRUE,
+          2,
+          "PLIC",
+          InterruptContollerPtr,
+          *MadtInterruptControllerLength,
+          PARSER_PARAMS (Plic)
           );
         break;
       }
