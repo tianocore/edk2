@@ -207,7 +207,8 @@ STATIC CONST CM_OBJ_PARSER  CmArchCommonPciConfigSpaceInfoParser[] = {
   { "EndBusNumber",          1,                        "0x%x",   NULL },
   { "AddressMapToken",       sizeof (CM_OBJECT_TOKEN), "0x%p",   NULL },
   { "InterruptMapToken",     sizeof (CM_OBJECT_TOKEN), "0x%p",   NULL },
-  { "RootPortInfoToken",     sizeof (CM_OBJECT_TOKEN), "0x%p",   NULL }
+  { "RootPortInfoToken",     sizeof (CM_OBJECT_TOKEN), "0x%p",   NULL },
+  { "ProximityDomainToken",  sizeof (CM_OBJECT_TOKEN), "0x%p",   NULL }
 };
 
 /** A parser for EArchCommonObjHypervisorVendorIdentity.
@@ -338,6 +339,16 @@ STATIC CONST CM_OBJ_PARSER  CmArmIdMappingParser[] = {
 STATIC CONST CM_OBJ_PARSER  CmArchCommonGenericInterruptParser[] = {
   { "Interrupt", 4, "0x%x", NULL },
   { "Flags",     4, "0x%x", NULL }
+};
+
+/** A parser for EArmObjPl050Info.
+*/
+STATIC CONST CM_OBJ_PARSER  CmArmPl050InfoParser[] = {
+  { "IsMouse",     sizeof (BOOLEAN),                   "0x%x",   NULL },
+  { "BaseAddress", sizeof (UINT64),                    "0x%llx", NULL },
+  { "Interrupt",   sizeof (CM_ARM_EXTENDED_INTERRUPT),
+    NULL, NULL, CmArchCommonGenericInterruptParser,
+    ARRAY_SIZE (CmArchCommonGenericInterruptParser) },
 };
 
 /** A parser for EArchCommonObjProcHierarchyInfo.
@@ -500,6 +511,46 @@ STATIC CONST CM_OBJ_PARSER  CmArmBmuRegInfoParser[] = {
     ARRAY_SIZE (CmArchCommonGenericInterruptParser) },
 };
 
+/** A parser for SCMI transport token arrays.
+*/
+STATIC CONST CM_OBJ_PARSER  CmArmScmiTransportTokenParser[] = {
+  { "A2pTransportToken", sizeof (CM_OBJECT_TOKEN), "0x%p", NULL },
+  { "P2aTransportToken", sizeof (CM_OBJECT_TOKEN), "0x%p", NULL },
+};
+
+/** A parser for EArmObjScmiDeviceInfo.
+*/
+STATIC CONST CM_OBJ_PARSER  CmArmScmiDeviceInfoParser[] = {
+  { "Token",                sizeof (CM_OBJECT_TOKEN), "0x%p", NULL },
+  { "CommonTransportToken",
+    sizeof (CM_OBJECT_TOKEN) * ArmScmiTransportDirectionMax,
+    NULL,
+    NULL,
+    CmArmScmiTransportTokenParser,
+    ARRAY_SIZE (CmArmScmiTransportTokenParser) },
+  { "ProtocolInfoToken",    sizeof (CM_OBJECT_TOKEN), "0x%p", NULL },
+};
+
+/** A parser for EArmObjScmiPccTransportInfo.
+*/
+STATIC CONST CM_OBJ_PARSER  CmArmScmiPccTransportInfoParser[] = {
+  { "Token",            sizeof (CM_OBJECT_TOKEN), "0x%p", NULL },
+  { "PccSubspaceToken", sizeof (CM_OBJECT_TOKEN), "0x%p", NULL },
+};
+
+/** A parser for EArmObjScmiProtocolInfo.
+*/
+STATIC CONST CM_OBJ_PARSER  CmArmScmiProtocolInfoParser[] = {
+  { "ProtocolType",            sizeof (CM_ARM_SCMI_PROTOCOL_TYPE), "0x%x", NULL },
+  { "ExclusiveTransportToken",
+    sizeof (CM_OBJECT_TOKEN) * ArmScmiTransportDirectionMax,
+    NULL,
+    NULL,
+    CmArmScmiTransportTokenParser,
+    ARRAY_SIZE (CmArmScmiTransportTokenParser) },
+  { "NotificationsSupported",  sizeof (BOOLEAN),                   "0x%x", NULL },
+};
+
 /** A parser for EArmObjCmnInfo containing CMN information.
 */
 STATIC CONST CM_OBJ_PARSER  CmArmCmnInfoParser[] = {
@@ -567,6 +618,113 @@ STATIC CONST CM_OBJ_PARSER  CmArmGicIwbInfoParser[] = {
   { "NumWires",        sizeof (UINT32),          "0x%x",   NULL },
   { "IdMappingToken",  sizeof (CM_OBJECT_TOKEN), "0x%p",   NULL },
   { "Identifier",      sizeof (UINT32),          "0x%x",   NULL },
+};
+
+/** A parser for EArmObjAestBitmapArray.
+*/
+STATIC CONST CM_OBJ_PARSER  CmArmAestBitmapWordParser[] = {
+  { "Word", sizeof (UINT64), "0x%llx", NULL }
+};
+
+/** A parser for EArmObjAestInterruptArray.
+*/
+STATIC CONST CM_OBJ_PARSER  CmArmAestInterruptParser[] = {
+  { "Type",             sizeof (UINT8),                            "0x%x", NULL },
+  { "Interrupt",        sizeof (CM_ARCH_COMMON_GENERIC_INTERRUPT), NULL,   NULL,
+    CmArchCommonGenericInterruptParser, ARRAY_SIZE (CmArchCommonGenericInterruptParser) },
+  { "FhiOnUeSupported", sizeof (BOOLEAN),                          "0x%x", NULL }
+};
+
+/** A parser for the interface embedded in AEST node objects.
+*/
+STATIC CONST CM_OBJ_PARSER  CmArmAestInterfaceParser[] = {
+  { "Type",                                       sizeof (UINT8),           "0x%x",   NULL },
+  { "GroupFormat",                                sizeof (UINT8),           "0x%x",   NULL },
+  { "Flags",                                      sizeof (UINT32),          "0x%x",   NULL },
+  { "BaseAddress",                                sizeof (UINT64),          "0x%llx", NULL },
+  { "StartErrorRecordIndex",                      sizeof (UINT32),          "0x%x",   NULL },
+  { "NumberErrorRecords",                         sizeof (UINT32),          "0x%x",   NULL },
+  { "ImplementedBitmapToken",                     sizeof (CM_OBJECT_TOKEN), "0x%p",   NULL },
+  { "GroupStatusBitmapToken",                     sizeof (CM_OBJECT_TOKEN), "0x%p",   NULL },
+  { "AddressModeBitmapToken",                     sizeof (CM_OBJECT_TOKEN), "0x%p",   NULL },
+  { "ProcessorHierarchyToken",                    sizeof (CM_OBJECT_TOKEN), "0x%p",   NULL },
+  { "ArmErrorNodeDeviceUid",                      sizeof (UINT32),          "0x%x",   NULL },
+  { "GroupStatusRegistersBaseAddress",            sizeof (UINT64),          "0x%llx", NULL },
+  { "FaultInjectionRegistersBaseAddress",         sizeof (UINT64),          "0x%llx", NULL },
+  { "InterruptConfigurationRegistersBaseAddress", sizeof (UINT64),          "0x%llx", NULL }
+};
+
+/** A parser for the fields shared by AEST node objects.
+*/
+STATIC CONST CM_OBJ_PARSER  CmArmAestCommonParser[] = {
+  { "TimestampRate",               sizeof (UINT64),                "0x%llx", NULL },
+  { "TimebaseOffset",              sizeof (INT64),                 "%lld",   NULL },
+  { "ErrorInjectionCountdownRate", sizeof (UINT64),                "0x%llx", NULL },
+  { "Interface",                   sizeof (CM_ARM_AEST_INTERFACE), NULL,     NULL,
+    CmArmAestInterfaceParser, ARRAY_SIZE (CmArmAestInterfaceParser) },
+  { "InterruptArrayToken",         sizeof (CM_OBJECT_TOKEN),       "0x%p",   NULL }
+};
+
+/** A parser for EArmObjAestProcessorNode.
+*/
+STATIC CONST CM_OBJ_PARSER  CmArmAestProcessorNodeParser[] = {
+  { "Common",       sizeof (CM_ARM_AEST_COMMON),             NULL,   NULL,
+    CmArmAestCommonParser, ARRAY_SIZE (CmArmAestCommonParser) },
+  { "ResourceType", sizeof (UINT8),                          "0x%x", NULL },
+  { "Flags",        sizeof (UINT8),                          "0x%x", NULL },
+  { "Resource",     sizeof (CM_ARM_AEST_PROCESSOR_RESOURCE), NULL,   HexDump }
+};
+
+/** A parser for EArmObjAestMemoryNode.
+*/
+STATIC CONST CM_OBJ_PARSER  CmArmAestMemoryNodeParser[] = {
+  { "Common",               sizeof (CM_ARM_AEST_COMMON), NULL,   NULL,
+    CmArmAestCommonParser, ARRAY_SIZE (CmArmAestCommonParser) },
+  { "ProximityDomainToken", sizeof (CM_OBJECT_TOKEN),    "0x%p", NULL }
+};
+
+/** A parser for EArmObjAestSmmuNode.
+*/
+STATIC CONST CM_OBJ_PARSER  CmArmAestSmmuNodeParser[] = {
+  { "Common",            sizeof (CM_ARM_AEST_COMMON), NULL,   NULL,
+    CmArmAestCommonParser, ARRAY_SIZE (CmArmAestCommonParser) },
+  { "SmmuToken",         sizeof (CM_OBJECT_TOKEN),    "0x%p", NULL },
+  { "SubcomponentToken", sizeof (CM_OBJECT_TOKEN),    "0x%p", NULL }
+};
+
+/** A parser for EArmObjAestVendorNode.
+*/
+STATIC CONST CM_OBJ_PARSER  CmArmAestVendorNodeParser[] = {
+  { "Common",     sizeof (CM_ARM_AEST_COMMON),                         NULL,   NULL,
+    CmArmAestCommonParser, ARRAY_SIZE (CmArmAestCommonParser) },
+  { "HardwareId", sizeof (((CM_ARM_AEST_VENDOR_NODE *)0)->HardwareId), NULL,   HexDump },
+  { "UniqueId",   sizeof (UINT32),                                     "0x%x", NULL },
+  { "VendorData", sizeof (((CM_ARM_AEST_VENDOR_NODE *)0)->VendorData), NULL,   HexDump }
+};
+
+/** A parser for EArmObjAestGicNode.
+*/
+STATIC CONST CM_OBJ_PARSER  CmArmAestGicNodeParser[] = {
+  { "Common",        sizeof (CM_ARM_AEST_COMMON), NULL,   NULL,
+    CmArmAestCommonParser, ARRAY_SIZE (CmArmAestCommonParser) },
+  { "InterfaceType", sizeof (UINT32),             "0x%x", NULL },
+  { "InstanceToken", sizeof (CM_OBJECT_TOKEN),    "0x%p", NULL }
+};
+
+/** A parser for EArmObjAestPcieRootComplexNode.
+*/
+STATIC CONST CM_OBJ_PARSER  CmArmAestPcieRootComplexNodeParser[] = {
+  { "Common",           sizeof (CM_ARM_AEST_COMMON), NULL,   NULL,
+    CmArmAestCommonParser, ARRAY_SIZE (CmArmAestCommonParser) },
+  { "RootComplexToken", sizeof (CM_OBJECT_TOKEN),    "0x%p", NULL }
+};
+
+/** A parser for EArmObjAestProxyNode.
+*/
+STATIC CONST CM_OBJ_PARSER  CmArmAestProxyNodeParser[] = {
+  { "Common",      sizeof (CM_ARM_AEST_COMMON), NULL,     NULL,
+    CmArmAestCommonParser, ARRAY_SIZE (CmArmAestCommonParser) },
+  { "NodeAddress", sizeof (UINT64),             "0x%llx", NULL }
 };
 
 /** A parser for the EFI_ACPI_6_3_GENERIC_ADDRESS_STRUCTURE structure.
@@ -1435,6 +1593,70 @@ STATIC CONST CM_OBJ_PARSER  CmArchCommonAdditionalInformationValueParser[] = {
   { "Value", SMBIOS_MAX_ADDITIONAL_INFORMATION_VALUE_SIZE, NULL,   HexDump },
 };
 
+/** A parser for EArchCommonObjOemStringsInfo.
+*/
+STATIC CONST CM_OBJ_PARSER  CmArchCommonOemStringsInfoParser[] = {
+  { "OemStringsInfoToken", sizeof (CM_OBJECT_TOKEN), "0x%p", NULL },
+  { "StringListToken",     sizeof (CM_OBJECT_TOKEN), "0x%p", NULL },
+};
+
+/** A parser for EArchCommonObjOemString.
+*/
+STATIC CONST CM_OBJ_PARSER  CmArchCommonOemStringParser[] = {
+  { "String", SMBIOS_MAX_STRING_SIZE, NULL, PrintString },
+};
+
+/** A parser for EArchCommonObjPortConnectorInfo.
+*/
+STATIC CONST CM_OBJ_PARSER  CmArchCommonPortConnectorInfoParser[] = {
+  { "PortConnectorInfoToken",      sizeof (CM_OBJECT_TOKEN), "0x%p", NULL        },
+  { "InternalReferenceDesignator", SMBIOS_MAX_STRING_SIZE,   NULL,   PrintString },
+  { "InternalConnectorType",       sizeof (UINT8),           "0x%x", NULL        },
+  { "ExternalReferenceDesignator", SMBIOS_MAX_STRING_SIZE,   NULL,   PrintString },
+  { "ExternalConnectorType",       sizeof (UINT8),           "0x%x", NULL        },
+  { "PortType",                    sizeof (UINT8),           "0x%x", NULL        },
+};
+
+/** A parser for EArchCommonObjGroupAssociationInfo.
+*/
+STATIC CONST CM_OBJ_PARSER  CmArchCommonGroupAssociationInfoParser[] = {
+  { "GroupAssociationInfoToken", sizeof (CM_OBJECT_TOKEN), "0x%p", NULL        },
+  { "GroupItemListToken",        sizeof (CM_OBJECT_TOKEN), "0x%p", NULL        },
+  { "GroupName",                 SMBIOS_MAX_STRING_SIZE,   NULL,   PrintString },
+};
+
+/** A parser for EArchCommonObjGroupAssociationItem.
+*/
+STATIC CONST CM_OBJ_PARSER  CmArchCommonGroupAssociationItemParser[] = {
+  { "ReferencedObjectToken",      sizeof (CM_OBJECT_TOKEN),           "0x%p", NULL },
+  { "ReferencedTableGeneratorId", sizeof (SMBIOS_TABLE_GENERATOR_ID), "0x%x", NULL },
+};
+
+/** A parser for EArchCommonObjFirmwareInventoryInfo.
+*/
+STATIC CONST CM_OBJ_PARSER  CmArchCommonFirmwareInventoryInfoParser[] = {
+  { "FirmwareInventoryInfoToken",   sizeof (CM_OBJECT_TOKEN),          "0x%p",  NULL        },
+  { "FirmwareComponentName",        SMBIOS_MAX_STRING_SIZE,            NULL,    PrintString },
+  { "FirmwareVersion",              SMBIOS_MAX_STRING_SIZE,            NULL,    PrintString },
+  { "FirmwareVersionFormat",        sizeof (UINT8),                    "0x%x",  NULL        },
+  { "FirmwareId",                   SMBIOS_MAX_STRING_SIZE,            NULL,    PrintString },
+  { "FirmwareIdFormat",             sizeof (UINT8),                    "0x%x",  NULL        },
+  { "ReleaseDate",                  SMBIOS_MAX_STRING_SIZE,            NULL,    PrintString },
+  { "Manufacturer",                 SMBIOS_MAX_STRING_SIZE,            NULL,    PrintString },
+  { "LowestSupportedVersion",       SMBIOS_MAX_STRING_SIZE,            NULL,    PrintString },
+  { "ImageSize",                    sizeof (UINT64),                   "0x%lx", NULL        },
+  { "Characteristics",              sizeof (FIRMWARE_CHARACTERISTICS), NULL,    HexDump     },
+  { "State",                        sizeof (UINT8),                    "0x%x",  NULL        },
+  { "AssociatedComponentListToken", sizeof (CM_OBJECT_TOKEN),          "0x%p",  NULL        },
+};
+
+/** A parser for EArchCommonObjFirmwareInventoryComponent.
+*/
+STATIC CONST CM_OBJ_PARSER  CmArchCommonFirmwareInventoryComponentParser[] = {
+  { "ReferencedObjectToken",      sizeof (CM_OBJECT_TOKEN),           "0x%p", NULL },
+  { "ReferencedTableGeneratorId", sizeof (SMBIOS_TABLE_GENERATOR_ID), "0x%x", NULL },
+};
+
 /** A parser for EArchCommonObjBiosLanguageInfo.
 */
 STATIC CONST CM_OBJ_PARSER  CmArchCommonBiosLanguageInfoParser[] = {
@@ -1482,6 +1704,36 @@ STATIC CONST CM_OBJ_PARSER  CmArchCommonIpmiDeviceInfoParser[] = {
   { "InterruptNumber",                  sizeof (UINT8),           "0x%x",  NULL },
 };
 
+/** A parser for EArchCommonObjSmc91xInfo.
+*/
+STATIC CONST CM_OBJ_PARSER  CmArchCommonSmc91xInfoParser[] = {
+  { "BaseAddress",       8, "0x%llx", NULL },
+  { "BaseAddressLength", 8, "0x%llx", NULL },
+  { "Interrupt",
+    sizeof (CM_ARCH_COMMON_GENERIC_INTERRUPT),
+    NULL,
+    NULL,
+    CmArchCommonGenericInterruptParser,
+    ARRAY_SIZE (CmArchCommonGenericInterruptParser) }
+};
+
+/** A parser for EArchCommonObjVirtioMmioDeviceInfo.
+
+  Extended and generic interrupts have the same layout, so the generic
+  interrupt parser is reused.
+*/
+STATIC CONST CM_OBJ_PARSER  CmArchCommonVirtioMmioDeviceInfoParser[] = {
+  { "BaseAddress",       8,                "0x%llx", NULL },
+  { "BaseAddressLength", 8,                "0x%llx", NULL },
+  { "Interrupt",
+    sizeof (CM_ARCH_COMMON_EXTENDED_INTERRUPT),
+    NULL,
+    NULL,
+    CmArchCommonGenericInterruptParser,
+    ARRAY_SIZE (CmArchCommonGenericInterruptParser) },
+  { "CacheCoherent",     sizeof (BOOLEAN), "0x%x",   NULL }
+};
+
 /** A parser for EArchCommonObjSystemPowerSupplyInfo.
 */
 STATIC CONST CM_OBJ_PARSER  CmArchCommonSystemPowerSupplyInfoParser[] = {
@@ -1499,6 +1751,38 @@ STATIC CONST CM_OBJ_PARSER  CmArchCommonSystemPowerSupplyInfoParser[] = {
   { "RevisionLevel",              SMBIOS_MAX_STRING_SIZE,   NULL,   PrintString },
   { "MaxPowerCapacity",           sizeof (UINT16),          "0x%x", NULL        },
   { "PowerSupplyCharacteristics", sizeof (UINT16),          "0x%x", NULL        },
+};
+
+/** A parser for EArchCommonObjSystemSlotInfo.
+*/
+STATIC CONST CM_OBJ_PARSER  CmArchCommonSystemSlotInfoParser[] = {
+  { "SystemSlotInfoToken",  sizeof (CM_OBJECT_TOKEN), "0x%p", NULL        },
+  { "PeerGroupListToken",   sizeof (CM_OBJECT_TOKEN), "0x%p", NULL        },
+  { "SlotDesignation",      SMBIOS_MAX_STRING_SIZE,   NULL,   PrintString },
+  { "SlotType",             sizeof (UINT8),           "0x%x", NULL        },
+  { "SlotDataBusWidth",     sizeof (UINT8),           "0x%x", NULL        },
+  { "CurrentUsage",         sizeof (UINT8),           "0x%x", NULL        },
+  { "SlotLength",           sizeof (UINT8),           "0x%x", NULL        },
+  { "SlotId",               sizeof (UINT16),          "0x%x", NULL        },
+  { "SlotCharacteristics1", sizeof (UINT8),           "0x%x", NULL        },
+  { "SlotCharacteristics2", sizeof (UINT8),           "0x%x", NULL        },
+  { "SegmentGroupNum",      sizeof (UINT16),          "0x%x", NULL        },
+  { "BusNum",               sizeof (UINT8),           "0x%x", NULL        },
+  { "DevFuncNum",           sizeof (UINT8),           "0x%x", NULL        },
+  { "DataBusWidth",         sizeof (UINT8),           "0x%x", NULL        },
+  { "SlotInformation",      sizeof (UINT8),           "0x%x", NULL        },
+  { "SlotPhysicalWidth",    sizeof (UINT8),           "0x%x", NULL        },
+  { "SlotPitch",            sizeof (UINT16),          "0x%x", NULL        },
+  { "SlotHeight",           sizeof (UINT8),           "0x%x", NULL        },
+};
+
+/** A parser for EArchCommonObjSystemSlotPeerInfo.
+*/
+STATIC CONST CM_OBJ_PARSER  CmArchCommonSystemSlotPeerInfoParser[] = {
+  { "SegmentGroupNum", sizeof (UINT16), "0x%x", NULL },
+  { "BusNum",          sizeof (UINT8),  "0x%x", NULL },
+  { "DevFuncNum",      sizeof (UINT8),  "0x%x", NULL },
+  { "DataBusWidth",    sizeof (UINT8),  "0x%x", NULL },
 };
 
 /** A parser for EArchCommonObjMemoryDeviceMappedAddress.
@@ -1738,6 +2022,15 @@ STATIC CONST CM_OBJ_PARSER  CmArchCommonMchiNetworkDeviceDescPciInfoParser[] = {
   { "IpmiToken",         sizeof (CM_OBJECT_TOKEN), "0x%p", NULL    },
 };
 
+/** A parser for EArchCommonObjRas2PccInfo.
+*/
+STATIC CONST CM_OBJ_PARSER  CmArchCommonRas2PccInfoParser[] = {
+  { "PccSubspaceType",  sizeof (UINT8),           "0x%x", NULL },
+  { "PccSubspaceToken", sizeof (CM_OBJECT_TOKEN), "0x%p", NULL },
+  { "FeatureType",      sizeof (UINT8),           "0x%x", NULL },
+  { "InstanceToken",    sizeof (CM_OBJECT_TOKEN), "0x%p", NULL }
+};
+
 /** A parser for Arch Common namespace objects.
 */
 STATIC CONST CM_OBJ_PARSER_ARRAY  ArchCommonNamespaceObjectParser[] = {
@@ -1834,6 +2127,18 @@ STATIC CONST CM_OBJ_PARSER_ARRAY  ArchCommonNamespaceObjectParser[] = {
   CM_PARSER_ADD_OBJECT (EArchCommonObjErstInstructionsInfo,             CmArchCommonObjErstInstructionsInfoParser),
   CM_PARSER_ADD_OBJECT (EArchCommonObjIpmiDeviceInfo,                   CmArchCommonIpmiDeviceInfoParser),
   CM_PARSER_ADD_OBJECT (EArchCommonObjSystemPowerSupplyInfo,            CmArchCommonSystemPowerSupplyInfoParser),
+  CM_PARSER_ADD_OBJECT (EArchCommonObjSystemSlotInfo,                   CmArchCommonSystemSlotInfoParser),
+  CM_PARSER_ADD_OBJECT (EArchCommonObjSystemSlotPeerInfo,               CmArchCommonSystemSlotPeerInfoParser),
+  CM_PARSER_ADD_OBJECT (EArchCommonObjOemStringsInfo,                   CmArchCommonOemStringsInfoParser),
+  CM_PARSER_ADD_OBJECT (EArchCommonObjOemString,                        CmArchCommonOemStringParser),
+  CM_PARSER_ADD_OBJECT (EArchCommonObjPortConnectorInfo,                CmArchCommonPortConnectorInfoParser),
+  CM_PARSER_ADD_OBJECT (EArchCommonObjSmc91xInfo,                       CmArchCommonSmc91xInfoParser),
+  CM_PARSER_ADD_OBJECT (EArchCommonObjGroupAssociationInfo,             CmArchCommonGroupAssociationInfoParser),
+  CM_PARSER_ADD_OBJECT (EArchCommonObjGroupAssociationItem,             CmArchCommonGroupAssociationItemParser),
+  CM_PARSER_ADD_OBJECT (EArchCommonObjVirtioMmioDeviceInfo,             CmArchCommonVirtioMmioDeviceInfoParser),
+  CM_PARSER_ADD_OBJECT (EArchCommonObjFirmwareInventoryInfo,            CmArchCommonFirmwareInventoryInfoParser),
+  CM_PARSER_ADD_OBJECT (EArchCommonObjFirmwareInventoryComponent,       CmArchCommonFirmwareInventoryComponentParser),
+  CM_PARSER_ADD_OBJECT (EArchCommonObjRas2PccInfo,                      CmArchCommonRas2PccInfoParser),
   CM_PARSER_ADD_OBJECT_RESERVED (EArchCommonObjMax)
 };
 
@@ -1874,6 +2179,19 @@ STATIC CONST CM_OBJ_PARSER_ARRAY  ArmNamespaceObjectParser[] = {
   CM_PARSER_ADD_OBJECT (EArmObjGicItsV5TranslateFrameInfo,      CmArmGicItsV5TranslateFrameInfoParser),
   CM_PARSER_ADD_OBJECT (EArmObjGicIwbInfo,                      CmArmGicIwbInfoParser),
   CM_PARSER_ADD_OBJECT (EArmObjBmuRegInfo,                      CmArmBmuRegInfoParser),
+  CM_PARSER_ADD_OBJECT (EArmObjPl050Info,                       CmArmPl050InfoParser),
+  CM_PARSER_ADD_OBJECT (EArmObjScmiDeviceInfo,                  CmArmScmiDeviceInfoParser),
+  CM_PARSER_ADD_OBJECT (EArmObjScmiPccTransportInfo,            CmArmScmiPccTransportInfoParser),
+  CM_PARSER_ADD_OBJECT (EArmObjScmiProtocolInfo,                CmArmScmiProtocolInfoParser),
+  CM_PARSER_ADD_OBJECT (EArmObjAestProcessorNode,               CmArmAestProcessorNodeParser),
+  CM_PARSER_ADD_OBJECT (EArmObjAestBitmapArray,                 CmArmAestBitmapWordParser),
+  CM_PARSER_ADD_OBJECT (EArmObjAestInterruptArray,              CmArmAestInterruptParser),
+  CM_PARSER_ADD_OBJECT (EArmObjAestMemoryNode,                  CmArmAestMemoryNodeParser),
+  CM_PARSER_ADD_OBJECT (EArmObjAestSmmuNode,                    CmArmAestSmmuNodeParser),
+  CM_PARSER_ADD_OBJECT (EArmObjAestVendorNode,                  CmArmAestVendorNodeParser),
+  CM_PARSER_ADD_OBJECT (EArmObjAestGicNode,                     CmArmAestGicNodeParser),
+  CM_PARSER_ADD_OBJECT (EArmObjAestPcieRootComplexNode,         CmArmAestPcieRootComplexNodeParser),
+  CM_PARSER_ADD_OBJECT (EArmObjAestProxyNode,                   CmArmAestProxyNodeParser),
   CM_PARSER_ADD_OBJECT_RESERVED (EArmObjMax)
 };
 
@@ -2428,11 +2746,7 @@ HexDump (
   IN UINT32       Length
   )
 {
-  UINT32  Index;
-
-  for (Index = 0; Index < Length; Index++) {
-    DEBUG ((DEBUG_INFO, "0x%02x ", *Ptr++));
-  }
+  DUMP_HEX (DEBUG_INFO, 0, Ptr, Length, "");
 }
 
 /** Print fields of the objects.

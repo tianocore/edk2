@@ -62,6 +62,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 
 #include <Register/Intel/Cpuid.h>
 #include <Register/Intel/Msr.h>
+#include <Register/Amd/Cpuid.h>
 
 #include "CpuService.h"
 #include "SmmProfile.h"
@@ -188,8 +189,6 @@ typedef struct {
 //
 #define PROTECT_MODE_CODE_SEGMENT  0x08
 #define LONG_MODE_CODE_SEGMENT     0x38
-
-#define EXCEPTION_VECTOR_NUMBER  0x20
 
 #define INVALID_APIC_ID  0xFFFFFFFFFFFFFFFFULL
 

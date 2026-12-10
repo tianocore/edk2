@@ -508,7 +508,7 @@ AddProcHierarchyNodes (
   ProcNodeIterator = Generator->ProcHierarchyNodeIndexedList;
   NodeCount        = Generator->ProcHierarchyNodeCount;
 
-  SsdtCpuTopoPresent = CheckAcpiTablePresent (CfgMgrProtocol, EStdAcpiTableIdSsdtCpuTopology);
+  SsdtCpuTopoPresent = CheckAcpiTablePresent (CfgMgrProtocol, EStdAcpiTableIdSsdtCpuTopology, NULL);
 
   // Check if every GICC Object is referenced by onlu one Proc Node
   IsAcpiIdObjectTokenDuplicated = FindDuplicateValue (
@@ -1240,8 +1240,8 @@ BuildPpttTable (
   }
 
   // Include the size of Cache Type Structures and index them
+  CacheStructOffset = TableSize;
   if (Generator->CacheStructCount != 0) {
-    CacheStructOffset                 = TableSize;
     Generator->CacheStructIndexedList = NodeIndexer;
     TableSize                        += GetSizeofCacheTypeStructs (
                                           CacheStructOffset,
