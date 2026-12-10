@@ -656,7 +656,9 @@ MnpDestroyDeviceData (
   //
   // Free the RxNbufCache.
   //
-  MnpFreeNbuf (MnpDeviceData, MnpDeviceData->RxNbufCache);
+  if (MnpDeviceData->RxNbufCache != NULL) {
+    MnpFreeNbuf (MnpDeviceData, MnpDeviceData->RxNbufCache);
+  }
 
   //
   // Flush the FreeNbufQue.
