@@ -19,7 +19,50 @@ RFC.
 
 #### edk2-stable202702: Changes with Removal
 
-None
+##### Breaking Change: Prefix the SMBIOS System Slots Slot Information enumerators
+
+- **Status**: Deprecation Active
+- **Tracking Issue**: [tianocore/edk2#13644](https://github.com/tianocore/edk2/issues/13644)
+- **Deprecation Issue**: [tianocore/edk2#13645](https://github.com/tianocore/edk2/issues/13645)
+- **Removal Issue**: [tianocore/edk2#13646](https://github.com/tianocore/edk2/issues/13646)
+- **Pull Request**: [tianocore/edk2#13542](https://github.com/tianocore/edk2/pull/13542)
+- **Type**: Source-Level (Removal) - API removal (public identifier rename)
+
+**What changed**: New `SlotInformation`-prefixed enumerators were added to `MISC_SLOT_INFORMATION` in
+`MdePkg/Include/IndustryStandard/SmBios.h`. The existing generic enumerators are kept unchanged and are deprecated.
+
+**What is removed**: The deprecated `MISC_SLOT_INFORMATION` enumerators `Others`, `Gen1`, `Gen2`, `Gen3`, `Gen4`,
+`Gen5` and `Gen6`.
+
+**Why it changed**: The previous enumerator names are too generic and can conflict with identifiers defined by any
+module that includes `SmBios.h`. All other System Slots enumerations in the header already use a field-specific prefix.
+
+**What replaces it**:
+
+- `Others` is replaced by `SlotInformationOthers`.
+- `Gen1` is replaced by `SlotInformationGen1`.
+- `Gen2` is replaced by `SlotInformationGen2`.
+- `Gen3` is replaced by `SlotInformationGen3`.
+- `Gen4` is replaced by `SlotInformationGen4`.
+- `Gen5` is replaced by `SlotInformationGen5`.
+- `Gen6` is replaced by `SlotInformationGen6`.
+
+Each replacement has the same value as the enumerator it replaces, except `SlotInformationGen2`, which uses the
+SMBIOS-defined value 0x02. The incorrect `Gen2` value (0x01) is fixed in
+[tianocore/edk2#13565](https://github.com/tianocore/edk2/pull/13565).
+
+**How to migrate**: Replace the deprecated enumerator names with the `SlotInformation`-prefixed names listed above.
+The DynamicTablesPkg `SmbiosType9Generator` migration in
+[tianocore/edk2#13654](https://github.com/tianocore/edk2/pull/13654) is the in-tree example.
+
+**Breaking conditions**: After removal, out-of-tree code that still references the deprecated enumerator names fails
+to build. No consumer was found in the current edk2-platforms repository. The only edk2 consumer,
+`SmbiosType9Generator`, is migrated in [tianocore/edk2#13654](https://github.com/tianocore/edk2/pull/13654) after
+this change merges.
+
+**Earliest removal**: edk2-stable202705, if the deprecation merges before the edk2-stable202702 soft freeze.
+
+**Companion PR**: None required; no edk2-platforms consumer was identified.
 
 #### edk2-stable202702: Changes without Removal
 
