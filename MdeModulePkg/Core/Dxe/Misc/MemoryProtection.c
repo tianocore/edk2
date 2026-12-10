@@ -1483,7 +1483,8 @@ IsInSmm (
   Manage memory permission attributes on a memory range, according to the
   configured DXE memory protection policy.
 
-  @param  OldType           The old memory type of the range or EfiMaxMemoryType if this is newly added memory
+  @param  OldType           The old memory type of the range. Newly added memory should pass the
+                            same Type as NewType.
   @param  NewType           The new memory type of the range
   @param  Memory            The base address of the range
   @param  Length            The size of the range (in bytes)
@@ -1586,7 +1587,9 @@ ApplyMemoryProtectionPolicy (
   // If NX compatibility mode is active, we need to always apply the new attributes because they may differ from
   // previously set attributes.
   if (!mIsNxCompatibilityModeActive) {
-    if (OldType != EfiMaxMemoryType) {
+    // This API can be called for newly added regions (in which case the OldType == NewType), in which case
+    // we need to set the attributes, not rely on them already being set.
+    if (OldType != NewType) {
       OldAttributes = GetPermissionAttributeForMemoryType (OldType);
       if (OldAttributes == NewAttributes) {
         // policy is the same between OldType and NewType

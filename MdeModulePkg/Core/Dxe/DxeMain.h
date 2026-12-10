@@ -2763,7 +2763,8 @@ MemoryProtectionExitBootServicesCallback (
   Manage memory permission attributes on a memory range, according to the
   configured DXE memory protection policy.
 
-  @param  OldType           The old memory type of the range
+  @param  OldType           The old memory type of the range. Newly added memory should pass the
+                            same Type as NewType.
   @param  NewType           The new memory type of the range
   @param  Memory            The base address of the range
   @param  Length            The size of the range (in bytes)
