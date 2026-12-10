@@ -157,6 +157,7 @@ GetSupportedHashBitmap (
   TRANSFER_LIST_HEADER             *TransferList;
   VOID                             *EventLog;
   UINTN                            EventLogSize;
+  UINT32                           EventSize;
   TCG_EfiSpecIDEventStruct         *TcgEfiSpecIdEventStruct;
   TCG_EfiSpecIdEventAlgorithmSize  *DigestSize;
   UINTN                            Idx;
@@ -202,12 +203,47 @@ GetSupportedHashBitmap (
     goto Exit;
   }
 
-  UseTlHashBitmap         = TRUE;
+  //
+  // The first event in the log carries the TCG_EfiSpecIDEventStruct. Validate
+  // the event header, the event size and the number of algorithms against the
+  // event log size before parsing the algorithm list.
+  //
+  if (EventLogSize < OFFSET_OF (TCG_PCR_EVENT, Event)) {
+    DEBUG ((DEBUG_ERROR, "%a: TPM event log is too small...\n", __func__));
+    goto Exit;
+  }
+
+  CopyMem (&EventSize, (UINT8 *)EventLog + OFFSET_OF (TCG_PCR_EVENT, EventSize), sizeof (EventSize));
+  if ((EventSize > EventLogSize - OFFSET_OF (TCG_PCR_EVENT, Event)) ||
+      (EventSize < sizeof (TCG_EfiSpecIDEventStruct) + sizeof (NumberOfAlgorithms)))
+  {
+    DEBUG ((DEBUG_ERROR, "%a: Invalid TPM event log Spec ID event size 0x%x...\n", __func__, EventSize));
+    goto Exit;
+  }
+
   TcgEfiSpecIdEventStruct = (TCG_EfiSpecIDEventStruct *)
                             (EventLog + OFFSET_OF (TCG_PCR_EVENT, Event));
+  if (CompareMem (
+        TcgEfiSpecIdEventStruct->signature,
+        TCG_EfiSpecIDEventStruct_SIGNATURE_03,
+        sizeof (TCG_EfiSpecIDEventStruct_SIGNATURE_03)
+        ) != 0)
+  {
+    DEBUG ((DEBUG_ERROR, "%a: TPM event log does not start with a Spec ID event...\n", __func__));
+    goto Exit;
+  }
 
   CopyMem (&NumberOfAlgorithms, TcgEfiSpecIdEventStruct + 1, sizeof (NumberOfAlgorithms));
-  DigestSize = (TCG_EfiSpecIdEventAlgorithmSize *)((UINT8 *)TcgEfiSpecIdEventStruct + sizeof (*TcgEfiSpecIdEventStruct) + sizeof (NumberOfAlgorithms));
+  if ((NumberOfAlgorithms == 0) || (NumberOfAlgorithms > HASH_COUNT) ||
+      (NumberOfAlgorithms > (EventSize - sizeof (TCG_EfiSpecIDEventStruct) - sizeof (NumberOfAlgorithms)) /
+       sizeof (TCG_EfiSpecIdEventAlgorithmSize)))
+  {
+    DEBUG ((DEBUG_ERROR, "%a: Invalid NumberOfAlgorithms %u in TPM event log...\n", __func__, NumberOfAlgorithms));
+    goto Exit;
+  }
+
+  UseTlHashBitmap = TRUE;
+  DigestSize      = (TCG_EfiSpecIdEventAlgorithmSize *)((UINT8 *)TcgEfiSpecIdEventStruct + sizeof (*TcgEfiSpecIdEventStruct) + sizeof (NumberOfAlgorithms));
   DEBUG ((DEBUG_INFO, "%a: Transfer list TPM event log available\n", __func__));
 
   // Update the supported hash bitmap based on the info from the TCG event log
