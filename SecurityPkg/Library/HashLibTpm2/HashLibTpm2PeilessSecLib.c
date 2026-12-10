@@ -237,6 +237,38 @@ Exit:
 }
 
 /**
+  Flush the TPM hash sequence objects stored in a hash context.
+
+  Only the entries in the range [StartIdx, EndIdx) whose hash mask is set in
+  SupportedHashBitmap are flushed, as only those hold a started sequence.
+
+  @param[in] HashCtx              Array of TPM hash sequence handles.
+  @param[in] SupportedHashBitmap  Supported hash bitmap used to start the sequences.
+  @param[in] StartIdx             First index to flush.
+  @param[in] EndIdx               Index after the last one to flush.
+
+**/
+STATIC
+VOID
+FlushHashSequences (
+  IN HASH_HANDLE  *HashCtx,
+  IN UINT32       SupportedHashBitmap,
+  IN UINT32       StartIdx,
+  IN UINT32       EndIdx
+  )
+{
+  UINT32  Idx;
+
+  for (Idx = StartIdx; Idx < EndIdx; Idx++) {
+    if ((GetHashMaskAtIndex (Idx) & SupportedHashBitmap) == 0) {
+      continue;
+    }
+
+    Tpm2FlushContext ((TPMI_DH_CONTEXT)HashCtx[Idx]);
+  }
+}
+
+/**
   Start hash sequence.
 
   @param HashHandle Hash handle.
@@ -281,16 +313,23 @@ HashStart (
 
     AlgoId = GetHashAlgoFromMask (GetHashMaskAtIndex (Idx));
     if (AlgoId == TPM_ALG_ERROR) {
-      return EFI_UNSUPPORTED;
+      Status = EFI_UNSUPPORTED;
+      goto Error;
     }
 
     Status = Tpm2HashSequenceStart (AlgoId, (TPMI_DH_OBJECT *)&HashCtx[Idx]);
     if (EFI_ERROR (Status)) {
-      return Status;
+      goto Error;
     }
   }
 
   *HashHandle = (HASH_HANDLE)HashCtx;
+
+  return Status;
+
+Error:
+  FlushHashSequences (HashCtx, SupportedHashBitmap, 0, Idx);
+  FreePool (HashCtx);
 
   return Status;
 }
@@ -427,6 +466,7 @@ HashCompleteAndExtend (
 
       Status = Tpm2SequenceUpdate ((TPMI_DH_OBJECT)HashCtx[Idx], &HashBuffer);
       if (EFI_ERROR (Status)) {
+        FlushHashSequences (HashCtx, SupportedHashBitmap, Idx, (UINT32)HashInfoSize);
         goto Error;
       }
     }
@@ -437,12 +477,14 @@ HashCompleteAndExtend (
 
     Status = Tpm2SequenceComplete ((TPMI_DH_OBJECT)HashCtx[Idx], &HashBuffer, &Result);
     if (EFI_ERROR (Status)) {
+      FlushHashSequences (HashCtx, SupportedHashBitmap, Idx, (UINT32)HashInfoSize);
       goto Error;
     }
 
     AlgoId = GetHashAlgoFromMask (GetHashMaskAtIndex (Idx));
     if (AlgoId == TPM_ALG_ERROR) {
       Status = EFI_UNSUPPORTED;
+      FlushHashSequences (HashCtx, SupportedHashBitmap, Idx + 1, (UINT32)HashInfoSize);
       goto Error;
     }
 
