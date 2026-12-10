@@ -19,7 +19,50 @@ RFC.
 
 #### edk2-stable202702: Changes with Removal
 
-None
+##### Breaking Change: Prefix the SMBIOS System Slots Slot Information enumerators
+
+- **Status**: Deprecation Active
+- **Tracking Issue**: [tianocore/edk2#13644](https://github.com/tianocore/edk2/issues/13644)
+- **Deprecation Issue**: [tianocore/edk2#13645](https://github.com/tianocore/edk2/issues/13645)
+- **Removal Issue**: [tianocore/edk2#13646](https://github.com/tianocore/edk2/issues/13646)
+- **Pull Request**: [tianocore/edk2#13542](https://github.com/tianocore/edk2/pull/13542)
+- **Type**: Source-Level (Removal) - API removal (public identifier rename)
+
+**What changed**: New `SlotInformation`-prefixed enumerators were added to `MISC_SLOT_INFORMATION` in
+`MdePkg/Include/IndustryStandard/SmBios.h`. The existing generic enumerators are kept unchanged and are deprecated.
+
+**What is removed**: The deprecated `MISC_SLOT_INFORMATION` enumerators `Others`, `Gen1`, `Gen2`, `Gen3`, `Gen4`,
+`Gen5` and `Gen6`.
+
+**Why it changed**: The previous enumerator names are too generic and can conflict with identifiers defined by any
+module that includes `SmBios.h`. All other System Slots enumerations in the header already use a field-specific prefix.
+
+**What replaces it**:
+
+- `Others` is replaced by `SlotInformationOthers`.
+- `Gen1` is replaced by `SlotInformationGen1`.
+- `Gen2` is replaced by `SlotInformationGen2`.
+- `Gen3` is replaced by `SlotInformationGen3`.
+- `Gen4` is replaced by `SlotInformationGen4`.
+- `Gen5` is replaced by `SlotInformationGen5`.
+- `Gen6` is replaced by `SlotInformationGen6`.
+
+Each replacement has the same value as the enumerator it replaces, except `SlotInformationGen2`, which uses the
+SMBIOS-defined value 0x02. The incorrect `Gen2` value (0x01) is fixed in
+[tianocore/edk2#13565](https://github.com/tianocore/edk2/pull/13565).
+
+**How to migrate**: Replace the deprecated enumerator names with the `SlotInformation`-prefixed names listed above.
+The DynamicTablesPkg `SmbiosType9Generator` migration in
+[tianocore/edk2#13654](https://github.com/tianocore/edk2/pull/13654) is the in-tree example.
+
+**Breaking conditions**: After removal, out-of-tree code that still references the deprecated enumerator names fails
+to build. No consumer was found in the current edk2-platforms repository. The only edk2 consumer,
+`SmbiosType9Generator`, is migrated in [tianocore/edk2#13654](https://github.com/tianocore/edk2/pull/13654) after
+this change merges.
+
+**Earliest removal**: edk2-stable202705, if the deprecation merges before the edk2-stable202702 soft freeze.
+
+**Companion PR**: None required; no edk2-platforms consumer was identified.
 
 #### edk2-stable202702: Changes without Removal
 
@@ -230,7 +273,29 @@ edk2-platforms repository.
 
 ### edk2-stable202611: Behavioral Breaking Changes
 
-None
+##### Breaking Change: IntelTdxX64 enables Secure Boot and omits the UEFI Shell by default
+
+- **Status**: Announced
+- **Tracking Issue**: [tianocore/edk2#13218](https://github.com/tianocore/edk2/issues/13218)
+- **Type**: Behavioral (Non-removal) - Changed default behavior, security hardening, and error handling
+
+**What changed**: IntelTdxX64 now defaults to `SECURE_BOOT_ENABLE=TRUE` and `BUILD_SHELL=FALSE`. When Secure Boot is
+supported, the PEI-less startup also stops on an emulated variable-store initialization failure instead of proceeding
+with an invalid store.
+
+**Why it changed**: Booting without Secure Boot verification or with a failed authenticated-variable store can leave
+images unverified. Including the UEFI Shell by default exposes an unauthenticated command environment.
+
+**What replaces it**: Secure Boot support is built in and the shell is omitted by default. Both build flags remain
+overridable; no API or build option is removed.
+
+**How to migrate**: Sign boot images and provision the Secure Boot keys required by the platform. For development
+builds that need the previous defaults, pass `-D SECURE_BOOT_ENABLE=FALSE -D BUILD_SHELL=TRUE`. Fix any invalid
+variable-store template rather than relying on startup to continue after initialization fails.
+
+**Breaking conditions**: Affects default IntelTdxX64 builds that rely on the built-in shell or on unsigned boot
+images when Secure Boot enforcement is active. An invalid emulated variable-store template now prevents boot when
+Secure Boot is supported.
 
 ### edk2-stable202611: Build-System Breaking Changes
 
