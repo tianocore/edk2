@@ -25,6 +25,8 @@
             "8001", "UefiSortLibUnitTestMain",
             "8001", "MediaSanitizeUnitTestMain",
             "8001", "GptLibUnitTestMain",
+            "8001", "RmemAcpiDxeUnitTestMain",
+            "8005", "gBS",
         ],
         ## Both file path and directory path are accepted.
         "IgnoreFiles": [
