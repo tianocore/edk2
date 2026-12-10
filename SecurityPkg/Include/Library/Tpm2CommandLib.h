@@ -973,6 +973,22 @@ Tpm2PolicyCommandCode (
   );
 
 /**
+  This command indicates that the authorization will be limited to a specific locality.
+
+  @param[in]  PolicySession      Handle for the policy session being extended.
+  @param[in]  Locality           The allowed locality(ies).
+
+  @retval EFI_SUCCESS            Operation completed successfully.
+  @retval EFI_DEVICE_ERROR       The command was unsuccessful.
+**/
+EFI_STATUS
+EFIAPI
+Tpm2PolicyLocality (
+  IN      TPMI_SH_POLICY  PolicySession,
+  IN      TPMA_LOCALITY   Locality
+  );
+
+/**
   This command returns the current policyDigest of the session. This command allows the TPM
   to be used to perform the actions required to precompute the authPolicy for an object.
 
@@ -1109,7 +1125,7 @@ CopyDigestListToBuffer (
   @param[in]     BufferSize         Size of Buffer.
   @param[out]    DigestList         TPML_DIGEST_VALUES.
 
-  @retval EFI_SUCCESS               Buffer was succesfully copied to DigestList.
+  @retval EFI_SUCCESS               Buffer was successfully copied to DigestList.
   @retval EFI_BAD_BUFFER_SIZE       A bad buffer size passed to the function.
   @retval EFI_INVALID_PARAMETER     An invalid parameter passed to the function: NULL pointer or
                                     BufferSize bigger than TPML_DIGEST_VALUES.
