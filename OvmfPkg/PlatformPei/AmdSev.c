@@ -172,6 +172,12 @@ AmdSevSnpInitialize (
   }
 
   //
+  // The zero page is excluded from the memory map, but the OS may still
+  // read data from it. Validate it so these accesses do not fault.
+  //
+  MemEncryptSevSnpPreValidateSystemRam (0, 1);
+
+  //
   // Retrieve the APIC IDs if the hypervisor supports it. These will be used
   // to always start APs using SNP AP Create.
   //
