@@ -66,11 +66,12 @@ this change merges.
 
 ##### Breaking Change: Correct the PMMT misspelling of PMTT in ACPI 5.0 - 6.3 headers
 
-- **Status**: Deprecation Active
+- **Status**: Removed
 - **Tracking Issue**: [tianocore/edk2#13694](https://github.com/tianocore/edk2/issues/13694)
 - **Deprecation Issue**: [tianocore/edk2#13695](https://github.com/tianocore/edk2/issues/13695)
 - **Removal Issue**: [tianocore/edk2#13696](https://github.com/tianocore/edk2/issues/13696)
-- **Pull Request**: [tianocore/edk2#13697](https://github.com/tianocore/edk2/pull/13697)
+- **Pull Request**: [tianocore/edk2#13697](https://github.com/tianocore/edk2/pull/13697),
+  [tianocore/edk2#13699](https://github.com/tianocore/edk2/pull/13699)
 - **Type**: Source-Level (Removal) - API removal (public identifier rename)
 
 **What changed**: The Platform Memory Topology Table (PMTT) definitions in
