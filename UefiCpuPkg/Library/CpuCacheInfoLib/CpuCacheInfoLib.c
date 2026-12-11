@@ -1,7 +1,7 @@
 /** @file
   Provides cache info for each package, core type, cache level and cache type.
 
-  Copyright (c) 2020 - 2021, Intel Corporation. All rights reserved.<BR>
+  Copyright (c) 2020 - 2026, Intel Corporation. All rights reserved.<BR>
   SPDX-License-Identifier: BSD-2-Clause-Patent
 
 **/
@@ -215,6 +215,8 @@ CpuCacheInfoCollectCoreAndCacheData (
   CPUID_NATIVE_MODEL_ID_AND_CORE_TYPE_EAX  NativeModelIdAndCoreTypeEax;
   COLLECT_CPUID_CACHE_DATA_CONTEXT         *Context;
   CPUID_CACHE_DATA                         *CacheData;
+  UINT16                                   SharingCount;
+  UINT16                                   SharingCountPow2;
 
   Context        = (COLLECT_CPUID_CACHE_DATA_CONTEXT *)Buffer;
   ProcessorIndex = CpuCacheInfoWhoAmI (Context->MpServices);
@@ -248,9 +250,23 @@ CpuCacheInfoCollectCoreAndCacheData (
     CacheData[CacheParamLeafIndex].CacheWays             = (UINT16)CacheParamEbx.Bits.Ways;
     CacheData[CacheParamLeafIndex].FullyAssociativeCache = (UINT8)CacheParamEax.Bits.FullyAssociativeCache;
     CacheData[CacheParamLeafIndex].DirectMappedCache     = (UINT8)(CacheParamEdx.Bits.ComplexCacheIndexing == 0);
-    CacheData[CacheParamLeafIndex].CacheShareBits        = (UINT16)CacheParamEax.Bits.MaximumAddressableIdsForLogicalProcessors;
-    CacheData[CacheParamLeafIndex].CacheSizeinKB         = (CacheParamEbx.Bits.Ways + 1) *
-                                                           (CacheParamEbx.Bits.LinePartitions + 1) * (CacheParamEbx.Bits.LineSize + 1) * (CacheParamEcx + 1) / SIZE_1KB;
+    //
+    // Add one to the return value to get the result.
+    // The nearest power-of-2 integer that is not smaller than (1 + EAX[25:14])
+    // is the number of unique initial APIC IDs reserved for addressing
+    // different logical processors sharing this cache.
+    //
+    SharingCount     = (UINT16)(CacheParamEax.Bits.MaximumAddressableIdsForLogicalProcessors + 1);
+    SharingCountPow2 = (UINT16)GetPowerOfTwo32 (SharingCount);
+    if (SharingCountPow2 != SharingCount) {
+      SharingCountPow2 *= 2;
+    }
+    //
+    // Record the bit mask for the further sharing cache comparison for logical processors.
+    //
+    CacheData[CacheParamLeafIndex].CacheShareBits = SharingCountPow2 - 1;
+    CacheData[CacheParamLeafIndex].CacheSizeinKB  = (CacheParamEbx.Bits.Ways + 1) *
+                                                    (CacheParamEbx.Bits.LinePartitions + 1) * (CacheParamEbx.Bits.LineSize + 1) * (CacheParamEcx + 1) / SIZE_1KB;
 
     CacheParamLeafIndex++;
   }
