@@ -28,6 +28,52 @@ extern "C" {
 ////////////////////////////////////////////////////////////////////////
 UINT32  mIp6Id;
 
+TEST (Ip6ExtensionHeaderTest, RejectsTruncatedHeaders) {
+  CONST UINT8  Protocols[] = { IP6_HOP_BY_HOP, IP6_DESTINATION, IP6_ROUTING, IP6_FRAGMENT, IP6_AH };
+  UINT8        Header[8]   = { EFI_IP_PROTO_UDP };
+
+  for (UINT8 Protocol : Protocols) {
+    for (UINT32 Length = 1; Length < sizeof (Header); Length++) {
+      UINT8  NextHeader = Protocol;
+      UINT8  *LastHeader;
+
+      EXPECT_FALSE (Ip6IsExtsValid (NULL, NULL, &NextHeader, Header, Length, TRUE, NULL, &LastHeader, NULL, NULL, NULL));
+    }
+  }
+}
+
+TEST (Ip6ExtensionHeaderTest, RejectsHeadersLongerThanQuotedData) {
+  CONST UINT8  Protocols[] = { IP6_HOP_BY_HOP, IP6_DESTINATION, IP6_ROUTING, IP6_AH };
+  UINT8        Header[8]   = { EFI_IP_PROTO_UDP, 1 };
+
+  for (UINT8 Protocol : Protocols) {
+    UINT8  NextHeader = Protocol;
+    UINT8  *LastHeader;
+
+    EXPECT_FALSE (Ip6IsExtsValid (NULL, NULL, &NextHeader, Header, sizeof (Header), TRUE, NULL, &LastHeader, NULL, NULL, NULL));
+  }
+}
+
+TEST (Ip6ExtensionHeaderTest, ChecksHeaderAtEndOfQuote) {
+  UINT8  NextHeader = IP6_HOP_BY_HOP;
+  UINT8  Header[8]  = { IP6_DESTINATION };
+  UINT8  *LastHeader;
+
+  EXPECT_FALSE (Ip6IsExtsValid (NULL, NULL, &NextHeader, Header, sizeof (Header), TRUE, NULL, &LastHeader, NULL, NULL, NULL));
+
+  Header[0] = EFI_IP_PROTO_UDP;
+  EXPECT_TRUE (Ip6IsExtsValid (NULL, NULL, &NextHeader, Header, sizeof (Header), TRUE, NULL, &LastHeader, NULL, NULL, NULL));
+  EXPECT_EQ (*LastHeader, EFI_IP_PROTO_UDP);
+}
+
+TEST (Ip6ExtensionHeaderTest, PreservesProtocolForZeroPayload) {
+  UINT8  NextHeader = EFI_IP_PROTO_UDP;
+  UINT8  *LastHeader;
+
+  EXPECT_TRUE (Ip6IsExtsValid (NULL, NULL, &NextHeader, NULL, 0, TRUE, NULL, &LastHeader, NULL, NULL, NULL));
+  EXPECT_EQ (*LastHeader, EFI_IP_PROTO_UDP);
+}
+
 EFI_STATUS
 Ip6SendIcmpError (
   IN IP6_SERVICE       *IpSb,

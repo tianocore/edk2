@@ -1,0 +1,40 @@
+## @file
+#  This is Usb Cdc Eem driver for DXE phase.
+#
+#  Copyright (c) 2026, Google LLC. All rights reserved.<BR>
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION                    = 1.30
+  BASE_NAME                      = UsbCdcEem
+  FILE_GUID                      = b53fe428-6d7b-4454-bd44-1e434e988ba2
+  MODULE_TYPE                    = UEFI_DRIVER
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = UsbEemEntry
+
+[Sources]
+  UsbCdcEem.c
+  UsbCdcEem.h
+  UsbEemFunction.c
+  ComponentName.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+
+[LibraryClasses]
+  UefiDriverEntryPoint
+  UefiBootServicesTableLib
+  UefiLib
+  DebugLib
+  MemoryAllocationLib
+  BaseMemoryLib
+  BaseLib
+
+[Protocols]
+  gEfiUsbIoProtocolGuid           ## TO_START
+  gEfiDriverBindingProtocolGuid   ## PRODUCES
+  gEfiComponentNameProtocolGuid   ## PRODUCES
+  gEfiComponentName2ProtocolGuid  ## PRODUCES
+  gEdkIIUsbEthProtocolGuid        ## BY_START

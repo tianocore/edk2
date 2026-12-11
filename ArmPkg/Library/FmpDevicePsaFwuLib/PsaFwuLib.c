@@ -247,7 +247,7 @@ STATIC
 EFI_STATUS
 EFIAPI
 FwuStatusToEfiStatus (
-  IN UINT32  FwuStatus
+  IN INT32  FwuStatus
   )
 {
   switch (FwuStatus) {
@@ -300,7 +300,7 @@ FwuCommunicate (
 {
   EFI_STATUS           Status;
   PSA_MM_FWU_CMD_DATA  *RespMsg;
-  UINT32               FwuStatus;
+  INT32                FwuStatus;
   UINTN                RespDataSize;
 
   if (RespData != NULL) {
