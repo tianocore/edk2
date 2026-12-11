@@ -1192,6 +1192,7 @@ UsbHubEnumeration (
   UINT8          Bit;
   UINT8          Index;
   USB_DEVICE     *Child;
+  UINT8          *ChangeMap;
 
   ASSERT (Context != NULL);
 
@@ -1209,6 +1210,9 @@ UsbHubEnumeration (
     return;
   }
 
+  ChangeMap        = HubIf->ChangeMap;
+  HubIf->ChangeMap = NULL;
+
   //
   // HUB starts its port index with 1.
   //
@@ -1216,7 +1220,7 @@ UsbHubEnumeration (
   Bit  = 1;
 
   for (Index = 0; Index < HubIf->NumOfPort; Index++) {
-    if (USB_BIT_IS_SET (HubIf->ChangeMap[Byte], USB_BIT (Bit))) {
+    if (USB_BIT_IS_SET (ChangeMap[Byte], USB_BIT (Bit))) {
       UsbEnumeratePort (HubIf, Index);
     }
 
@@ -1225,8 +1229,8 @@ UsbHubEnumeration (
 
   UsbHubAckHubStatus (HubIf->Device);
 
-  gBS->FreePool (HubIf->ChangeMap);
-  HubIf->ChangeMap = NULL;
+  gBS->FreePool (ChangeMap);
+
   return;
 }
 
