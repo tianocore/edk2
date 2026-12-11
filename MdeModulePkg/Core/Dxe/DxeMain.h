@@ -2689,6 +2689,15 @@ CoreInitializeMemoryProtection (
   );
 
 /**
+  Initialize memory protections when the CPU architectural protocol is installed.
+**/
+VOID
+EFIAPI
+MemoryProtectionCpuArchProtocolNotify (
+  VOID
+  );
+
+/**
   Install MemoryAttributesTable on memory allocation.
 
   @param[in] MemoryType EFI memory type.
@@ -2754,7 +2763,8 @@ MemoryProtectionExitBootServicesCallback (
   Manage memory permission attributes on a memory range, according to the
   configured DXE memory protection policy.
 
-  @param  OldType           The old memory type of the range
+  @param  OldType           The old memory type of the range. Newly added memory should pass the
+                            same Type as NewType.
   @param  NewType           The new memory type of the range
   @param  Memory            The base address of the range
   @param  Length            The size of the range (in bytes)
@@ -2801,4 +2811,16 @@ MergeMemoryMap (
 EFI_STATUS
 CoreInitializeHandleServices (
   VOID
+  );
+
+/**
+  Activate NX compatibility mode to disable memory protections for non-NX_COMPAT EFI_APPLICATIONS.
+
+  @param PeMachineType      The machine type of the PE image.
+
+**/
+VOID
+EFIAPI
+ActivateNxCompatibilityMode (
+  UINT16  PeMachineType
   );

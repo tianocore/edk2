@@ -626,6 +626,13 @@ CoreLoadPeImage (
     case EFI_IMAGE_SUBSYSTEM_EFI_APPLICATION:
       Image->ImageContext.ImageCodeMemoryType = EfiLoaderCode;
       Image->ImageContext.ImageDataMemoryType = EfiLoaderData;
+
+      // If the image doesn't have the NXCOMPAT flag and is an EFI_APPLICATION subsystem, it could be a boot
+      // loader or 3rd party binary which isn't NX aware and may be incompatible with all memory protections.
+      if (!Image->ImageContext.SupportsNx) {
+        ActivateNxCompatibilityMode (Image->ImageContext.Machine);
+      }
+
       break;
     case EFI_IMAGE_SUBSYSTEM_EFI_BOOT_SERVICE_DRIVER:
       Image->ImageContext.ImageCodeMemoryType = EfiBootServicesCode;
