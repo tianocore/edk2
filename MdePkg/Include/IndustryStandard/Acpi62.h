@@ -1101,11 +1101,6 @@ typedef struct {
 #define EFI_ACPI_6_2_PMTT_MEMORY_AGGREGATOR_DEVICE_TYPE_SOCKET             0x0
 #define EFI_ACPI_6_2_PMTT_MEMORY_AGGREGATOR_DEVICE_TYPE_MEMORY_CONTROLLER  0x1
 #define EFI_ACPI_6_2_PMTT_MEMORY_AGGREGATOR_DEVICE_TYPE_DIMM               0x2
-// These PMMT misspellings are kept temporarily for backwards compatibility and
-// will be removed in a future PR. Consumers must migrate to the PMTT definitions.
-#define EFI_ACPI_6_2_PMMT_MEMORY_AGGREGATOR_DEVICE_TYPE_SOCKET             0x0
-#define EFI_ACPI_6_2_PMMT_MEMORY_AGGREGATOR_DEVICE_TYPE_MEMORY_CONTROLLER  0x1
-#define EFI_ACPI_6_2_PMMT_MEMORY_AGGREGATOR_DEVICE_TYPE_DIMM               0x2
 
 ///
 /// Socket Memory Aggregator Device Structure.
@@ -1144,13 +1139,6 @@ typedef struct {
   UINT32                                                         SizeOfDimm;
   UINT32                                                         SmbiosHandle;
 } EFI_ACPI_6_2_PMTT_DIMM_MEMORY_AGGREGATOR_DEVICE_STRUCTURE;
-
-// These PMMT misspellings are kept temporarily for backwards compatibility and
-// will be removed in a future PR. Consumers must migrate to the PMTT definitions.
-typedef EFI_ACPI_6_2_PMTT_COMMON_MEMORY_AGGREGATOR_DEVICE_STRUCTURE             EFI_ACPI_6_2_PMMT_COMMON_MEMORY_AGGREGATOR_DEVICE_STRUCTURE;
-typedef EFI_ACPI_6_2_PMTT_SOCKET_MEMORY_AGGREGATOR_DEVICE_STRUCTURE             EFI_ACPI_6_2_PMMT_SOCKET_MEMORY_AGGREGATOR_DEVICE_STRUCTURE;
-typedef EFI_ACPI_6_2_PMTT_MEMORY_CONTROLLER_MEMORY_AGGREGATOR_DEVICE_STRUCTURE  EFI_ACPI_6_2_PMMT_MEMORY_CONTROLLER_MEMORY_AGGREGATOR_DEVICE_STRUCTURE;
-typedef EFI_ACPI_6_2_PMTT_DIMM_MEMORY_AGGREGATOR_DEVICE_STRUCTURE               EFI_ACPI_6_2_PMMT_DIMM_MEMORY_AGGREGATOR_DEVICE_STRUCTURE;
 
 ///
 /// Boot Graphics Resource Table definition.
