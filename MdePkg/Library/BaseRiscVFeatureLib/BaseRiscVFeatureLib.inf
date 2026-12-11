@@ -1,0 +1,33 @@
+## @file
+# RISC-V ISA feature discovery from the platform device tree.
+#
+# Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+#
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION    = 0x0001001B
+  BASE_NAME      = BaseRiscVFeatureLib
+  FILE_GUID      = 0ce43cd1-923b-4481-b7e0-9e9ef7b3352d
+  MODULE_TYPE    = BASE
+  VERSION_STRING = 1.0
+  LIBRARY_CLASS  = RiscVFeatureLib
+
+[Sources]
+  BaseRiscVFeatureLib.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+
+[LibraryClasses]
+  BaseLib
+  FdtLib
+  HobLib
+  PcdLib
+
+[Guids]
+  gFdtHobGuid  ## CONSUMES ## HOB
+
+[Pcd]
+  gEfiMdePkgTokenSpaceGuid.PcdRiscVFeatureOverride  ## CONSUMES
