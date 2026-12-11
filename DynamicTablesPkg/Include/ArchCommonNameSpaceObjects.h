@@ -1253,6 +1253,10 @@ typedef struct CmArchCommonMemoryLatBwInfo {
 
 /** A structure that describes the Memory Cache Info.
 
+    The platform must provide a matching enabled SRAT memory affinity entry
+    for a memory-only NUMA node and HMAT latency and bandwidth information
+    for each memory-side cache level.
+
     ID: EArchCommonObjMemoryCacheInfo
 */
 typedef struct CmArchCommonMemoryCacheInfo {

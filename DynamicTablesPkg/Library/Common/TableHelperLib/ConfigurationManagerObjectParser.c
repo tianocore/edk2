@@ -551,6 +551,60 @@ STATIC CONST CM_OBJ_PARSER  CmArmScmiProtocolInfoParser[] = {
   { "NotificationsSupported",  sizeof (BOOLEAN),                   "0x%x", NULL },
 };
 
+/** A parser for EArmObjMpamMscInfo.
+*/
+STATIC CONST CM_OBJ_PARSER  CmArmMpamMscInfoParser[] = {
+  { "Token",                  sizeof (CM_OBJECT_TOKEN), "0x%p",   NULL },
+  { "Identifier",             sizeof (UINT32),          "0x%x",   NULL },
+  { "InterfaceType",          sizeof (UINT8),           "0x%x",   NULL },
+  { "BaseAddress",            sizeof (UINT64),          "0x%llx", NULL },
+  { "MmioSize",               sizeof (UINT32),          "0x%x",   NULL },
+  { "PccSubspaceToken",       sizeof (CM_OBJECT_TOKEN), "0x%p",   NULL },
+  { "MpamFbIdentifierOffset", sizeof (UINT32),          "0x%x",   NULL },
+  { "OverflowInterruptToken", sizeof (CM_OBJECT_TOKEN), "0x%p",   NULL },
+  { "OverflowMsi",            sizeof (BOOLEAN),         "0x%x",   NULL },
+  { "ErrorInterruptToken",    sizeof (CM_OBJECT_TOKEN), "0x%p",   NULL },
+  { "ErrorMsi",               sizeof (BOOLEAN),         "0x%x",   NULL },
+  { "MaxNrdyUsec",            sizeof (UINT32),          "0x%x",   NULL },
+  { "LinkedDeviceToken",      sizeof (CM_OBJECT_TOKEN), "0x%p",   NULL },
+  { "ResourceInfoToken",      sizeof (CM_OBJECT_TOKEN), "0x%p",   NULL },
+};
+
+/** A parser for EArmObjMpamInterruptInfo.
+*/
+STATIC CONST CM_OBJ_PARSER  CmArmMpamInterruptInfoParser[] = {
+  { "Gsiv",                       sizeof (UINT32),          "0x%x", NULL },
+  { "EdgeTriggered",              sizeof (BOOLEAN),         "0x%x", NULL },
+  { "AffinityToken",              sizeof (CM_OBJECT_TOKEN), "0x%p", NULL },
+  { "ProcessorContainerAffinity", sizeof (BOOLEAN),         "0x%x", NULL },
+};
+
+/** A parser for EArmObjMpamResourceInfo.
+*/
+STATIC CONST CM_OBJ_PARSER  CmArmMpamResourceInfoParser[] = {
+  { "Token",                       sizeof (CM_OBJECT_TOKEN), "0x%p", NULL },
+  { "Identifier",                  sizeof (UINT32),          "0x%x", NULL },
+  { "RisIndex",                    sizeof (UINT8),           "0x%x", NULL },
+  { "LocatorType",                 sizeof (UINT8),           "0x%x", NULL },
+  { "LocatorToken",                sizeof (CM_OBJECT_TOKEN), "0x%p", NULL },
+  { "FunctionalDependencyToken",   sizeof (CM_OBJECT_TOKEN), "0x%p", NULL },
+  { "InterconnectDescriptorToken", sizeof (CM_OBJECT_TOKEN), "0x%p", NULL },
+};
+
+/** A parser for EArmObjMpamFunctionalDependency.
+*/
+STATIC CONST CM_OBJ_PARSER  CmArmMpamFunctionalDependencyParser[] = {
+  { "ProducerResourceToken", sizeof (CM_OBJECT_TOKEN), "0x%p", NULL },
+};
+
+/** A parser for EArmObjMpamInterconnectDescriptor.
+*/
+STATIC CONST CM_OBJ_PARSER  CmArmMpamInterconnectDescriptorParser[] = {
+  { "SourceToken",      sizeof (CM_OBJECT_TOKEN), "0x%p", NULL },
+  { "DestinationToken", sizeof (CM_OBJECT_TOKEN), "0x%p", NULL },
+  { "LinkType",         sizeof (UINT8),           "0x%x", NULL },
+};
+
 /** A parser for EArmObjCmnInfo containing CMN information.
 */
 STATIC CONST CM_OBJ_PARSER  CmArmCmnInfoParser[] = {
@@ -2192,6 +2246,11 @@ STATIC CONST CM_OBJ_PARSER_ARRAY  ArmNamespaceObjectParser[] = {
   CM_PARSER_ADD_OBJECT (EArmObjAestGicNode,                     CmArmAestGicNodeParser),
   CM_PARSER_ADD_OBJECT (EArmObjAestPcieRootComplexNode,         CmArmAestPcieRootComplexNodeParser),
   CM_PARSER_ADD_OBJECT (EArmObjAestProxyNode,                   CmArmAestProxyNodeParser),
+  CM_PARSER_ADD_OBJECT (EArmObjMpamMscInfo,                     CmArmMpamMscInfoParser),
+  CM_PARSER_ADD_OBJECT (EArmObjMpamInterruptInfo,               CmArmMpamInterruptInfoParser),
+  CM_PARSER_ADD_OBJECT (EArmObjMpamResourceInfo,                CmArmMpamResourceInfoParser),
+  CM_PARSER_ADD_OBJECT (EArmObjMpamFunctionalDependency,        CmArmMpamFunctionalDependencyParser),
+  CM_PARSER_ADD_OBJECT (EArmObjMpamInterconnectDescriptor,      CmArmMpamInterconnectDescriptorParser),
   CM_PARSER_ADD_OBJECT_RESERVED (EArmObjMax)
 };
 
