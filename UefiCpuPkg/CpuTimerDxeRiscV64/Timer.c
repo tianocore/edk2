@@ -11,6 +11,7 @@
 #include <Library/BaseRiscVSbiLib.h>
 #include <Library/UefiLib.h>
 #include <Library/TimerLib.h>
+#include <Library/RiscVFeatureLib.h>
 #include "Timer.h"
 
 //
@@ -72,7 +73,7 @@ RiscVProgramTimer (
 }
 
 /**
-  Check whether Sstc is enabled in PCD.
+  Check whether Sstc is supported by the platform.
 
 **/
 STATIC
@@ -81,7 +82,7 @@ RiscVIsSstcEnabled (
   VOID
   )
 {
-  return ((PcdGet64 (PcdRiscVFeatureOverride) & RISCV_CPU_FEATURE_SSTC_BITMASK) != 0);
+  return ((RiscVGetFeatures () & RISCV_FEATURE_SSTC) != 0);
 }
 
 /**
