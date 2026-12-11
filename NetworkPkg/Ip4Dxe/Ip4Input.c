@@ -257,11 +257,6 @@ Ip4Reassemble (
   }
 
   //
-  // Assemble shouldn't be NULL here
-  //
-  ASSERT (Assemble != NULL);
-
-  //
   // Find the point to insert the packet: before the first
   // fragment with THIS.Start < CUR.Start. the previous one
   // has PREV.Start <= THIS.Start < CUR.Start.
@@ -637,7 +632,7 @@ Ip4IpSecProcessPacket (
                                       FragmentTable,
                                       FragmentCount,
                                       IP4_MAX_HEADLEN,
-                                      0,
+                                      IP4_MAX_HEADLEN,
                                       Ip4IpSecFree,
                                       IpSecWrap
                                       );
@@ -862,7 +857,11 @@ Ip4AccpetFrame (
   }
 
   Head = (IP4_HEAD *)NetbufGetByte (Packet, 0, NULL);
-  ASSERT (Head != NULL);
+  if (Head == NULL) {
+    ASSERT (Head != NULL);
+    goto RESTART;
+  }
+
   OptionLen = (Head->HeadLen << 2) - IP4_MIN_HEADLEN;
   if (OptionLen > 0) {
     Option = (UINT8 *)(Head + 1);
@@ -907,16 +906,21 @@ Ip4AccpetFrame (
   //
   ZeroMem (&ZeroHead, sizeof (IP4_HEAD));
   if (0 == CompareMem (Head, &ZeroHead, sizeof (IP4_HEAD))) {
-    // Packet may have been changed. Head, HeadLen, TotalLen, and
-    // info must be reloaded before use. The ownership of the packet
-    // is transferred to the packet process logic.
+    //
+    // IPsec may have replaced the packet. Ip4IpSecProcessPacket consolidates
+    // up to IP4_MAX_HEADLEN bytes, keeping the inner header and options
+    // contiguous for preprocessing.
     //
     if (!Ip4IsValidPacketLength (Packet)) {
       goto RESTART;
     }
 
     Head = (IP4_HEAD *)NetbufGetByte (Packet, 0, NULL);
-    ASSERT (Head != NULL);
+    if (Head == NULL) {
+      ASSERT (Head != NULL);
+      goto RESTART;
+    }
+
     Status = Ip4PreProcessPacket (
                IpSb,
                &Packet,
@@ -1306,7 +1310,11 @@ Ip4InstanceDeliverPacket (
         // may be not continuous before the data.
         //
         Head = NetbufAllocSpace (Dup, IP4_MAX_HEADLEN, NET_BUF_HEAD);
-        ASSERT (Head != NULL);
+        if (Head == NULL) {
+          ASSERT (Head != NULL);
+          NetbufFree (Dup);
+          return EFI_OUT_OF_RESOURCES;
+        }
 
         Dup->Ip.Ip4 = (IP4_HEAD *)Head;
 
