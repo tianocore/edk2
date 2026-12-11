@@ -36,13 +36,11 @@
 
 [LibraryClasses.RISCV64]
   RiscVSbiLib
+  RiscVFeatureLib
 
 [Sources.RISCV64]
   Timer.h
   Timer.c
-
-[Pcd]
-  gEfiMdePkgTokenSpaceGuid.PcdRiscVFeatureOverride           ## CONSUMES
 
 [Protocols]
   gEfiCpuArchProtocolGuid       ## CONSUMES
