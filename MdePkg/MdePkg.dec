@@ -358,6 +358,9 @@
   BaseRiscVSbiLib|Include/Library/BaseRiscVSbiLib.h
   DxeRiscvMpxyLib|Include/Library/DxeRiscvMpxy.h
 
+  ## Discover RISC-V ISA features from the platform device tree.
+  RiscVFeatureLib|Include/Library/RiscVFeatureLib.h
+
 [LibraryClasses.AARCH64]
   ##  @libraryclass  Provides an interface to Arm registers.
   #

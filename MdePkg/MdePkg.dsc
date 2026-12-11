@@ -213,6 +213,7 @@
   MdePkg/Library/ArmTransferListLib/ArmTransferListLib.inf
 
 [Components.RISCV64]
+  MdePkg/Library/BaseRiscVFeatureLib/BaseRiscVFeatureLib.inf
   MdePkg/Library/BaseRiscVSbiLib/BaseRiscVSbiLib.inf
   MdePkg/Library/BaseSerialPortLibRiscVSbiLib/BaseSerialPortLibRiscVSbiLib.inf
   MdePkg/Library/BaseSerialPortLibRiscVSbiLib/BaseSerialPortLibRiscVSbiLibRam.inf
