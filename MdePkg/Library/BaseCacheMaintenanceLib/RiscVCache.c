@@ -10,17 +10,9 @@
 #include <Base.h>
 #include <Library/BaseLib.h>
 #include <Library/DebugLib.h>
-#include <Library/PcdLib.h>
+#include <Library/RiscVFeatureLib.h>
 
-//
-// TODO: Grab cache block size and make Cache Management Operation
-// enabling decision based on RISC-V CPU HOB in
-// future when it is available and convert PcdRiscVFeatureOverride
-// PCD to a pointer that contains pointer to bitmap structure
-// which can be operated more elegantly.
-//
-#define RISCV_CACHE_BLOCK_SIZE         64
-#define RISCV_CPU_FEATURE_CMO_BITMASK  0x1
+#define RISCV_CACHE_BLOCK_SIZE  64
 
 typedef enum {
   CacheOpClean,
@@ -29,8 +21,7 @@ typedef enum {
 } CACHE_OP;
 
 /**
-Verify CBOs are supported by this HW
-TODO: Use RISC-V CPU HOB once available.
+  Verify that cache block operations are supported by the platform.
 
 **/
 STATIC
@@ -39,9 +30,7 @@ RiscVIsCMOEnabled (
   VOID
   )
 {
-  // If CMO is disabled in HW, skip Override check
-  // Otherwise this PCD can override settings
-  return ((PcdGet64 (PcdRiscVFeatureOverride) & RISCV_CPU_FEATURE_CMO_BITMASK) != 0);
+  return ((RiscVGetFeatures () & RISCV_FEATURE_ZICBOM) != 0);
 }
 
 /**
