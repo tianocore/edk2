@@ -200,7 +200,9 @@ TestVerifyBn (
   BnContext = Context;
 
   // Calculation tests
+  BigNumFree (BnContext->BnA, TRUE);
   BnContext->BnA = BigNumFromBin (BnOperationA, sizeof (BnOperationA));
+  BigNumFree (BnContext->BnB, TRUE);
   BnContext->BnB = BigNumFromBin (BnOperationB, sizeof (BnOperationB));
   // C=A+B
   BigNumAdd (BnContext->BnA, BnContext->BnB, BnContext->BnC);
@@ -209,6 +211,7 @@ TestVerifyBn (
   BigNumSub (BnContext->BnC, BnContext->BnA, BnContext->BnD);
   UT_ASSERT_TRUE (EqualBn2Bn (BnContext->BnB, BnContext->BnD));
   // C=(A+B)%D
+  BigNumFree (BnContext->BnD, TRUE);
   BnContext->BnD = BigNumFromBin (BnOperationMod, sizeof (BnOperationMod));
   BigNumAddMod (BnContext->BnA, BnContext->BnB, BnContext->BnD, BnContext->BnC);
   UT_ASSERT_TRUE (EqualBn2Bin (BnContext->BnC, BnResultSumMod, sizeof (BnResultSumMod)));
@@ -225,6 +228,7 @@ TestVerifyBn (
   BigNumInverseMod (BnContext->BnA, BnContext->BnD, BnContext->BnC);
   UT_ASSERT_TRUE (EqualBn2Bin (BnContext->BnC, BnResultInverseMod, sizeof (BnResultInverseMod)));
   // C=(A^B)%D
+  BigNumFree (BnContext->BnB, TRUE);
   BnContext->BnB = BigNumFromBin (BnOperationExp, sizeof (BnOperationExp));
   BigNumExpMod (BnContext->BnA, BnContext->BnB, BnContext->BnD, BnContext->BnC);
   UT_ASSERT_TRUE (EqualBn2Bin (BnContext->BnC, BnResultExpMod, sizeof (BnResultExpMod)));
