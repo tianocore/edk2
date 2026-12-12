@@ -1826,24 +1826,15 @@ typedef enum {
 /// System Event Log - Variable Data Format Types.
 ///
 typedef enum {
-  EventLogVariableNone       = 0x00,
-  EventLogVariableHandle     = 0x01,
-  EventLogVariableMultiEvent = 0x02,
-  // This misspelling is kept temporarily for backwards compatibility and will
-  // be removed in a future PR. Consumers must migrate to the new definition
-  EventLogVariableMutilEvent       = EventLogVariableMultiEvent,
-  EventLogVariableMultiEventHandle = 0x03,
-  // This misspelling is kept temporarily for backwards compatibility and will
-  // be removed in a future PR. Consumers must migrate to the new definition
-  EventLogVariableMutilEventHandle            = EventLogVariableMultiEventHandle,
+  EventLogVariableNone                        = 0x00,
+  EventLogVariableHandle                      = 0x01,
+  EventLogVariableMultiEvent                  = 0x02,
+  EventLogVariableMultiEventHandle            = 0x03,
   EventLogVariablePOSTResultBitmap            = 0x04,
   EventLogVariableSysManagementType           = 0x05,
   EventLogVariableMultiEventSysManagementType = 0x06,
-  // This misspelling is kept temporarily for backwards compatibility and will
-  // be removed in a future PR. Consumers must migrate to the new definition
-  EventLogVariableMutliEventSysManagmentType = EventLogVariableMultiEventSysManagementType,
-  EventLogVariableUnused                     = 0x07,
-  EventLogVariableOEMAssigned                = 0x80
+  EventLogVariableUnused                      = 0x07,
+  EventLogVariableOEMAssigned                 = 0x80
 } EVENT_LOG_VARIABLE_DATA;
 
 ///
@@ -2151,15 +2142,12 @@ typedef struct {
 /// 32-bit Memory Error Information - Error Type.
 ///
 typedef enum {
-  MemoryErrorOther     = 0x01,
-  MemoryErrorUnknown   = 0x02,
-  MemoryErrorOk        = 0x03,
-  MemoryErrorBadRead   = 0x04,
-  MemoryErrorParity    = 0x05,
-  MemoryErrorSingleBit = 0x06,
-  // This misspelling is kept temporarily for backwards compatibility and will
-  // be removed in a future PR. Consumers must migrate to the new definition
-  MemoryErrorSigleBit         = MemoryErrorSingleBit,
+  MemoryErrorOther            = 0x01,
+  MemoryErrorUnknown          = 0x02,
+  MemoryErrorOk               = 0x03,
+  MemoryErrorBadRead          = 0x04,
+  MemoryErrorParity           = 0x05,
+  MemoryErrorSingleBit        = 0x06,
   MemoryErrorDoubleBit        = 0x07,
   MemoryErrorMultiBit         = 0x08,
   MemoryErrorNibble           = 0x09,
@@ -2790,10 +2778,7 @@ typedef enum {
   OnBoardDeviceExtendedTypeWWAN           = 0x0D,
   OnBoardDeviceExtendedTypeeMMC           = 0x0E,
   OnBoardDeviceExtendedTypeNvme           = 0x0F,
-  OnBoardDeviceExtendedTypeUfs            = 0x10,
-  // This misspelling is kept temporarily for backwards compatibility and will
-  // be removed in a future PR. Consumers must migrate to the new definition
-  OnBoardDeviceExtendedTypeUfc = OnBoardDeviceExtendedTypeUfs
+  OnBoardDeviceExtendedTypeUfs            = 0x10
 } ONBOARD_DEVICE_EXTENDED_INFO_TYPE;
 
 ///
