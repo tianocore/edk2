@@ -102,6 +102,33 @@ TestVerifyRsaCleanUp (
   }
 }
 
+//
+// WORKAROUND (OpenSSL RSA keygen leak) - BEGIN
+//
+// OpenSSL RSA_generate_key_ex() leaks the CRT parameters (dmp1, dmq1, iqmp)
+// of the previous key when it generates a new key into an RSA object that
+// already holds one and takes the multi-prime path (rsa_multiprime_keygen()
+// in crypto/rsa/rsa_gen.c). Replace mRsa with a new RSA context before each
+// repeated RsaGenerateKey() call so the leak does not fail the host test.
+//
+// Remove this function and its callers (marked "WORKAROUND (OpenSSL RSA
+// keygen leak)") once the openssl submodule includes the fix.
+//
+STATIC
+BOOLEAN
+RenewRsaContext (
+  VOID
+  )
+{
+  RsaFree (mRsa);
+  mRsa = RsaNew ();
+  return (mRsa != NULL);
+}
+
+//
+// WORKAROUND (OpenSSL RSA keygen leak) - END
+//
+
 UNIT_TEST_STATUS
 EFIAPI
 TestVerifyRsaSetGetKeyComponents (
@@ -215,10 +242,13 @@ TestVerifyRsaGenerateKeyComponents (
   Status = RsaGenerateKey (mRsa, RSA_MODULUS_LENGTH, NULL, 0);
   UT_ASSERT_TRUE (Status);
 
+  UT_ASSERT_TRUE (RenewRsaContext ()); // WORKAROUND (OpenSSL RSA keygen leak)
   Status = RsaGenerateKey (mRsa, RSA_MODULUS_LENGTH, TestPublicExponent1, sizeof (TestPublicExponent1));
   UT_ASSERT_TRUE (Status);
+  UT_ASSERT_TRUE (RenewRsaContext ()); // WORKAROUND (OpenSSL RSA keygen leak)
   Status = RsaGenerateKey (mRsa, RSA_MODULUS_LENGTH, TestPublicExponent2, sizeof (TestPublicExponent2));
   UT_ASSERT_TRUE (Status);
+  UT_ASSERT_TRUE (RenewRsaContext ()); // WORKAROUND (OpenSSL RSA keygen leak)
   Status = RsaGenerateKey (mRsa, RSA_MODULUS_LENGTH, TestPublicExponent3, sizeof (TestPublicExponent3));
   UT_ASSERT_TRUE (Status);
 
