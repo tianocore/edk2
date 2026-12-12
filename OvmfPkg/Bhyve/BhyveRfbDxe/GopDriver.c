@@ -72,7 +72,6 @@ EmuGopDriverBindingSupported (
   EFI_STATUS           Status;
   EFI_PCI_IO_PROTOCOL  *PciIo;
   PCI_TYPE00           Pci;
-  UINT16               Width, Height, Depth;
 
   //
   // Open the IO Abstraction(s) needed to perform the supported test
@@ -109,10 +108,6 @@ EmuGopDriverBindingSupported (
   if ((Pci.Hdr.VendorId == 0xFB5D) && (Pci.Hdr.DeviceId == 0x40FB)) {
     DEBUG ((DEBUG_INFO, "BHYVE framebuffer device detected\n"));
     Status = EFI_SUCCESS;
-
-    BhyveGetGraphicsMode (PciIo, &Width, &Height, &Depth);
-    PcdSet32S (PcdVideoHorizontalResolution, Width);
-    PcdSet32S (PcdVideoVerticalResolution, Height);
   }
 
 Done:
@@ -176,6 +171,10 @@ EmuGopDriverBindingStart (
   GOP_PRIVATE_DATA                   *Private;
   EFI_STATUS                         Status;
   EFI_ACPI_ADDRESS_SPACE_DESCRIPTOR  *MmioDesc;
+  BOOLEAN                            RestoreAttributes;
+  UINT16                             Width, Height, Depth;
+
+  RestoreAttributes = FALSE;
 
   //
   // Allocate Private context data for SGO inteface.
@@ -210,6 +209,41 @@ EmuGopDriverBindingStart (
   if (EFI_ERROR (Status)) {
     goto Done;
   }
+
+  //
+  // Save the original PCI attributes and enable memory space decoding so
+  // that the register and frame-buffer BARs can be accessed. Platform BDS
+  // does not enable PCI devices on our behalf.
+  //
+  Status = Private->PciIo->Attributes (
+                             Private->PciIo,
+                             EfiPciIoAttributeOperationGet,
+                             0,
+                             &Private->OriginalPciAttributes
+                             );
+  if (EFI_ERROR (Status)) {
+    goto Done;
+  }
+
+  Status = Private->PciIo->Attributes (
+                             Private->PciIo,
+                             EfiPciIoAttributeOperationEnable,
+                             EFI_PCI_IO_ATTRIBUTE_MEMORY,
+                             NULL
+                             );
+  if (EFI_ERROR (Status)) {
+    goto Done;
+  }
+
+  RestoreAttributes = TRUE;
+
+  //
+  // Now that the registers can be accessed, fetch the resolution that
+  // bhyve has configured so that it can be offered as the preferred mode.
+  //
+  BhyveGetGraphicsMode (Private->PciIo, &Width, &Height, &Depth);
+  PcdSet32S (PcdVideoHorizontalResolution, Width);
+  PcdSet32S (PcdVideoVerticalResolution, Height);
 
   //
   // Check if fbuf mmio BAR is present
@@ -307,6 +341,15 @@ EmuGopDriverBindingStart (
 Done:
   if (EFI_ERROR (Status)) {
     if (Private != NULL) {
+      if (RestoreAttributes) {
+        Private->PciIo->Attributes (
+                          Private->PciIo,
+                          EfiPciIoAttributeOperationSet,
+                          Private->OriginalPciAttributes,
+                          NULL
+                          );
+      }
+
       //
       // On Error Free back private data
       //
@@ -399,6 +442,16 @@ EmuGopDriverBindingStop (
     if (EFI_ERROR (Status)) {
       return EFI_DEVICE_ERROR;
     }
+
+    //
+    // Restore the original PCI attributes
+    //
+    Private->PciIo->Attributes (
+                      Private->PciIo,
+                      EfiPciIoAttributeOperationSet,
+                      Private->OriginalPciAttributes,
+                      NULL
+                      );
 
     gBS->CloseProtocol (
            Handle,
