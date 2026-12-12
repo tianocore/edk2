@@ -55,3 +55,5 @@
     <LibraryClasses>
       NULL|DynamicTablesPkg/Library/Acpi/Common/AcpiSsdtPcieLib/SsdtPcieLib.inf
   }
+
+  DynamicTablesPkg/Library/Common/AmlLib/GoogleTest/AmlResourceUsageGoogleTest.inf
