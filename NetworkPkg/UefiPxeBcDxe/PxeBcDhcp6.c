@@ -366,14 +366,16 @@ Exit:
   Parse the Boot File URL option.
 
   @param[in]      Private      Pointer to PxeBc private data.
-  @param[out]     FileName     The pointer to the boot file name.
+  @param[out]     FileName     The allocated boot file name, set only on success.
   @param[in, out] SrvAddr      The pointer to the boot server address.
   @param[in]      BootFile     The pointer to the boot file URL option data.
   @param[in]      Length       The length of the boot file URL option data.
 
-  @retval EFI_ABORTED     User cancel operation.
-  @retval EFI_SUCCESS     Selected the boot menu successfully.
-  @retval EFI_NOT_READY   Read the input key from the keyboard has not finish.
+  @retval EFI_SUCCESS            Parsed the boot file URL successfully.
+  @retval EFI_NOT_FOUND          The URL does not have the supported prefix.
+  @retval EFI_INVALID_PARAMETER  The URL, mode, or percent escape is malformed.
+  @retval EFI_OUT_OF_RESOURCES   Failed to allocate the URL or filename buffer.
+  @retval Others                 An address conversion or DNS error occurred.
 
 **/
 EFI_STATUS
@@ -388,9 +390,10 @@ PxeBcExtractBootFileUrl (
   UINT16      PrefixLen;
   CHAR8       *BootFileNamePtr;
   CHAR8       *BootFileName;
+  CHAR8       *DecodedFileName;
   UINT16      BootFileNameLen;
   CHAR8       *TmpStr;
-  CHAR8       TmpChar;
+  CHAR8       HexStr[3];
   CHAR8       *ServerAddressOption;
   CHAR8       *ServerAddress;
   CHAR8       *ModeStr;
@@ -538,27 +541,40 @@ PxeBcExtractBootFileUrl (
       return EFI_OUT_OF_RESOURCES;
     }
 
-    *FileName = (UINT8 *)BootFileName;
-
     //
-    // Decode percent-encoding in boot file name.
+    // Decode percent-encoding in boot file name. BootFileName stays at the
+    // allocation base so it can be released if the decode fails, and *FileName
+    // is only published once the whole name has been decoded.
     //
+    HexStr[2]       = '\0';
+    DecodedFileName = BootFileName;
     while (*BootFileNamePtr != '\0') {
       if (*BootFileNamePtr == '%') {
-        TmpChar               = *(BootFileNamePtr+ 3);
-        *(BootFileNamePtr+ 3) = '\0';
-        *BootFileName         = (UINT8)AsciiStrHexToUintn ((CHAR8 *)(BootFileNamePtr + 1));
-        BootFileName++;
-        *(BootFileNamePtr+ 3) = TmpChar;
-        BootFileNamePtr      += 3;
+        //
+        // A '%' must be followed by two hex digits within the string. The
+        // short-circuit stops the second test from reading past the NUL
+        // terminator when the first byte after '%' is already the NUL.
+        //
+        if (!NET_IS_HEX (BootFileNamePtr[1]) || !NET_IS_HEX (BootFileNamePtr[2])) {
+          FreePool (BootFileName);
+          FreePool (TmpStr);
+          return EFI_INVALID_PARAMETER;
+        }
+
+        HexStr[0]        = BootFileNamePtr[1];
+        HexStr[1]        = BootFileNamePtr[2];
+        *DecodedFileName = (UINT8)AsciiStrHexToUintn (HexStr);
+        DecodedFileName++;
+        BootFileNamePtr += 3;
       } else {
-        *BootFileName = *BootFileNamePtr;
-        BootFileName++;
+        *DecodedFileName = *BootFileNamePtr;
+        DecodedFileName++;
         BootFileNamePtr++;
       }
     }
 
-    *BootFileName = '\0';
+    *DecodedFileName = '\0';
+    *FileName        = (UINT8 *)BootFileName;
   }
 
   FreePool (TmpStr);

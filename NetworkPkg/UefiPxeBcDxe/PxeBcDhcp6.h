@@ -126,15 +126,17 @@ typedef struct {
 /**
   Parse the Boot File URL option.
 
-  @param[in]      Private             Pointer to PxeBc private data.
-  @param[out]     FileName     The pointer to the boot file name.
+  @param[in]      Private      Pointer to PxeBc private data.
+  @param[out]     FileName     The allocated boot file name, set only on success.
   @param[in, out] SrvAddr      The pointer to the boot server address.
   @param[in]      BootFile     The pointer to the boot file URL option data.
   @param[in]      Length       Length of the boot file URL option data.
 
-  @retval EFI_ABORTED     User canceled the operation.
-  @retval EFI_SUCCESS     Selected the boot menu successfully.
-  @retval EFI_NOT_READY   Read the input key from the keyboard has not finish.
+  @retval EFI_SUCCESS            Parsed the boot file URL successfully.
+  @retval EFI_NOT_FOUND          The URL does not have the supported prefix.
+  @retval EFI_INVALID_PARAMETER  The URL, mode, or percent escape is malformed.
+  @retval EFI_OUT_OF_RESOURCES   Failed to allocate the URL or filename buffer.
+  @retval Others                 An address conversion or DNS error occurred.
 
 **/
 EFI_STATUS
