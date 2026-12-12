@@ -46,6 +46,61 @@ QemuVideoCompleteModeInfo (
   Info->PixelsPerScanLine = Info->HorizontalResolution;
 }
 
+/**
+  Add capabilities to the GCD memory space descriptors covering a region.
+
+  The capabilities are added to the existing ones rather than replacing them,
+  given that the region may have been mapped with a memory type that is not
+  covered by the added capabilities, e.g., by the PCI host bridge driver, and
+  gDS->SetMemorySpaceCapabilities() will refuse to remove a capability that
+  corresponds with a memory attribute that is currently set.
+
+  @param[in] Base          Base address of the region.
+  @param[in] Length        Length of the region.
+  @param[in] Capabilities  The capabilities to add.
+
+  @retval EFI_SUCCESS  The capabilities were added successfully.
+  @return              Error codes from gDS->GetMemorySpaceDescriptor() or
+                       gDS->SetMemorySpaceCapabilities().
+**/
+STATIC
+EFI_STATUS
+AddMemorySpaceCapabilities (
+  IN  EFI_PHYSICAL_ADDRESS  Base,
+  IN  UINT64                Length,
+  IN  UINT64                Capabilities
+  )
+{
+  EFI_STATUS                       Status;
+  EFI_GCD_MEMORY_SPACE_DESCRIPTOR  Descriptor;
+  UINT64                           Size;
+
+  while (Length > 0) {
+    Status = gDS->GetMemorySpaceDescriptor (Base, &Descriptor);
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+
+    Size = MIN (Descriptor.BaseAddress + Descriptor.Length - Base, Length);
+
+    if ((Descriptor.Capabilities & Capabilities) != Capabilities) {
+      Status = gDS->SetMemorySpaceCapabilities (
+                      Base,
+                      Size,
+                      Descriptor.Capabilities | Capabilities
+                      );
+      if (EFI_ERROR (Status)) {
+        return Status;
+      }
+    }
+
+    Base   += Size;
+    Length -= Size;
+  }
+
+  return EFI_SUCCESS;
+}
+
 STATIC
 EFI_STATUS
 QemuVideoCompleteModeData (
@@ -83,11 +138,11 @@ QemuVideoCompleteModeData (
     ));
 
   if (FeaturePcdGet (PcdRemapFrameBufferWriteCombine)) {
-    Status = gDS->SetMemorySpaceCapabilities (
-                    FrameBufDesc->AddrRangeMin,
-                    FrameBufDesc->AddrLen,
-                    EFI_MEMORY_UC | EFI_MEMORY_WC | EFI_MEMORY_XP
-                    );
+    Status = AddMemorySpaceCapabilities (
+               FrameBufDesc->AddrRangeMin,
+               FrameBufDesc->AddrLen,
+               EFI_MEMORY_UC | EFI_MEMORY_WC | EFI_MEMORY_XP
+               );
     ASSERT_EFI_ERROR (Status);
 
     Status = gDS->SetMemorySpaceAttributes (

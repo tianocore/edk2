@@ -424,6 +424,140 @@ FreeMemorySpaceMap:
   return Status;
 }
 
+//
+// The memory types that may be assigned to an MMIO aperture
+//
+#define MMIO_MEMORY_TYPE_MASK  (EFI_MEMORY_UC | EFI_MEMORY_WC | EFI_MEMORY_WT | \
+                                EFI_MEMORY_WB | EFI_MEMORY_UCE)
+
+/**
+  Select the memory attributes for mapping an MMIO aperture.
+
+  If (parts of) the aperture are already covered by MMIO descriptors in the GCD
+  memory space map that have a memory type assigned, e.g., because the platform
+  added and mapped them before this driver was dispatched, retain that memory
+  type, provided that it is the same for all such descriptors, and permitted by
+  the capabilities of the existing MMIO descriptors that have no memory type
+  assigned yet. Use EFI_MEMORY_UC if this is not the case.
+
+  Otherwise, use EFI_MEMORY_WB or EFI_MEMORY_WC, in this order of preference, if
+  the platform requested it via the attributes of the root bridge, and if doing
+  so is permitted by the capabilities of the existing MMIO descriptors that
+  cover (parts of) the aperture. Use EFI_MEMORY_UC otherwise.
+
+  Gaps in the GCD memory space map (EfiGcdMemoryTypeNonExistent) impose no
+  constraints, as they will be added as MMIO space with the capabilities that
+  correspond with the selected attributes. Descriptors of any other type
+  conflict with the aperture regardless.
+
+  @param[in] Base                 Base address of the aperture.
+  @param[in] Length               Length of the aperture.
+  @param[in] RequestedAttributes  The memory attributes requested by the
+                                  platform: zero or more of EFI_MEMORY_WB and
+                                  EFI_MEMORY_WC.
+
+  @return  The memory type already assigned to the aperture, or EFI_MEMORY_WB,
+           EFI_MEMORY_WC or EFI_MEMORY_UC.
+**/
+UINT64
+SelectMmioApertureAttributes (
+  IN  UINT64  Base,
+  IN  UINT64  Length,
+  IN  UINT64  RequestedAttributes
+  )
+{
+  EFI_STATUS                       Status;
+  UINTN                            Index;
+  UINTN                            NumberOfDescriptors;
+  EFI_GCD_MEMORY_SPACE_DESCRIPTOR  *MemorySpaceMap;
+  EFI_GCD_MEMORY_SPACE_DESCRIPTOR  *Descriptor;
+  UINT64                           Capabilities;
+  UINT64                           CurrentType;
+  UINT64                           PreferredType;
+  UINT64                           Attributes;
+  BOOLEAN                          Conflict;
+
+  if (RequestedAttributes == 0) {
+    return EFI_MEMORY_UC;
+  }
+
+  Status = gDS->GetMemorySpaceMap (&NumberOfDescriptors, &MemorySpaceMap);
+  if (EFI_ERROR (Status)) {
+    return EFI_MEMORY_UC;
+  }
+
+  Capabilities = MAX_UINT64;
+  CurrentType  = 0;
+  Conflict     = FALSE;
+  for (Index = 0; Index < NumberOfDescriptors; Index++) {
+    Descriptor = &MemorySpaceMap[Index];
+    if ((Descriptor->GcdMemoryType == EfiGcdMemoryTypeNonExistent) ||
+        (Descriptor->BaseAddress >= Base + Length) ||
+        (Descriptor->BaseAddress + Descriptor->Length <= Base))
+    {
+      continue;
+    }
+
+    //
+    // Descriptors of any other type conflict with the aperture, and will be
+    // rejected by AddMemoryMappedIoSpace() as well.
+    //
+    ASSERT (Descriptor->GcdMemoryType == EfiGcdMemoryTypeMemoryMappedIo);
+    if (Descriptor->GcdMemoryType != EfiGcdMemoryTypeMemoryMappedIo) {
+      Conflict = TRUE;
+      break;
+    }
+
+    if ((Descriptor->Attributes & MMIO_MEMORY_TYPE_MASK) != 0) {
+      CurrentType |= Descriptor->Attributes & MMIO_MEMORY_TYPE_MASK;
+    } else {
+      Capabilities &= Descriptor->Capabilities;
+    }
+  }
+
+  FreePool (MemorySpaceMap);
+
+  if (Conflict) {
+    Attributes = EFI_MEMORY_UC;
+  } else if (CurrentType != 0) {
+    //
+    // (Parts of) the aperture have been mapped already: retain the memory type
+    // if it is unambiguous, and permitted for the remainder of the aperture.
+    //
+    if (((CurrentType & (CurrentType - 1)) == 0) &&
+        ((CurrentType & Capabilities) != 0))
+    {
+      Attributes = CurrentType;
+    } else {
+      Attributes = EFI_MEMORY_UC;
+    }
+  } else if ((RequestedAttributes & Capabilities & EFI_MEMORY_WB) != 0) {
+    Attributes = EFI_MEMORY_WB;
+  } else if ((RequestedAttributes & Capabilities & EFI_MEMORY_WC) != 0) {
+    Attributes = EFI_MEMORY_WC;
+  } else {
+    Attributes = EFI_MEMORY_UC;
+  }
+
+  PreferredType = ((RequestedAttributes & EFI_MEMORY_WB) != 0) ? EFI_MEMORY_WB
+                                                                : EFI_MEMORY_WC;
+  if (Attributes != PreferredType) {
+    DEBUG ((
+      DEBUG_INFO,
+      "%a: %a: using memory type 0x%Lx instead of 0x%Lx for MMIO aperture "
+      "[%Lx, %Lx) due to existing GCD memory space descriptors\n",
+      gEfiCallerBaseName,
+      __func__,
+      Attributes,
+      PreferredType,
+      Base,
+      Base + Length
+      ));
+  }
+
+  return Attributes;
+}
+
 /**
   Event notification that is fired when IOMMU protocol is installed.
 
@@ -475,6 +609,8 @@ InitializePciHostBridge (
   BOOLEAN                   ResourceAssigned;
   LIST_ENTRY                *Link;
   UINT64                    HostAddress;
+  UINT64                    RequestedAttributes;
+  UINT64                    MemAttributes;
 
   RootBridges = PciHostBridgeGetRootBridges (&RootBridgeCount);
   if ((RootBridges == NULL) || (RootBridgeCount == 0)) {
@@ -557,6 +693,23 @@ InitializePciHostBridge (
     MemApertures[2] = &RootBridges[Index].PMem;
     MemApertures[3] = &RootBridges[Index].PMemAbove4G;
 
+    //
+    // The platform may request EFI_MEMORY_WB and/or EFI_MEMORY_WC mappings of
+    // the MMIO apertures instead of EFI_MEMORY_UC, by setting the MEMORY_CACHED
+    // and/or MEMORY_WRITE_COMBINE attributes on the root bridge. Apertures that
+    // have been mapped already retain their current memory type, and existing
+    // GCD memory space descriptors that do not permit the requested memory
+    // types take precedence - see SelectMmioApertureAttributes().
+    //
+    RequestedAttributes = 0;
+    if ((RootBridges[Index].Attributes & EFI_PCI_ATTRIBUTE_MEMORY_CACHED) != 0) {
+      RequestedAttributes |= EFI_MEMORY_WB;
+    }
+
+    if ((RootBridges[Index].Attributes & EFI_PCI_ATTRIBUTE_MEMORY_WRITE_COMBINE) != 0) {
+      RequestedAttributes |= EFI_MEMORY_WC;
+    }
+
     for (MemApertureIndex = 0; MemApertureIndex < ARRAY_SIZE (MemApertures); MemApertureIndex++) {
       if (MemApertures[MemApertureIndex]->Base <= MemApertures[MemApertureIndex]->Limit) {
         //
@@ -567,19 +720,29 @@ InitializePciHostBridge (
                         MemApertures[MemApertureIndex]->Base,
                         MemApertures[MemApertureIndex]->Translation
                         );
+        MemAttributes = SelectMmioApertureAttributes (
+                          HostAddress,
+                          MemApertures[MemApertureIndex]->Limit - MemApertures[MemApertureIndex]->Base + 1,
+                          RequestedAttributes
+                          );
         Status = AddMemoryMappedIoSpace (
                    HostAddress,
                    MemApertures[MemApertureIndex]->Limit - MemApertures[MemApertureIndex]->Base + 1,
-                   EFI_MEMORY_UC | EFI_MEMORY_XP
+                   MemAttributes | EFI_MEMORY_XP
                    );
         ASSERT_EFI_ERROR (Status);
         Status = gDS->SetMemorySpaceAttributes (
                         HostAddress,
                         MemApertures[MemApertureIndex]->Limit - MemApertures[MemApertureIndex]->Base + 1,
-                        EFI_MEMORY_UC | EFI_MEMORY_XP
+                        MemAttributes | EFI_MEMORY_XP
                         );
         if (EFI_ERROR (Status)) {
-          DEBUG ((DEBUG_WARN, "PciHostBridge driver failed to set EFI_MEMORY_UC | EFI_MEMORY_XP to MMIO aperture - %r.\n", Status));
+          DEBUG ((
+            DEBUG_WARN,
+            "PciHostBridge driver failed to set attributes 0x%Lx on MMIO aperture - %r.\n",
+            MemAttributes | EFI_MEMORY_XP,
+            Status
+            ));
         }
 
         if (ResourceAssigned) {
