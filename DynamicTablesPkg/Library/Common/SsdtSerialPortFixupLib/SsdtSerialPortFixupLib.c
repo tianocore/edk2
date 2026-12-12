@@ -29,6 +29,7 @@
 #include <Library/AcpiHelperLib.h>
 #include <Library/AmlLib/AmlLib.h>
 #include <Library/SsdtSerialPortFixupLib.h>
+#include <Library/TableHelperLib.h>
 #include <Protocol/ConfigurationManagerProtocol.h>
 
 /** C array containing the compiled AML template.
@@ -424,13 +425,12 @@ FixupSerialPortInfo (
   return FixupName (RootNodeHandle, SerialPortInfo, Name);
 }
 
-/** Free an SSDT table previously created by
-    the BuildSsdtSerialTable function.
+/** Free a serial port SSDT created by BuildSsdtSerialPortTable () or
+    BuildSsdtSerialPortTableWithCmInfo ().
 
-  @param [in] Table   Pointer to a SSDT table allocated by
-                      the BuildSsdtSerialTable function.
+  @param [in] Table  Pointer to the SSDT to free. Must not be NULL.
 
-  @retval EFI_SUCCESS           Success.
+  @retval EFI_SUCCESS  The table was freed.
 **/
 EFI_STATUS
 EFIAPI
@@ -443,41 +443,64 @@ FreeSsdtSerialPortTable (
   return EFI_SUCCESS;
 }
 
-/** Build a SSDT table describing the input serial port.
+/** Build a serial port SSDT.
 
-  The table created by this function must be freed by FreeSsdtSerialTable.
+  If CfgMgrProtocol is NULL, use the default OEM information. Otherwise,
+  use the Configuration Manager and the calling generator to build the header.
 
-  @param [in]  AcpiTableInfo    Pointer to the ACPI table information.
-  @param [in]  SerialPortInfo   Serial port to describe in the SSDT table.
-  @param [in]  Name             The Name to give to the Device.
-                                Must be a NULL-terminated ASL NameString
-                                e.g.: "DEV0", "DV15.DEV0", etc.
-  @param [in]  Uid              UID for the Serial Port.
-  @param [out] Table            If success, pointer to the created SSDT table.
+  The table created by this function must be freed by FreeSsdtSerialPortTable ().
 
-  @retval EFI_SUCCESS            Table generated successfully.
-  @retval EFI_INVALID_PARAMETER  A parameter is invalid.
-  @retval EFI_NOT_FOUND          Could not find information.
-  @retval EFI_OUT_OF_RESOURCES   Could not allocate memory.
+  @param [in]  CfgMgrProtocol  Pointer to the Configuration Manager protocol,
+                               or NULL to use the default OEM information.
+  @param [in]  Generator       Pointer to the calling ACPI table generator.
+                               Required when CfgMgrProtocol is supplied.
+  @param [in]  AcpiTableInfo   Pointer to the ACPI table information.
+                               Required when CfgMgrProtocol is supplied.
+  @param [in]  SerialPortInfo  Serial port to describe in the SSDT.
+  @param [in]  Name            Name to give the serial port device. Must be a
+                               NULL-terminated ASL NameString, e.g. "COM0"
+                               or "DV15.COM0".
+  @param [in]  Uid             UID of the serial port.
+  @param [out] Table           On success, pointer to the generated SSDT.
+
+  @retval EFI_SUCCESS            The SSDT was generated successfully.
+  @retval EFI_INVALID_PARAMETER  A parameter or the serial port information is
+                                 invalid.
+  @retval EFI_NOT_FOUND          The Configuration Manager information or a
+                                 required AML object was not found.
+  @retval EFI_BAD_BUFFER_SIZE    The buffer for the Configuration Manager
+                                 information object is too small.
+  @retval EFI_BUFFER_TOO_SMALL   An internal AML buffer is too small to process
+                                 the template.
+  @retval EFI_UNSUPPORTED        Updating the AML template would change a data
+                                 node's type or the size of a fixed-width integer.
+  @retval EFI_OUT_OF_RESOURCES   Could not allocate memory to build the SSDT.
+  @retval Others                 The Configuration Manager returned another error.
 **/
+STATIC
 EFI_STATUS
-EFIAPI
-BuildSsdtSerialPortTable (
-  IN  CONST CM_STD_OBJ_ACPI_TABLE_INFO       *AcpiTableInfo,
-  IN  CONST CM_ARCH_COMMON_SERIAL_PORT_INFO  *SerialPortInfo,
-  IN  CONST CHAR8                            *Name,
-  IN  CONST UINT64                           Uid,
-  OUT       EFI_ACPI_DESCRIPTION_HEADER      **Table
+BuildSerialPortSsdt (
+  IN  CONST EDKII_CONFIGURATION_MANAGER_PROTOCOL  *CONST  CfgMgrProtocol OPTIONAL,
+  IN  CONST ACPI_TABLE_GENERATOR                  *CONST  Generator OPTIONAL,
+  IN  CONST CM_STD_OBJ_ACPI_TABLE_INFO                    *AcpiTableInfo OPTIONAL,
+  IN  CONST CM_ARCH_COMMON_SERIAL_PORT_INFO               *SerialPortInfo,
+  IN  CONST CHAR8                                         *Name,
+  IN  CONST UINT64                                        Uid,
+  OUT       EFI_ACPI_DESCRIPTION_HEADER                   **Table
   )
 {
-  EFI_STATUS            Status;
-  EFI_STATUS            Status1;
-  AML_ROOT_NODE_HANDLE  RootNodeHandle;
+  EFI_STATUS              Status;
+  EFI_STATUS              Status1;
+  AML_ROOT_NODE_HANDLE    RootNodeHandle;
+  AML_ROOT_NODE_HANDLE    SsdtRootNode;
+  AML_OBJECT_NODE_HANDLE  ScopeNode;
 
-  ASSERT (AcpiTableInfo != NULL);
-  ASSERT (SerialPortInfo != NULL);
-  ASSERT (Name != NULL);
-  ASSERT (Table != NULL);
+  if ((SerialPortInfo == NULL) || (Name == NULL) || (Table == NULL)) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  *Table       = NULL;
+  SsdtRootNode = NULL;
 
   // Validate the Serial Port Info.
   Status = ValidateSerialPortInfo (SerialPortInfo, 1);
@@ -518,9 +541,41 @@ BuildSsdtSerialPortTable (
     goto exit_handler;
   }
 
+  if (CfgMgrProtocol != NULL) {
+    Status = AddSsdtAcpiHeader (
+               CfgMgrProtocol,
+               Generator,
+               AcpiTableInfo,
+               &SsdtRootNode
+               );
+    if (EFI_ERROR (Status)) {
+      goto exit_handler;
+    }
+
+    // Find the \_SB scope node.
+    Status = AmlFindNode (RootNodeHandle, "\\_SB_", &ScopeNode);
+    if (EFI_ERROR (Status)) {
+      goto exit_handler;
+    }
+
+    // Detach \_SB scope from the template.
+    Status = AmlDetachNode (ScopeNode);
+    if (EFI_ERROR (Status)) {
+      goto exit_handler;
+    }
+
+    // Attach \_SB scope to SsdtRootNode.
+    Status = AmlAttachNode (SsdtRootNode, ScopeNode);
+    if (EFI_ERROR (Status)) {
+      // Free the detached node.
+      AmlDeleteTree (ScopeNode);
+      goto exit_handler;
+    }
+  }
+
   // Serialize the tree.
   Status = AmlSerializeDefinitionBlock (
-             RootNodeHandle,
+             (SsdtRootNode != NULL) ? SsdtRootNode : RootNodeHandle,
              Table
              );
   if (EFI_ERROR (Status)) {
@@ -534,6 +589,21 @@ BuildSsdtSerialPortTable (
 
 exit_handler:
   // Cleanup
+  if (SsdtRootNode != NULL) {
+    Status1 = AmlDeleteTree (SsdtRootNode);
+    if (EFI_ERROR (Status1)) {
+      DEBUG ((
+        DEBUG_ERROR,
+        "ERROR: SSDT-SERIAL-PORT-FIXUP: Failed to cleanup AML tree."
+        " Status = %r\n",
+        Status1
+        ));
+      if (!EFI_ERROR (Status)) {
+        Status = Status1;
+      }
+    }
+  }
+
   if (RootNodeHandle != NULL) {
     Status1 = AmlDeleteTree (RootNodeHandle);
     if (EFI_ERROR (Status1)) {
@@ -546,10 +616,106 @@ exit_handler:
       // If Status was success but we failed to delete the AML Tree
       // return Status1 else return the original error code, i.e. Status.
       if (!EFI_ERROR (Status)) {
-        return Status1;
+        Status = Status1;
       }
     }
   }
 
+  if (EFI_ERROR (Status) && (*Table != NULL)) {
+    FreePool (*Table);
+    *Table = NULL;
+  }
+
   return Status;
+}
+
+/** Build a serial port SSDT with the default OEM information.
+
+  The table created by this function must be freed by FreeSsdtSerialPortTable ().
+
+  @param [in]  AcpiTableInfo   Pointer to the ACPI table information. May be NULL.
+  @param [in]  SerialPortInfo  Serial port to describe in the SSDT.
+  @param [in]  Name            Name to give the serial port device. Must be a
+                               NULL-terminated ASL NameString, e.g. "COM0"
+                               or "DV15.COM0".
+  @param [in]  Uid             UID of the serial port.
+  @param [out] Table           On success, pointer to the generated SSDT.
+
+  @retval EFI_SUCCESS            The SSDT was generated successfully.
+  @retval EFI_INVALID_PARAMETER  A parameter or the serial port information is
+                                 invalid.
+  @retval EFI_NOT_FOUND          A required AML object was not found.
+  @retval EFI_BUFFER_TOO_SMALL   An internal AML buffer is too small to process
+                                 the template.
+  @retval EFI_UNSUPPORTED        Updating the AML template would change a data
+                                 node's
+                                 type or the size of a fixed-width integer.
+  @retval EFI_OUT_OF_RESOURCES   Could not allocate memory to build the SSDT.
+**/
+EFI_STATUS
+EFIAPI
+BuildSsdtSerialPortTable (
+  IN  CONST CM_STD_OBJ_ACPI_TABLE_INFO       *AcpiTableInfo OPTIONAL,
+  IN  CONST CM_ARCH_COMMON_SERIAL_PORT_INFO  *SerialPortInfo,
+  IN  CONST CHAR8                            *Name,
+  IN  CONST UINT64                           Uid,
+  OUT       EFI_ACPI_DESCRIPTION_HEADER      **Table
+  )
+{
+  return BuildSerialPortSsdt (NULL, NULL, NULL, SerialPortInfo, Name, Uid, Table);
+}
+
+/** Build a serial port SSDT with OEM information from the Configuration Manager.
+
+  The table created by this function must be freed by FreeSsdtSerialPortTable ().
+
+  @param [in]  CfgMgrProtocol  Pointer to the Configuration Manager protocol.
+  @param [in]  Generator       Pointer to the calling ACPI table generator.
+  @param [in]  AcpiTableInfo   Pointer to the ACPI table information.
+  @param [in]  SerialPortInfo  Serial port to describe in the SSDT.
+  @param [in]  Name            Name to give the serial port device. Must be a
+                               NULL-terminated ASL NameString, e.g. "COM0"
+                               or "DV15.COM0".
+  @param [in]  Uid             UID of the serial port.
+  @param [out] Table           On success, pointer to the generated SSDT.
+
+  @retval EFI_SUCCESS            The SSDT was generated successfully.
+  @retval EFI_INVALID_PARAMETER  A parameter or the serial port information is
+                                 invalid.
+  @retval EFI_NOT_FOUND          The Configuration Manager information or a
+                                 required AML object was not found.
+  @retval EFI_BAD_BUFFER_SIZE    The buffer for the Configuration Manager
+                                 information object is too small.
+  @retval EFI_BUFFER_TOO_SMALL   An internal AML buffer is too small to process
+                                 the template.
+  @retval EFI_UNSUPPORTED        Updating the AML template would change a data
+                                 node's type or the size of a fixed-width integer.
+  @retval EFI_OUT_OF_RESOURCES   Could not allocate memory to build the SSDT.
+  @retval Others                 The Configuration Manager returned another error.
+**/
+EFI_STATUS
+EFIAPI
+BuildSsdtSerialPortTableWithCmInfo (
+  IN  CONST EDKII_CONFIGURATION_MANAGER_PROTOCOL  *CONST  CfgMgrProtocol,
+  IN  CONST ACPI_TABLE_GENERATOR                  *CONST  Generator,
+  IN  CONST CM_STD_OBJ_ACPI_TABLE_INFO                    *AcpiTableInfo,
+  IN  CONST CM_ARCH_COMMON_SERIAL_PORT_INFO               *SerialPortInfo,
+  IN  CONST CHAR8                                         *Name,
+  IN  CONST UINT64                                        Uid,
+  OUT       EFI_ACPI_DESCRIPTION_HEADER                   **Table
+  )
+{
+  if ((CfgMgrProtocol == NULL) || (Generator == NULL) || (AcpiTableInfo == NULL)) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  return BuildSerialPortSsdt (
+           CfgMgrProtocol,
+           Generator,
+           AcpiTableInfo,
+           SerialPortInfo,
+           Name,
+           Uid,
+           Table
+           );
 }
