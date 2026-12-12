@@ -13,18 +13,6 @@
 
 #pragma once
 
-typedef struct {
-  LIST_ENTRY    Link;
-  CHAR16        *Key;
-  CHAR16        *Val;
-  UINT32        Atts;
-} ENV_VAR_LIST;
-
-//
-// The list is used to cache the environment variables.
-//
-extern ENV_VAR_LIST  gShellEnvVarList;
-
 /**
   Reports whether an environment variable is Volatile or Non-Volatile.
 
@@ -190,17 +178,18 @@ SetEnvironmentVariables (
   );
 
 /**
-  free function for ENV_VAR_LIST objects.
+  Remove and free every entry from the environment variable list.
 
-  @param[in] List               The pointer to pointer to list.
+  @param[in, out] List    Caller-owned list head.
+                          The list is empty on return.
 **/
 VOID
 FreeEnvironmentVariableList (
-  IN LIST_ENTRY  *List
+  IN OUT  LIST_ENTRY  *List
   );
 
 /**
-  Find an environment variable in the gShellEnvVarList.
+  Find an environment variable in the cache.
 
   @param Key        The name of the environment variable.
   @param Value      The value of the environment variable, the buffer
@@ -211,7 +200,7 @@ FreeEnvironmentVariableList (
 
   @retval EFI_SUCCESS       The command executed successfully.
   @retval EFI_NOT_FOUND     The environment variable is not found in
-                            gShellEnvVarList.
+                            the cache.
 
 **/
 EFI_STATUS
@@ -223,7 +212,7 @@ ShellFindEnvVarInList (
   );
 
 /**
-  Add an environment variable into gShellEnvVarList.
+  Add an environment variable to the cache.
 
   @param Key        The name of the environment variable.
   @param Value      The value of environment variable.
@@ -244,22 +233,79 @@ ShellAddEnvVarToList (
   );
 
 /**
-  Remove a specified environment variable in gShellEnvVarList.
+  Remove a specified environment variable from the cache.
 
   @param Key        The name of the environment variable.
 
   @retval EFI_SUCCESS       The command executed successfully.
   @retval EFI_NOT_FOUND     The environment variable is not found in
-                            gShellEnvVarList.
+                            the cache.
 **/
 EFI_STATUS
-ShellRemvoeEnvVarFromList (
+ShellRemoveEnvVarFromList (
   IN CONST CHAR16  *Key
   );
 
 /**
-  Initialize the gShellEnvVarList and cache all Shell-Guid-based environment
-  variables.
+  Gets the environment variable and Attributes, or list of environment variables.  Can be
+  used instead of GetEnv().
+
+  This function returns the current value of the specified environment variable and
+  the Attributes. If no variable name was specified, then all of the known
+  variables will be returned.
+
+  @param[in] Name               A pointer to the environment variable name. If Name is NULL,
+                                then the function will return all of the defined shell
+                                environment variables. In the case where multiple environment
+                                variables are being returned, each variable will be terminated
+                                by a NULL, and the list will be terminated by a double NULL.
+  @param[out] Attributes        If not NULL, a pointer to the returned attributes bitmask for
+                                the environment variable. In the case where Name is NULL, and
+                                multiple environment variables are being returned, Attributes
+                                is undefined.
+
+  @retval NULL                  The environment variable doesn't exist.
+  @return                       A non-NULL value points to the variable's value. The returned
+                                pointer does not need to be freed by the caller.
+**/
+CONST CHAR16 *
+EFIAPI
+EfiShellGetEnvEx (
+  IN  CONST CHAR16  *Name,
+  OUT       UINT32  *Attributes OPTIONAL
+  );
+
+/**
+  Gets either a single or list of environment variables.
+
+  If name is not NULL then this function returns the current value of the specified
+  environment variable.
+
+  If Name is NULL, then a list of all environment variable names is returned.  Each is a
+  NULL terminated string with a double NULL terminating the list.
+
+  @param Name                   A pointer to the environment variable name.  If
+                                Name is NULL, then the function will return all
+                                of the defined shell environment variables.  In
+                                the case where multiple environment variables are
+                                being returned, each variable will be terminated by
+                                a NULL, and the list will be terminated by a double
+                                NULL.
+
+  @retval !=NULL                A pointer to the returned string.
+                                The returned pointer does not need to be freed by the caller.
+
+  @retval NULL                  The environment variable doesn't exist or there are
+                                no environment variables.
+**/
+CONST CHAR16 *
+EFIAPI
+EfiShellGetEnv (
+  IN CONST CHAR16  *Name
+  );
+
+/**
+  Initialize the cache with all Shell-Guid-based environment variables.
 
 **/
 EFI_STATUS
@@ -268,7 +314,7 @@ ShellInitEnvVarList (
   );
 
 /**
-  Destructe the gShellEnvVarList.
+  Free all entries in the environment variable cache.
 
 **/
 VOID

@@ -11,10 +11,22 @@
 #define INIT_NAME_BUFFER_SIZE  128
 #define INIT_DATA_BUFFER_SIZE  1024
 
+typedef struct {
+  LIST_ENTRY    Link;
+  CHAR16        *Key;
+  CHAR16        *Val;
+  UINT32        Atts;
+} ENV_VAR_LIST;
+
 //
 // The list is used to cache the environment variables.
 //
-ENV_VAR_LIST  gShellEnvVarList;
+STATIC ENV_VAR_LIST  mShellEnvVarList = {
+  INITIALIZE_LIST_HEAD_VARIABLE (mShellEnvVarList.Link),
+  NULL,
+  NULL,
+  0
+};
 
 /**
   Reports whether an environment variable is Volatile or Non-Volatile.
@@ -87,13 +99,36 @@ IsVolatileEnv (
 }
 
 /**
-  free function for ENV_VAR_LIST objects.
+  Frees an environment variable node and its key and value buffers.
 
-  @param[in] List               The pointer to pointer to list.
+  The caller must remove the node from any list before freeing it.
+
+  @param[in] Node  The allocated node to free. May be NULL or partially initialized.
+**/
+STATIC
+VOID
+FreeEnvironmentVariableNode (
+  IN ENV_VAR_LIST  *Node
+  )
+{
+  if (Node == NULL) {
+    return;
+  }
+
+  SHELL_FREE_NON_NULL (Node->Key);
+  SHELL_FREE_NON_NULL (Node->Val);
+  FreePool (Node);
+}
+
+/**
+  Remove and free every entry from the environment variable list.
+
+  @param[in, out] List    Caller-owned list head.
+                          The list is empty on return.
 **/
 VOID
 FreeEnvironmentVariableList (
-  IN LIST_ENTRY  *List
+  IN OUT  LIST_ENTRY  *List
   )
 {
   ENV_VAR_LIST  *Node;
@@ -110,16 +145,86 @@ FreeEnvironmentVariableList (
   {
     ASSERT (Node != NULL);
     RemoveEntryList (&Node->Link);
-    if (Node->Key != NULL) {
-      FreePool (Node->Key);
-    }
-
-    if (Node->Val != NULL) {
-      FreePool (Node->Val);
-    }
-
-    FreePool (Node);
+    FreeEnvironmentVariableNode (Node);
   }
+}
+
+/**
+  Allocates a node and reads a Shell environment variable into it.
+
+  @param[in]     VariableName   The name of the environment variable.
+  @param[in,out] ValBufferSize  The initial value buffer size, increased if needed.
+  @param[out]    NewVarList     The allocated node, or NULL on failure. The caller
+                                owns the node and its key and value buffers.
+
+  @retval EFI_SUCCESS           The environment variable node was created.
+  @retval EFI_OUT_OF_RESOURCES  A memory allocation failed.
+  @return                      The status returned when reading the variable.
+**/
+STATIC
+EFI_STATUS
+CreateEnvironmentVariableNode (
+  IN CHAR16         *VariableName,
+  IN OUT UINTN      *ValBufferSize,
+  OUT ENV_VAR_LIST  **NewVarList
+  )
+{
+  EFI_STATUS    Status;
+  UINTN         ValSize;
+  ENV_VAR_LIST  *VarList;
+
+  *NewVarList = NULL;
+
+  VarList = AllocateZeroPool (sizeof (ENV_VAR_LIST));
+  if (VarList == NULL) {
+    Status = EFI_OUT_OF_RESOURCES;
+    goto Error;
+  }
+
+  ValSize = *ValBufferSize;
+  //
+  // We need another CHAR16 to save '\0' in VarList->Val.
+  //
+  VarList->Val = AllocateZeroPool (ValSize + sizeof (CHAR16));
+  if (VarList->Val == NULL) {
+    Status = EFI_OUT_OF_RESOURCES;
+    goto Error;
+  }
+
+  Status = SHELL_GET_ENVIRONMENT_VARIABLE_AND_ATTRIBUTES (VariableName, &VarList->Atts, &ValSize, VarList->Val);
+  if (Status == EFI_BUFFER_TOO_SMALL) {
+    *ValBufferSize = ValSize > *ValBufferSize * 2 ? ValSize : *ValBufferSize * 2;
+    SHELL_FREE_NON_NULL (VarList->Val);
+    //
+    // We need another CHAR16 to save '\0' in VarList->Val.
+    //
+    VarList->Val = AllocateZeroPool (*ValBufferSize + sizeof (CHAR16));
+    if (VarList->Val == NULL) {
+      Status = EFI_OUT_OF_RESOURCES;
+      goto Error;
+    }
+
+    ValSize = *ValBufferSize;
+    Status  = SHELL_GET_ENVIRONMENT_VARIABLE_AND_ATTRIBUTES (VariableName, &VarList->Atts, &ValSize, VarList->Val);
+  }
+
+  if (EFI_ERROR (Status)) {
+    goto Error;
+  }
+
+  VarList->Key = AllocateCopyPool (StrSize (VariableName), VariableName);
+  if (VarList->Key == NULL) {
+    Status = EFI_OUT_OF_RESOURCES;
+    goto Error;
+  }
+
+  *NewVarList = VarList;
+  return Status;
+
+Error:
+  FreeEnvironmentVariableNode (VarList);
+
+  return Status;
 }
 
 /**
@@ -140,7 +245,6 @@ GetEnvironmentVariableList (
   UINTN         NameBufferSize;
   EFI_STATUS    Status;
   EFI_GUID      Guid;
-  UINTN         ValSize;
   UINTN         ValBufferSize;
   ENV_VAR_LIST  *VarList;
 
@@ -178,55 +282,20 @@ GetEnvironmentVariableList (
       Status   = gRT->GetNextVariableName (&NameSize, VariableName, &Guid);
     }
 
-    if (!EFI_ERROR (Status) && CompareGuid (&Guid, &gShellVariableGuid)) {
-      VarList = AllocateZeroPool (sizeof (ENV_VAR_LIST));
-      if (VarList == NULL) {
-        Status = EFI_OUT_OF_RESOURCES;
-      } else {
-        ValSize = ValBufferSize;
-        //
-        // We need another CHAR16 to save '\0' in VarList->Val.
-        //
-        VarList->Val = AllocateZeroPool (ValSize + sizeof (CHAR16));
-        if (VarList->Val == NULL) {
-          SHELL_FREE_NON_NULL (VarList);
-          Status = EFI_OUT_OF_RESOURCES;
-          break;
-        }
+    if (EFI_ERROR (Status)) {
+      continue;
+    }
 
-        Status = SHELL_GET_ENVIRONMENT_VARIABLE_AND_ATTRIBUTES (VariableName, &VarList->Atts, &ValSize, VarList->Val);
-        if (Status == EFI_BUFFER_TOO_SMALL) {
-          ValBufferSize = ValSize > ValBufferSize * 2 ? ValSize : ValBufferSize * 2;
-          SHELL_FREE_NON_NULL (VarList->Val);
-          //
-          // We need another CHAR16 to save '\0' in VarList->Val.
-          //
-          VarList->Val = AllocateZeroPool (ValBufferSize + sizeof (CHAR16));
-          if (VarList->Val == NULL) {
-            SHELL_FREE_NON_NULL (VarList);
-            Status = EFI_OUT_OF_RESOURCES;
-            break;
-          }
+    if (!CompareGuid (&Guid, &gShellVariableGuid)) {
+      continue;
+    }
 
-          ValSize = ValBufferSize;
-          Status  = SHELL_GET_ENVIRONMENT_VARIABLE_AND_ATTRIBUTES (VariableName, &VarList->Atts, &ValSize, VarList->Val);
-        }
+    Status = CreateEnvironmentVariableNode (VariableName, &ValBufferSize, &VarList);
+    if (EFI_ERROR (Status)) {
+      continue;
+    }
 
-        if (!EFI_ERROR (Status)) {
-          VarList->Key = AllocateCopyPool (StrSize (VariableName), VariableName);
-          if (VarList->Key == NULL) {
-            SHELL_FREE_NON_NULL (VarList->Val);
-            SHELL_FREE_NON_NULL (VarList);
-            Status = EFI_OUT_OF_RESOURCES;
-          } else {
-            InsertTailList (ListHead, &VarList->Link);
-          }
-        } else {
-          SHELL_FREE_NON_NULL (VarList->Val);
-          SHELL_FREE_NON_NULL (VarList);
-        }
-      } // if (VarList == NULL) ... else ...
-    } // compare guid
+    InsertTailList (ListHead, &VarList->Link);
   } // while
 
   SHELL_FREE_NON_NULL (VariableName);
@@ -360,7 +429,7 @@ SetEnvironmentVariables (
 
     Node->Key = AllocateZeroPool ((StrStr (CurrentString, L"=") - CurrentString + 1) * sizeof (CHAR16));
     if (Node->Key == NULL) {
-      SHELL_FREE_NON_NULL (Node);
+      FreeEnvironmentVariableNode (Node);
       SetEnvironmentVariableList (&VarList->Link);
       return (EFI_OUT_OF_RESOURCES);
     }
@@ -380,8 +449,7 @@ SetEnvironmentVariables (
     //
     Node->Val = AllocateCopyPool (StrSize (CurrentString) - StrSize (Node->Key), CurrentString + StrLen (Node->Key) + 1);
     if (Node->Val == NULL) {
-      SHELL_FREE_NON_NULL (Node->Key);
-      SHELL_FREE_NON_NULL (Node);
+      FreeEnvironmentVariableNode (Node);
       SetEnvironmentVariableList (&VarList->Link);
       return (EFI_OUT_OF_RESOURCES);
     }
@@ -391,9 +459,7 @@ SetEnvironmentVariables (
     if (VarList == NULL) {
       VarList = AllocateZeroPool (sizeof (ENV_VAR_LIST));
       if (VarList == NULL) {
-        SHELL_FREE_NON_NULL (Node->Key);
-        SHELL_FREE_NON_NULL (Node->Val);
-        SHELL_FREE_NON_NULL (Node);
+        FreeEnvironmentVariableNode (Node);
         return (EFI_OUT_OF_RESOURCES);
       }
 
@@ -412,18 +478,18 @@ SetEnvironmentVariables (
 }
 
 /**
-  Find an environment variable in the gShellEnvVarList.
+  Find an environment variable in the cache.
 
   @param Key        The name of the environment variable.
   @param Value      The value of the environment variable, the buffer
                     shoule be freed by the caller.
   @param ValueSize  The size in bytes of the environment variable
-                    including the tailing CHAR_NELL.
+                    including the tailing CHAR_NULL.
   @param Atts       The attributes of the variable.
 
   @retval EFI_SUCCESS       The command executed successfully.
   @retval EFI_NOT_FOUND     The environment variable is not found in
-                            gShellEnvVarList.
+                            the cache.
 
 **/
 EFI_STATUS
@@ -440,9 +506,9 @@ ShellFindEnvVarInList (
     return SHELL_INVALID_PARAMETER;
   }
 
-  for ( Node = (ENV_VAR_LIST *)GetFirstNode (&gShellEnvVarList.Link)
-        ; !IsNull (&gShellEnvVarList.Link, &Node->Link)
-        ; Node = (ENV_VAR_LIST *)GetNextNode (&gShellEnvVarList.Link, &Node->Link)
+  for ( Node = (ENV_VAR_LIST *)GetFirstNode (&mShellEnvVarList.Link)
+        ; !IsNull (&mShellEnvVarList.Link, &Node->Link)
+        ; Node = (ENV_VAR_LIST *)GetNextNode (&mShellEnvVarList.Link, &Node->Link)
         )
   {
     if ((Node->Key != NULL) && (StrCmp (Key, Node->Key) == 0) && (Node->Val != NULL)) {
@@ -460,7 +526,7 @@ ShellFindEnvVarInList (
 }
 
 /**
-  Add an environment variable into gShellEnvVarList.
+  Add an environment variable to the cache.
 
   @param Key        The name of the environment variable.
   @param Value      The value of environment variable.
@@ -494,11 +560,11 @@ ShellAddEnvVarToList (
   }
 
   //
-  // Update the variable value if it exists in gShellEnvVarList.
+  // Update the variable value if it exists in mShellEnvVarList.
   //
-  for ( Node = (ENV_VAR_LIST *)GetFirstNode (&gShellEnvVarList.Link)
-        ; !IsNull (&gShellEnvVarList.Link, &Node->Link)
-        ; Node = (ENV_VAR_LIST *)GetNextNode (&gShellEnvVarList.Link, &Node->Link)
+  for ( Node = (ENV_VAR_LIST *)GetFirstNode (&mShellEnvVarList.Link)
+        ; !IsNull (&mShellEnvVarList.Link, &Node->Link)
+        ; Node = (ENV_VAR_LIST *)GetNextNode (&mShellEnvVarList.Link, &Node->Link)
         )
   {
     if ((Node->Key != NULL) && (StrCmp (Key, Node->Key) == 0)) {
@@ -529,22 +595,22 @@ ShellAddEnvVarToList (
   Node->Key  = LocalKey;
   Node->Val  = LocalValue;
   Node->Atts = Atts;
-  InsertTailList (&gShellEnvVarList.Link, &Node->Link);
+  InsertTailList (&mShellEnvVarList.Link, &Node->Link);
 
   return EFI_SUCCESS;
 }
 
 /**
-  Remove a specified environment variable in gShellEnvVarList.
+  Remove a specified environment variable from the cache.
 
   @param Key        The name of the environment variable.
 
   @retval EFI_SUCCESS       The command executed successfully.
   @retval EFI_NOT_FOUND     The environment variable is not found in
-                            gShellEnvVarList.
+                            the cache.
 **/
 EFI_STATUS
-ShellRemvoeEnvVarFromList (
+ShellRemoveEnvVarFromList (
   IN CONST CHAR16  *Key
   )
 {
@@ -554,16 +620,14 @@ ShellRemvoeEnvVarFromList (
     return EFI_INVALID_PARAMETER;
   }
 
-  for ( Node = (ENV_VAR_LIST *)GetFirstNode (&gShellEnvVarList.Link)
-        ; !IsNull (&gShellEnvVarList.Link, &Node->Link)
-        ; Node = (ENV_VAR_LIST *)GetNextNode (&gShellEnvVarList.Link, &Node->Link)
+  for ( Node = (ENV_VAR_LIST *)GetFirstNode (&mShellEnvVarList.Link)
+        ; !IsNull (&mShellEnvVarList.Link, &Node->Link)
+        ; Node = (ENV_VAR_LIST *)GetNextNode (&mShellEnvVarList.Link, &Node->Link)
         )
   {
     if ((Node->Key != NULL) && (StrCmp (Key, Node->Key) == 0)) {
-      SHELL_FREE_NON_NULL (Node->Key);
-      SHELL_FREE_NON_NULL (Node->Val);
       RemoveEntryList (&Node->Link);
-      SHELL_FREE_NON_NULL (Node);
+      FreeEnvironmentVariableNode (Node);
       return EFI_SUCCESS;
     }
   }
@@ -572,8 +636,168 @@ ShellRemvoeEnvVarFromList (
 }
 
 /**
-  Initialize the gShellEnvVarList and cache all Shell-Guid-based environment
-  variables.
+  Gets the environment variable and Attributes, or list of environment variables.  Can be
+  used instead of GetEnv().
+
+  This function returns the current value of the specified environment variable and
+  the Attributes. If no variable name was specified, then all of the known
+  variables will be returned.
+
+  @param[in] Name               A pointer to the environment variable name. If Name is NULL,
+                                then the function will return all of the defined shell
+                                environment variables. In the case where multiple environment
+                                variables are being returned, each variable will be terminated
+                                by a NULL, and the list will be terminated by a double NULL.
+  @param[out] Attributes        If not NULL, a pointer to the returned attributes bitmask for
+                                the environment variable. In the case where Name is NULL, and
+                                multiple environment variables are being returned, Attributes
+                                is undefined.
+
+  @retval NULL                  The environment variable doesn't exist.
+  @return                       A non-NULL value points to the variable's value. The returned
+                                pointer does not need to be freed by the caller.
+**/
+CONST CHAR16 *
+EFIAPI
+EfiShellGetEnvEx (
+  IN  CONST CHAR16  *Name,
+  OUT       UINT32  *Attributes OPTIONAL
+  )
+{
+  EFI_STATUS    Status;
+  VOID          *Buffer;
+  UINTN         Size;
+  ENV_VAR_LIST  *Node;
+  CHAR16        *CurrentWriteLocation;
+
+  Size   = 0;
+  Buffer = NULL;
+
+  if (Name == NULL) {
+    //
+    // Build the semi-colon delimited list. (2 passes)
+    //
+    for ( Node = (ENV_VAR_LIST *)GetFirstNode (&mShellEnvVarList.Link)
+          ; !IsNull (&mShellEnvVarList.Link, &Node->Link)
+          ; Node = (ENV_VAR_LIST *)GetNextNode (&mShellEnvVarList.Link, &Node->Link)
+          )
+    {
+      if (Node->Key == NULL) {
+        ASSERT (FALSE);
+        continue;
+      }
+
+      Size += StrSize (Node->Key);
+    }
+
+    Size += 2*sizeof (CHAR16);
+
+    Buffer = AllocateZeroPool (Size);
+    if (Buffer == NULL) {
+      return (NULL);
+    }
+
+    CurrentWriteLocation = (CHAR16 *)Buffer;
+
+    for ( Node = (ENV_VAR_LIST *)GetFirstNode (&mShellEnvVarList.Link)
+          ; !IsNull (&mShellEnvVarList.Link, &Node->Link)
+          ; Node = (ENV_VAR_LIST *)GetNextNode (&mShellEnvVarList.Link, &Node->Link)
+          )
+    {
+      ASSERT (Node->Key != NULL);
+      StrCpyS (
+        CurrentWriteLocation,
+        (Size)/sizeof (CHAR16) - (CurrentWriteLocation - ((CHAR16 *)Buffer)),
+        Node->Key
+        );
+      CurrentWriteLocation += StrLen (CurrentWriteLocation) + 1;
+    }
+  } else {
+    //
+    // We are doing a specific environment variable
+    //
+    Status = ShellFindEnvVarInList (Name, (CHAR16 **)&Buffer, &Size, Attributes);
+
+    if (EFI_ERROR (Status)) {
+      //
+      // get the size we need for this EnvVariable
+      //
+      Status = SHELL_GET_ENVIRONMENT_VARIABLE_AND_ATTRIBUTES (Name, Attributes, &Size, Buffer);
+      if (Status == EFI_BUFFER_TOO_SMALL) {
+        //
+        // Allocate the space and recall the get function
+        //
+        Buffer = AllocateZeroPool (Size);
+        if (Buffer == NULL) {
+          return NULL;
+        }
+
+        Status = SHELL_GET_ENVIRONMENT_VARIABLE_AND_ATTRIBUTES (Name, Attributes, &Size, Buffer);
+      }
+
+      //
+      // we didn't get it (might not exist)
+      // free the memory if we allocated any and return NULL
+      //
+      if (EFI_ERROR (Status)) {
+        if (Buffer != NULL) {
+          FreePool (Buffer);
+        }
+
+        return (NULL);
+      } else {
+        //
+        // If we did not find the environment variable in the mShellEnvVarList
+        // but get it from UEFI variable storage successfully then we need update
+        // the mShellEnvVarList.
+        //
+        ShellFreeEnvVarList ();
+        Status = ShellInitEnvVarList ();
+        ASSERT (Status == EFI_SUCCESS);
+      }
+    }
+  }
+
+  //
+  // return the buffer
+  //
+  return (AddBufferToFreeList (Buffer));
+}
+
+/**
+  Gets either a single or list of environment variables.
+
+  If name is not NULL then this function returns the current value of the specified
+  environment variable.
+
+  If Name is NULL, then a list of all environment variable names is returned.  Each is a
+  NULL terminated string with a double NULL terminating the list.
+
+  @param Name                   A pointer to the environment variable name.  If
+                                Name is NULL, then the function will return all
+                                of the defined shell environment variables.  In
+                                the case where multiple environment variables are
+                                being returned, each variable will be terminated by
+                                a NULL, and the list will be terminated by a double
+                                NULL.
+
+  @retval !=NULL                A pointer to the returned string.
+                                The returned pointer does not need to be freed by the caller.
+
+  @retval NULL                  The environment variable doesn't exist or there are
+                                no environment variables.
+**/
+CONST CHAR16 *
+EFIAPI
+EfiShellGetEnv (
+  IN CONST CHAR16  *Name
+  )
+{
+  return (EfiShellGetEnvEx (Name, NULL));
+}
+
+/**
+  Initialize the cache with all Shell-Guid-based environment variables.
 
 **/
 EFI_STATUS
@@ -583,14 +807,14 @@ ShellInitEnvVarList (
 {
   EFI_STATUS  Status;
 
-  InitializeListHead (&gShellEnvVarList.Link);
-  Status = GetEnvironmentVariableList (&gShellEnvVarList.Link);
+  InitializeListHead (&mShellEnvVarList.Link);
+  Status = GetEnvironmentVariableList (&mShellEnvVarList.Link);
 
   return Status;
 }
 
 /**
-  Destructe the gShellEnvVarList.
+  Free all entries in the environment variable cache.
 
 **/
 VOID
@@ -598,8 +822,8 @@ ShellFreeEnvVarList (
   VOID
   )
 {
-  FreeEnvironmentVariableList (&gShellEnvVarList.Link);
-  InitializeListHead (&gShellEnvVarList.Link);
+  FreeEnvironmentVariableList (&mShellEnvVarList.Link);
+  InitializeListHead (&mShellEnvVarList.Link);
 
   return;
 }
