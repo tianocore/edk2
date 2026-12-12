@@ -37,24 +37,24 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 #include <Library/PcdLib.h>
 #include <Library/BaseLib.h>
 
-#define RAW_FIFO_MAX_NUMBER  255
-#define FIFO_MAX_NUMBER      128
+#define RAW_FIFO_MAX_NUMBER  600
+#define FIFO_MAX_NUMBER      300
 
 typedef struct {
-  UINT8    Head;
-  UINT8    Tail;
-  UINT8    Data[RAW_FIFO_MAX_NUMBER + 1];
+  UINT16    Head;
+  UINT16    Tail;
+  UINT8     Data[RAW_FIFO_MAX_NUMBER + 1];
 } RAW_DATA_FIFO;
 
 typedef struct {
-  UINT8     Head;
-  UINT8     Tail;
+  UINT16    Head;
+  UINT16    Tail;
   UINT16    Data[FIFO_MAX_NUMBER + 1];
 } UNICODE_FIFO;
 
 typedef struct {
-  UINT8            Head;
-  UINT8            Tail;
+  UINT16           Head;
+  UINT16           Tail;
   EFI_INPUT_KEY    Data[FIFO_MAX_NUMBER + 1];
 } EFI_KEY_FIFO;
 
@@ -99,6 +99,7 @@ typedef struct {
   EFI_SIMPLE_TEXT_OUTPUT_MODE        SimpleTextOutputMode;
   TERMINAL_CONSOLE_MODE_DATA         *TerminalConsoleModeData;
   UINTN                              SerialInTimeOut;
+  UINT64                             TimerIntervalIn100ns;
   RAW_DATA_FIFO                      *RawFiFo;
   UNICODE_FIFO                       *UnicodeFiFo;
   EFI_KEY_FIFO                       *EfiKeyFiFo;
@@ -888,7 +889,7 @@ SetTerminalDevicePath (
 EFI_STATUS
 GetOneKeyFromSerial (
   EFI_SERIAL_IO_PROTOCOL  *SerialIo,
-  UINT8                   *Input
+  UINT8                   *Output
   );
 
 /**
@@ -1453,4 +1454,18 @@ EFIAPI
 KeyNotifyProcessHandler (
   IN  EFI_EVENT  Event,
   IN  VOID       *Context
+  );
+
+/**
+  Calculate the time to fill half the serial receive FIFO. KEYBOARD_TIMER_INTERVAL
+  is returned if the mode is invalid, or the frame size is undetermined, or the
+  calulated interval exceeds KEYBOARD_TIMER_INTERVAL.
+
+  @param[in] Mode  Current serial I/O mode, or NULL if unavailable.
+
+  @return Polling interval in 100 ns units.
+**/
+UINT64
+CalculateTimerIntervalIn100ns (
+  IN CONST EFI_SERIAL_IO_MODE  *Mode OPTIONAL
   );
