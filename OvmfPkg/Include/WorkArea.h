@@ -65,7 +65,7 @@ typedef struct _SEC_SEV_ES_WORK_AREA {
   UINT8     Flags;
   UINT8     Reserved[7];
 
-  // Used by SEC to generate Page State Change requests. This should be
+  // Used by SEC and PEI to generate Page State Change requests. This should be
   // sized less than an equal to the GHCB shared buffer area to allow a
   // single call to the hypervisor.
   //
