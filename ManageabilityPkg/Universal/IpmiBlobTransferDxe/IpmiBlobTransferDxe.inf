@@ -15,6 +15,7 @@
   ENTRY_POINT                    = IpmiBlobTransferDxeDriverEntryPoint
 
 [Sources.common]
+  IpmiBlobTransferCommon.c
   IpmiBlobTransferDxe.c
   InternalIpmiBlobTransfer.h
 
