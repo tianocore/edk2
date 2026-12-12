@@ -704,6 +704,11 @@ TcpRetransmit (
   }
 
   if (TcpTransmitSegment (Tcb, Nbuf) != 0) {
+    if (Nbuf->Tcp != NULL) {
+      NetbufTrim (Nbuf, (Nbuf->Tcp->HeadLen << 2), NET_BUF_HEAD);
+      Nbuf->Tcp = NULL;
+    }
+
     goto OnError;
   }
 
