@@ -266,6 +266,7 @@ ValidateFvHeader (
   BufferSizeRequested = sizeof (VARIABLE_STORE_HEADER);
   VariableStoreHeader = (VARIABLE_STORE_HEADER *)AllocatePool (BufferSizeRequested);
   if (!VariableStoreHeader) {
+    FreePool (FwVolHeader);
     return EFI_OUT_OF_RESOURCES;
   }
 
@@ -797,6 +798,16 @@ FvbInitialize (
   } else {
     // Determine if there is a valid header at the beginning of the NorFlash
     Status = ValidateFvHeader ();
+    //
+    // Only a missing or malformed header (EFI_NOT_FOUND) justifies a reformat.
+    // A failed SMI read or an allocation failure says nothing about the store:
+    // erasing it then would silently drop PK/KEK/db and put the platform in
+    // Setup Mode. Leave the store untouched and fail this boot instead.
+    //
+    if (EFI_ERROR (Status) && (Status != EFI_NOT_FOUND)) {
+      DEBUG ((DEBUG_ERROR, "%a: cannot read the variable store: %r\n", __func__, Status));
+      return Status;
+    }
   }
 
   // Install the Default FVB header if required
