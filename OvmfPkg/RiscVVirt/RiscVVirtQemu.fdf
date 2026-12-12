@@ -200,16 +200,25 @@ INF  MdeModulePkg/Bus/Pci/NvmExpressDxe/NvmExpressDxe.inf
 # SMBIOS Support
 #
 INF  MdeModulePkg/Universal/SmbiosDxe/SmbiosDxe.inf
+!if $(DYNAMIC_TABLES_FRAMEWORK) != TRUE
 INF  OvmfPkg/SmbiosPlatformDxe/SmbiosPlatformDxe.inf
+!endif
 
 #
 # ACPI Support
 #
+!if $(DYNAMIC_TABLES_FRAMEWORK) != TRUE
 INF  OvmfPkg/PlatformHasAcpiDtDxe/PlatformHasAcpiDtDxe.inf
+!endif
 INF  MdeModulePkg/Universal/Acpi/AcpiTableDxe/AcpiTableDxe.inf
 INF  MdeModulePkg/Universal/Acpi/BootGraphicsResourceTableDxe/BootGraphicsResourceTableDxe.inf
 INF  MdeModulePkg/Universal/Acpi/AcpiHardwareErrorTableDxe/HardwareErrorSourceTableDxe.inf
+!if $(DYNAMIC_TABLES_FRAMEWORK) == TRUE
+!include DynamicTablesPkg/DynamicTables.fdf.inc
+INF  OvmfPkg/RiscVVirt/RiscVVirtCfgMgrDxe/ConfigurationManagerDxe.inf
+!else
 INF  OvmfPkg/AcpiPlatformDxe/AcpiPlatformDxe.inf
+!endif
 
 #
 # PCI support

@@ -373,6 +373,11 @@ STATIC CONST CM_OBJ_PARSER  CmArchCommonProcHierarchyInfoParser[] = {
   { "PartNumber",                 SMBIOS_MAX_STRING_SIZE,   "%a",     PrintString },
   { "SocketType",                 SMBIOS_MAX_STRING_SIZE,   "%a",     PrintString },
   { "StaToken",                   sizeof (CM_OBJECT_TOKEN), "0x%p",   NULL        },
+  { "MaxSpeed",                   2,                        "%d",     NULL        },
+  { "CurrentSpeed",               2,                        "%d",     NULL        },
+  { "ExternalClock",              2,                        "%d",     NULL        },
+  { "ProcessorUpgrade",           1,                        "0x%x",   NULL        },
+  { "Voltage",                    1,                        "0x%x",   NULL        },
 };
 
 /** A parser for EArchCommonObjCacheInfo.
@@ -1314,6 +1319,56 @@ STATIC CONST CM_OBJ_PARSER  CmRiscVProcessorSpecificBlockInfoParser[] = {
   { "VendorId", sizeof (UINT64), "0x%lx", NULL },
   { "ArchId",   sizeof (UINT64), "0x%lx", NULL },
   { "ImplId",   sizeof (UINT64), "0x%lx", NULL },
+};
+
+/** A parser for ERiscVObjRimtIommuInfo.
+*/
+STATIC CONST CM_OBJ_PARSER  CmRiscVRimtIommuInfoParser[] = {
+  { "Token",              sizeof (CM_OBJECT_TOKEN), "0x%p",  NULL       },
+  { "HardwareId",         RISCV_HWID_LENGTH,        NULL,    PrintChars },
+  { "BaseAddress",        8,                        "0x%lx", NULL       },
+  { "Flags",              4,                        "0x%x",  NULL       },
+  { "ProximityDomain",    4,                        "0x%x",  NULL       },
+  { "PcieSegmentNumber",  2,                        "0x%x",  NULL       },
+  { "PcieBdf",            2,                        "0x%x",  NULL       },
+  { "InterruptWireCount", 4,                        "0x%x",  NULL       },
+  { "InterruptWireToken", sizeof (CM_OBJECT_TOKEN), "0x%p",  NULL       },
+};
+
+/** A parser for ERiscVObjRimtInterruptWireInfo.
+*/
+STATIC CONST CM_OBJ_PARSER  CmRiscVRimtInterruptWireInfoParser[] = {
+  { "InterruptNumber", 4, "0x%x", NULL },
+  { "Flags",           4, "0x%x", NULL },
+};
+
+/** A parser for ERiscVObjRimtPcieRcInfo.
+*/
+STATIC CONST CM_OBJ_PARSER  CmRiscVRimtPcieRcInfoParser[] = {
+  { "Token",             sizeof (CM_OBJECT_TOKEN), "0x%p", NULL },
+  { "Flags",             4,                        "0x%x", NULL },
+  { "PcieSegmentNumber", 2,                        "0x%x", NULL },
+  { "IdMappingCount",    4,                        "0x%x", NULL },
+  { "IdMappingToken",    sizeof (CM_OBJECT_TOKEN), "0x%p", NULL },
+};
+
+/** A parser for ERiscVObjRimtPlatformDeviceInfo.
+*/
+STATIC CONST CM_OBJ_PARSER  CmRiscVRimtPlatformDeviceInfoParser[] = {
+  { "Token",            sizeof (CM_OBJECT_TOKEN), "0x%p", NULL           },
+  { "DeviceObjectName", sizeof (CHAR8 *),         NULL,   PrintStringPtr },
+  { "IdMappingCount",   4,                        "0x%x", NULL           },
+  { "IdMappingToken",   sizeof (CM_OBJECT_TOKEN), "0x%p", NULL           },
+};
+
+/** A parser for ERiscVObjRimtIdMappingInfo.
+*/
+STATIC CONST CM_OBJ_PARSER  CmRiscVRimtIdMappingInfoParser[] = {
+  { "SourceIdBase",            4,                        "0x%x", NULL },
+  { "NumIds",                  4,                        "0x%x", NULL },
+  { "DestinationDeviceIdBase", 4,                        "0x%x", NULL },
+  { "IommuToken",              sizeof (CM_OBJECT_TOKEN), "0x%p", NULL },
+  { "Flags",                   4,                        "0x%x", NULL },
 };
 
 /** A parser for EArchCommonObjTpmDeviceInfo.
@@ -2503,6 +2558,11 @@ STATIC CONST CM_OBJ_PARSER_ARRAY  RiscVNamespaceObjectParser[] = {
   CM_PARSER_ADD_OBJECT (ERiscVObjMmuInfo,                   CmRiscVMmuInfoParser),
   CM_PARSER_ADD_OBJECT (ERiscVObjTimerInfo,                 CmRiscVTimerInfoParser),
   CM_PARSER_ADD_OBJECT (ERiscVObjProcessorSpecificBlockInfo,CmRiscVProcessorSpecificBlockInfoParser),
+  CM_PARSER_ADD_OBJECT (ERiscVObjRimtIommuInfo,             CmRiscVRimtIommuInfoParser),
+  CM_PARSER_ADD_OBJECT (ERiscVObjRimtInterruptWireInfo,     CmRiscVRimtInterruptWireInfoParser),
+  CM_PARSER_ADD_OBJECT (ERiscVObjRimtPcieRcInfo,            CmRiscVRimtPcieRcInfoParser),
+  CM_PARSER_ADD_OBJECT (ERiscVObjRimtPlatformDeviceInfo,    CmRiscVRimtPlatformDeviceInfoParser),
+  CM_PARSER_ADD_OBJECT (ERiscVObjRimtIdMappingInfo,         CmRiscVRimtIdMappingInfoParser),
   CM_PARSER_ADD_OBJECT_RESERVED (ERiscVObjMax)
 };
 
