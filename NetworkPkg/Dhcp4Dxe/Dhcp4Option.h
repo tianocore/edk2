@@ -101,6 +101,61 @@ EFI_STATUS
   IN VOID   *Context
   );
 
+///
+/// Context structure used by DhcpRecordOptionPresence() to track
+/// which DHCP options are present and their total merged lengths.
+///
+typedef struct {
+  ///
+  /// TRUE if the option with this tag was found in the packet.
+  ///
+  BOOLEAN    Present[DHCP_MAX_OPTIONS];
+  ///
+  /// The total merged length of all occurrences of this option tag,
+  /// according to RFC 3396.
+  ///
+  UINT16     MergedLen[DHCP_MAX_OPTIONS];
+} DHCP_OPTION_PRESENCE;
+
+/**
+  Call back function to DhcpIterateOptions to record the presence
+  and merged length of each option.
+
+  @param[in]  Tag                    The current option to check
+  @param[in]  Len                    The length of the option data
+  @param[in]  Data                   The option data
+  @param[in]  Context                The context, which is DHCP_OPTION_PRESENCE.
+
+  @retval EFI_SUCCESS            It always returns EFI_SUCCESS.
+
+**/
+EFI_STATUS
+DhcpRecordOptionPresence (
+  IN UINT8  Tag,
+  IN UINT8  Len,
+  IN UINT8  *Data,
+  IN VOID   *Context
+  );
+
+/**
+  Check if the packet contains a present-but-empty Alert option.
+
+  A zero-length Alert option is malformed. Since DhcpParseOption()
+  only counts tags with nonzero merged length, it ignores empty tags.
+  This would incorrectly classify the reply as BOOTP. Therefore, we
+  must explicitly reject any packet containing an empty Alert option.
+
+  @param[in]  Packet                 The DHCP packet to check.
+
+  @retval TRUE     The packet contains an empty Alert option.
+  @retval FALSE    Otherwise.
+
+**/
+BOOLEAN
+DhcpHasEmptyAlertOption (
+  IN EFI_DHCP4_PACKET  *Packet
+  );
+
 /**
   Iterate through a DHCP message to visit each option. First inspect
   all the options in the OPTION field. Then if overloaded, inspect
@@ -221,4 +276,36 @@ DhcpBuild (
   IN  UINT32                   AppendCount,
   IN  EFI_DHCP4_PACKET_OPTION  *AppendList[]   OPTIONAL,
   OUT EFI_DHCP4_PACKET         **NewPacket
+  );
+
+/**
+  Binary search the DhcpOptionFormats array to find the format
+  information about a specific option.
+
+  @param[in]  Tag                    The option's tag.
+
+  @return The point to the option's format, NULL if not found.
+
+**/
+DHCP_OPTION_FORMAT *
+DhcpFindOptionFormat (
+  IN UINT8  Tag
+  );
+
+/**
+  Validate whether a single DHCP option is valid according to its format.
+
+  @param[in]  Format                 The option's format
+  @param[in]  OptValue               The value of the option
+  @param[in]  Len                    The length of the option value
+
+  @retval TRUE     The option is valid.
+  @retval FALSE    Otherwise.
+
+**/
+BOOLEAN
+DhcpOptionIsValid (
+  IN DHCP_OPTION_FORMAT  *Format,
+  IN UINT8               *OptValue,
+  IN INTN                Len
   );
