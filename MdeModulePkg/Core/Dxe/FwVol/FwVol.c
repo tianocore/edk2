@@ -4,6 +4,7 @@
   of FV based files.
 
 Copyright (c) 2006 - 2019, Intel Corporation. All rights reserved.<BR>
+Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.<BR>
 SPDX-License-Identifier: BSD-2-Clause-Patent
 
 **/
@@ -156,6 +157,77 @@ ReadFvbData (
 }
 
 /**
+  Confirm that the FV block map is contained in the volume header and that
+  the mapped length equals FvLength.
+
+  @param  FwVolHeader  Firmware volume header read from the FVB device.
+
+  @retval EFI_SUCCESS           Block map is consistent with FvLength.
+  @retval EFI_VOLUME_CORRUPTED  HeaderLength is invalid, or the block map is
+                                truncated, contains a half-zero entry, or does
+                                not match FvLength.
+
+**/
+static
+EFI_STATUS
+VerifyFvBlockMap (
+  IN EFI_FIRMWARE_VOLUME_HEADER  *FwVolHeader
+  )
+{
+  EFI_FV_BLOCK_MAP_ENTRY  *BlockMap;
+  UINT8                   *BlockMapEnd;
+  UINT8                   *Ptr;
+  UINT64                  TotalSize;
+  UINT64                  EntrySize;
+
+  if ((FwVolHeader->HeaderLength < sizeof (EFI_FIRMWARE_VOLUME_HEADER)) ||
+      ((FwVolHeader->HeaderLength & 0x1) != 0) ||
+      ((UINT64)FwVolHeader->HeaderLength > FwVolHeader->FvLength))
+  {
+    return EFI_VOLUME_CORRUPTED;
+  }
+
+  BlockMap    = FwVolHeader->BlockMap;
+  BlockMapEnd = (UINT8 *)FwVolHeader + FwVolHeader->HeaderLength;
+  TotalSize   = 0;
+
+  for ( ; ;) {
+    Ptr = (UINT8 *)BlockMap;
+    if ((Ptr >= BlockMapEnd) ||
+        ((UINTN)(BlockMapEnd - Ptr) < sizeof (*BlockMap)))
+    {
+      return EFI_VOLUME_CORRUPTED;
+    }
+
+    //
+    // Per PI Spec Vol. 3, Section 3.2.1.1, BlockMap[] is terminated by a
+    // {0, 0} entry.
+    //
+    if ((BlockMap->NumBlocks == 0) && (BlockMap->Length == 0)) {
+      break;
+    }
+
+    if ((BlockMap->NumBlocks == 0) || (BlockMap->Length == 0)) {
+      return EFI_VOLUME_CORRUPTED;
+    }
+
+    EntrySize = MultU64x32 (BlockMap->NumBlocks, BlockMap->Length);
+    if (EntrySize > (FwVolHeader->FvLength - TotalSize)) {
+      return EFI_VOLUME_CORRUPTED;
+    }
+
+    TotalSize += EntrySize;
+    BlockMap++;
+  }
+
+  if (TotalSize != FwVolHeader->FvLength) {
+    return EFI_VOLUME_CORRUPTED;
+  }
+
+  return EFI_SUCCESS;
+}
+
+/**
   Given the supplied FW_VOL_BLOCK_PROTOCOL, allocate a buffer for output and
   copy the real length volume header into it.
 
@@ -169,6 +241,10 @@ ReadFvbData (
                                 buffer.
   @retval EFI_INVALID_PARAMETER The FV Header signature is not as expected or
                                 the file system could not be understood.
+  @retval EFI_VOLUME_CORRUPTED  HeaderLength is invalid (smaller than the
+                                standard FV header, odd, or larger than
+                                FvLength), or the block map is malformed or
+                                inconsistent with FvLength.
 
 **/
 EFI_STATUS
@@ -183,6 +259,8 @@ GetFwVolHeader (
   EFI_LBA                     StartLba;
   UINTN                       Offset;
   UINT8                       *Buffer;
+
+  *FwVolHeader = NULL;
 
   //
   // Read the standard FV header
@@ -213,6 +291,20 @@ GetFwVolHeader (
   }
 
   //
+  // HeaderLength is untrusted flash data. It must cover the full
+  // EFI_FIRMWARE_VOLUME_HEADER or AllocatePool() would undersize the
+  // buffer, CopyMem() would overflow it, and subtracting sizeof() below
+  // would underflow. It must also be even for 16-bit header checksumming
+  // and must not exceed FvLength per the PI specification.
+  //
+  if ((TempFvh.HeaderLength < sizeof (EFI_FIRMWARE_VOLUME_HEADER)) ||
+      ((TempFvh.HeaderLength & 0x1) != 0) ||
+      ((UINT64)TempFvh.HeaderLength > TempFvh.FvLength))
+  {
+    return EFI_VOLUME_CORRUPTED;
+  }
+
+  //
   // Allocate a buffer for the caller
   //
   *FwVolHeader = AllocatePool (TempFvh.HeaderLength);
@@ -229,16 +321,27 @@ GetFwVolHeader (
   // Read the rest of the header
   //
   FvhLength = TempFvh.HeaderLength - sizeof (EFI_FIRMWARE_VOLUME_HEADER);
-  Buffer    = (UINT8 *)*FwVolHeader + sizeof (EFI_FIRMWARE_VOLUME_HEADER);
-  Status    = ReadFvbData (Fvb, &StartLba, &Offset, FvhLength, Buffer);
-  if (EFI_ERROR (Status)) {
-    //
-    // Read failed so free buffer
-    //
-    CoreFreePool (*FwVolHeader);
+  if (FvhLength > 0) {
+    Buffer = (UINT8 *)*FwVolHeader + sizeof (EFI_FIRMWARE_VOLUME_HEADER);
+    Status = ReadFvbData (Fvb, &StartLba, &Offset, FvhLength, Buffer);
+    if (EFI_ERROR (Status)) {
+      //
+      // Read failed so free buffer
+      //
+      CoreFreePool (*FwVolHeader);
+      *FwVolHeader = NULL;
+      return Status;
+    }
   }
 
-  return Status;
+  Status = VerifyFvBlockMap (*FwVolHeader);
+  if (EFI_ERROR (Status)) {
+    CoreFreePool (*FwVolHeader);
+    *FwVolHeader = NULL;
+    return Status;
+  }
+
+  return EFI_SUCCESS;
 }
 
 /**
@@ -281,7 +384,7 @@ FreeFvDeviceResource (
     FfsFileEntry = (FFS_FILE_LIST_ENTRY *)NextEntry;
   }
 
-  if (!FvDevice->IsMemoryMapped) {
+  if (!FvDevice->IsMemoryMapped && (FvDevice->CachedFv != NULL)) {
     //
     // Free the cached FV buffer.
     //
@@ -291,7 +394,9 @@ FreeFvDeviceResource (
   //
   // Free Volume Header
   //
-  CoreFreePool (FvDevice->FwVolHeader);
+  if (FvDevice->FwVolHeader != NULL) {
+    CoreFreePool (FvDevice->FwVolHeader);
+  }
 
   return;
 }
@@ -330,6 +435,7 @@ FvCheck (
   BOOLEAN                             FileCached;
   UINTN                               WholeFileSize;
   EFI_FFS_FILE_HEADER                 *CacheFfsHeader;
+  UINT32                              ExtHeaderSize;
 
   FileCached     = FALSE;
   CacheFfsHeader = NULL;
@@ -337,9 +443,25 @@ FvCheck (
   Fvb         = FvDevice->Fvb;
   FwVolHeader = FvDevice->FwVolHeader;
 
+  //
+  // mFvDevice copies FfsFileListHeader as {NULL, NULL}. Initialize it
+  // before any error path so FreeFvDeviceResource() can walk an empty list.
+  //
+  InitializeListHead (&FvDevice->FfsFileListHeader);
+
   Status = Fvb->GetAttributes (Fvb, &FvbAttributes);
   if (EFI_ERROR (Status)) {
-    return Status;
+    goto Done;
+  }
+
+  Status = VerifyFvBlockMap (FwVolHeader);
+  if (EFI_ERROR (Status)) {
+    goto Done;
+  }
+
+  if (FwVolHeader->FvLength > MAX_UINTN) {
+    Status = EFI_VOLUME_CORRUPTED;
+    goto Done;
   }
 
   Size = (UINTN)FwVolHeader->FvLength;
@@ -348,7 +470,14 @@ FvCheck (
 
     Status = Fvb->GetPhysicalAddress (Fvb, &PhysicalAddress);
     if (EFI_ERROR (Status)) {
-      return Status;
+      goto Done;
+    }
+
+    if ((PhysicalAddress > MAX_ADDRESS) ||
+        ((Size - 1) > (MAX_ADDRESS - (UINTN)PhysicalAddress)))
+    {
+      Status = EFI_VOLUME_CORRUPTED;
+      goto Done;
     }
 
     //
@@ -360,7 +489,8 @@ FvCheck (
     FvDevice->CachedFv       = AllocatePool (Size);
 
     if (FvDevice->CachedFv == NULL) {
-      return EFI_OUT_OF_RESOURCES;
+      Status = EFI_OUT_OF_RESOURCES;
+      goto Done;
     }
   }
 
@@ -380,8 +510,13 @@ FvCheck (
       //
       // read the FV data
       //
-      Size = BlockMap->Length;
       for (Index = 0; Index < BlockMap->NumBlocks; Index++) {
+        Size = BlockMap->Length;
+        if (Size > (UINTN)(FvDevice->EndOfCachedFv - CacheLocation)) {
+          Status = EFI_VOLUME_CORRUPTED;
+          goto Done;
+        }
+
         Status = Fvb->Read (
                         Fvb,
                         LbaIndex,
@@ -394,6 +529,11 @@ FvCheck (
         // Not check EFI_BAD_BUFFER_SIZE, for Size = BlockMap->Length
         //
         if (EFI_ERROR (Status)) {
+          goto Done;
+        }
+
+        if (Size != BlockMap->Length) {
+          Status = EFI_VOLUME_CORRUPTED;
           goto Done;
         }
 
@@ -419,17 +559,31 @@ FvCheck (
   // Make a linked list of all the Ffs file headers
   //
   Status = EFI_SUCCESS;
-  InitializeListHead (&FvDevice->FfsFileListHeader);
 
   //
   // Build FFS list
   //
   if (FwVolHeader->ExtHeaderOffset != 0) {
+    if ((FwVolHeader->ExtHeaderOffset < FwVolHeader->HeaderLength) ||
+        ((UINT64)FwVolHeader->ExtHeaderOffset > (FwVolHeader->FvLength - sizeof (EFI_FIRMWARE_VOLUME_EXT_HEADER))))
+    {
+      Status = EFI_VOLUME_CORRUPTED;
+      goto Done;
+    }
+
     //
     // Searching for files starts on an 8 byte aligned boundary after the end of the Extended Header if it exists.
     //
     FwVolExtHeader = (EFI_FIRMWARE_VOLUME_EXT_HEADER *)(FvDevice->CachedFv + FwVolHeader->ExtHeaderOffset);
-    FfsHeader      = (EFI_FFS_FILE_HEADER *)((UINT8 *)FwVolExtHeader + FwVolExtHeader->ExtHeaderSize);
+    ExtHeaderSize  = ReadUnaligned32 (&FwVolExtHeader->ExtHeaderSize);
+    if ((ExtHeaderSize < sizeof (EFI_FIRMWARE_VOLUME_EXT_HEADER)) ||
+        ((UINT64)ExtHeaderSize > (FwVolHeader->FvLength - FwVolHeader->ExtHeaderOffset)))
+    {
+      Status = EFI_VOLUME_CORRUPTED;
+      goto Done;
+    }
+
+    FfsHeader = (EFI_FFS_FILE_HEADER *)((UINT8 *)FwVolExtHeader + ExtHeaderSize);
   } else {
     FfsHeader = (EFI_FFS_FILE_HEADER *)(FvDevice->CachedFv + FwVolHeader->HeaderLength);
   }

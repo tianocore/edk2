@@ -2,6 +2,7 @@
   FFS file access utilities.
 
 Copyright (c) 2006 - 2011, Intel Corporation. All rights reserved.<BR>
+Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.<BR>
 SPDX-License-Identifier: BSD-2-Clause-Patent
 
 **/
@@ -79,6 +80,15 @@ IsBufferErased (
   return TRUE;
 }
 
+STATIC_ASSERT (
+  (OFFSET_OF (EFI_FIRMWARE_VOLUME_HEADER, BlockMap) & 0x1) == 0,
+  "EFI_FIRMWARE_VOLUME_HEADER fixed fields must have even size for 16-bit checksum"
+  );
+STATIC_ASSERT (
+  (sizeof (EFI_FV_BLOCK_MAP_ENTRY) & 0x1) == 0,
+  "EFI_FV_BLOCK_MAP_ENTRY must have even size for 16-bit checksum"
+  );
+
 /**
   Verify checksum of the firmware volume header.
 
@@ -94,6 +104,19 @@ VerifyFvHeaderChecksum (
   )
 {
   UINT16  Checksum;
+
+  //
+  // The 16-bit FV header checksum (PI Spec Vol. 3, Section 3.2.1.1) is
+  // defined over UINT16 words with no odd-byte rule, and Revision 2 headers
+  // are 56 + 8 * N bytes. Reject undersized or odd HeaderLength values so
+  // CalculateSum16() does not ASSERT in DEBUG or omit the trailing byte in
+  // RELEASE builds.
+  //
+  if ((FvHeader->HeaderLength < sizeof (EFI_FIRMWARE_VOLUME_HEADER)) ||
+      ((FvHeader->HeaderLength & 0x1) != 0))
+  {
+    return FALSE;
+  }
 
   Checksum = CalculateSum16 ((UINT16 *)FvHeader, FvHeader->HeaderLength);
 

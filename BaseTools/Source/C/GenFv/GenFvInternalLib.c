@@ -6,6 +6,7 @@ Portions Copyright (c) 2011 - 2013, ARM Ltd. All rights reserved.<BR>
 Portions Copyright (c) 2016 HP Development Company, L.P.<BR>
 Portions Copyright (c) 2020, Hewlett Packard Enterprise Development LP. All rights reserved.<BR>
 Portions Copyright (c) 2022, Loongson Technology Corporation Limited. All rights reserved.<BR>
+Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.<BR>
 SPDX-License-Identifier: BSD-2-Clause-Patent
 
 **/
@@ -2728,6 +2729,18 @@ Returns:
   // Complete the header
   //
   FvHeader->HeaderLength  = (UINT16) (((UINTN) &(FvHeader->BlockMap[Index + 1])) - (UINTN) FvImage);
+  if ((FvHeader->HeaderLength & 0x1) != 0) {
+    Error (
+      NULL,
+      0,
+      3000,
+      "Invalid",
+      "FV HeaderLength 0x%x must be even for 16-bit checksum.",
+      (unsigned) FvHeader->HeaderLength
+      );
+    Status = EFI_INVALID_PARAMETER;
+    goto Finish;
+  }
   FvHeader->Checksum      = 0;
   FvHeader->Checksum      = CalculateChecksum16 ((UINT16 *) FvHeader, FvHeader->HeaderLength / sizeof (UINT16));
 
