@@ -2790,7 +2790,10 @@ typedef enum {
   OnBoardDeviceExtendedTypeWWAN           = 0x0D,
   OnBoardDeviceExtendedTypeeMMC           = 0x0E,
   OnBoardDeviceExtendedTypeNvme           = 0x0F,
-  OnBoardDeviceExtendedTypeUfc            = 0x10
+  OnBoardDeviceExtendedTypeUfs            = 0x10,
+  // This misspelling is kept temporarily for backwards compatibility and will
+  // be removed in a future PR. Consumers must migrate to the new definition
+  OnBoardDeviceExtendedTypeUfc = OnBoardDeviceExtendedTypeUfs
 } ONBOARD_DEVICE_EXTENDED_INFO_TYPE;
 
 ///
