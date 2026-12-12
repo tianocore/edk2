@@ -3,14 +3,17 @@
 
   Copyright (c) 2021 - 2022, Arm Limited. All rights reserved.<BR>
   Copyright (C) 2025 Advanced Micro Devices, Inc. All rights reserved.
+  Copyright (c) 2026, Google LLC. All rights reserved.<BR>
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 
   @par Reference(s):
   - PCI Firmware Specification - Revision 3.0
-  - ACPI 6.4 specification:
-   - s6.2.13 "_PRT (PCI Routing Table)"
+  - ACPI 6.6 specification:
    - s6.1.1 "_ADR (Address)"
+   - s6.2.14 "_PRT (PCI Routing Table)"
+   - s6.2.15 "_PXM (Proximity)"
+   - s6.4.3.6 "Extended Interrupt Descriptor"
   - linux kernel code
   - Arm Base Boot Requirements v1.0
   - Arm Base System Architecture v1.0
@@ -28,6 +31,7 @@
 #include <ConfigurationManagerObject.h>
 #include <ConfigurationManagerHelper.h>
 #include <Library/AcpiHelperLib.h>
+#include <Library/CmObjHelperLib.h>
 #include <Library/TableHelperLib.h>
 #include <Library/AmlLib/AmlLib.h>
 #include <Library/SsdtPcieSupportLib.h>
@@ -49,6 +53,7 @@ Requirements:
   - EArchCommonObjPciAddressMapInfo
   - EArchCommonObjPciInterruptMapInfo
   - EArchCommonObjPciRootPortInfo (OPTIONAL)
+  - EArchCommonObjProximityDomainInfo (OPTIONAL)
 */
 
 /** This macro expands to a function that retrieves the cross-CM-object-
@@ -206,28 +211,35 @@ MappingTableAdd (
     Name (_CID, EISAID ("PNP0A03"))   // Compatible PCI Root Bridge
     Name (_SEG, <Pci segment group>)  // PCI Segment Group number
     Name (_BBN, <Bus number>)         // PCI Base Bus Number
+    Name (_PXM, <Proximity domain>)   // Proximity domain (optional)
     Name (_CCA, 1)                    // Initially mark the PCI coherent
 
+  @param [in]       CfgMgrProtocol  Pointer to the Configuration Manager
+                                    Protocol interface.
   @param [in]       PciInfo         Pci device information.
   @param [in]       Uid             Unique Id of the Pci device.
   @param [in, out]  PciNode         Pci node to amend.
 
   @retval EFI_SUCCESS            Success.
   @retval EFI_INVALID_PARAMETER  Invalid parameter.
+  @retval EFI_NOT_FOUND          Could not find proximity domain information.
   @retval EFI_OUT_OF_RESOURCES   Failed to allocate memory.
 **/
 STATIC
 EFI_STATUS
 EFIAPI
 GeneratePciDeviceInfo (
-  IN      CONST CM_ARCH_COMMON_PCI_CONFIG_SPACE_INFO  *PciInfo,
-  IN            UINT32                                Uid,
-  IN  OUT       AML_OBJECT_NODE_HANDLE                PciNode
+  IN      CONST EDKII_CONFIGURATION_MANAGER_PROTOCOL  *CONST  CfgMgrProtocol,
+  IN      CONST CM_ARCH_COMMON_PCI_CONFIG_SPACE_INFO          *PciInfo,
+  IN            UINT32                                        Uid,
+  IN  OUT       AML_OBJECT_NODE_HANDLE                        PciNode
   )
 {
   EFI_STATUS  Status;
   UINT32      EisaId;
+  UINT32      ProximityDomain;
 
+  ASSERT (CfgMgrProtocol != NULL);
   ASSERT (PciInfo != NULL);
   ASSERT (PciNode != NULL);
 
@@ -288,12 +300,507 @@ GeneratePciDeviceInfo (
     return Status;
   }
 
+  if (PciInfo->ProximityDomainToken != CM_NULL_TOKEN) {
+    Status = GetProximityDomainId (
+               CfgMgrProtocol,
+               0,
+               PciInfo->ProximityDomainToken,
+               &ProximityDomain
+               );
+    if (EFI_ERROR (Status)) {
+      DEBUG ((
+        DEBUG_ERROR,
+        "ERROR: SSDT-PCI: Failed to get Proximity Domain. Status = %r\n",
+        Status
+        ));
+      ASSERT_EFI_ERROR (Status);
+      return Status;
+    }
+
+    // ASL: Name (_PXM, <Proximity domain>)
+    Status = AmlCodeGenNameInteger (
+               "_PXM",
+               ProximityDomain,
+               PciNode,
+               NULL
+               );
+    if (EFI_ERROR (Status)) {
+      ASSERT (0);
+      return Status;
+    }
+  }
+
   // ASL: Name (_CCA, 1)
   // Must be aligned with the IORT CCA property in
   // "Table 14 Memory access properties"
   Status = AmlCodeGenNameInteger ("_CCA", 1, PciNode, NULL);
   ASSERT_EFI_ERROR (Status);
   return Status;
+}
+
+/** Write the name of a PCI Interrupt Link Device.
+
+  The name is "Lxxy", with xx the Uid of the Pci root complex and y the
+  index of the link device, both in hexadecimal.
+
+  @param [in]  Uid        Unique Id of the Pci device. Must be <= 0xFF.
+  @param [in]  LinkIndex  Index of the link device. Must be <= 0xF.
+  @param [out] AslName    Buffer of AML_NAME_SEG_SIZE + 1 bytes.
+**/
+STATIC
+VOID
+EFIAPI
+GetInterruptLinkName (
+  IN  UINT32  Uid,
+  IN  UINT32  LinkIndex,
+  OUT CHAR8   AslName[AML_NAME_SEG_SIZE + 1]
+  )
+{
+  ASSERT (Uid <= MAX_UINT8);
+  ASSERT (LinkIndex < MAX_PCI_INTERRUPT_LINKS);
+
+  CopyMem (AslName, "Lxxy", AML_NAME_SEG_SIZE + 1);
+  AslName[AML_NAME_SEG_SIZE - 3] = AsciiFromHex ((Uid >> 4) & 0xF);
+  AslName[AML_NAME_SEG_SIZE - 2] = AsciiFromHex (Uid & 0xF);
+  AslName[AML_NAME_SEG_SIZE - 1] = AsciiFromHex (LinkIndex & 0xF);
+}
+
+/** Find the PCI Interrupt Link Device allocating a GSI.
+
+  @param [in]  Generator  The SSDT Pci generator.
+  @param [in]  Gsi        Global System Interrupt.
+
+  @return The index of the link device in Generator->Links,
+          or MAX_UINT32 if there is none.
+**/
+STATIC
+UINT32
+EFIAPI
+FindInterruptLink (
+  IN  CONST ACPI_PCI_GENERATOR  *Generator,
+  IN        UINT32              Gsi
+  )
+{
+  UINT32  Index;
+
+  for (Index = 0; Index < Generator->LinkCount; Index++) {
+    if (Generator->Links[Index].Interrupt == Gsi) {
+      return Index;
+    }
+  }
+
+  return MAX_UINT32;
+}
+
+/** Add the GSI of an interrupt map entry to the PCI Interrupt Link Devices.
+
+  A GSI already allocated by a link device is not added again. A GSI is a
+  single interrupt line: all the interrupt map entries routed to it must
+  carry the same trigger mode and polarity.
+
+  @param [in, out]  Generator   The SSDT Pci generator.
+  @param [in]       IrqMapInfo  Interrupt map entry.
+
+  @retval EFI_SUCCESS             The function completed successfully.
+  @retval EFI_INVALID_PARAMETER   Conflicting flags for one GSI.
+  @retval EFI_OUT_OF_RESOURCES    Too many distinct GSIs.
+**/
+STATIC
+EFI_STATUS
+EFIAPI
+AddInterruptLink (
+  IN  OUT       ACPI_PCI_GENERATOR                     *Generator,
+  IN      CONST CM_ARCH_COMMON_PCI_INTERRUPT_MAP_INFO  *IrqMapInfo
+  )
+{
+  UINT32  LinkIndex;
+  UINT32  Flags;
+
+  // KEY: Only the trigger mode (BIT0) and polarity (BIT1) are described
+  // by the Interrupt () descriptor of the link device.
+  Flags     = IrqMapInfo->IntcInterrupt.Flags & (BIT0 | BIT1);
+  LinkIndex = FindInterruptLink (Generator, IrqMapInfo->IntcInterrupt.Interrupt);
+  if (LinkIndex != MAX_UINT32) {
+    if (Generator->Links[LinkIndex].Flags != Flags) {
+      DEBUG ((
+        DEBUG_ERROR,
+        "ERROR: SSDT-PCI: GSI %d has conflicting flags: 0x%x and 0x%x.\n",
+        IrqMapInfo->IntcInterrupt.Interrupt,
+        Generator->Links[LinkIndex].Flags,
+        Flags
+        ));
+      return EFI_INVALID_PARAMETER;
+    }
+
+    return EFI_SUCCESS;
+  }
+
+  if (Generator->LinkCount >= MAX_PCI_INTERRUPT_LINKS) {
+    DEBUG ((
+      DEBUG_ERROR,
+      "ERROR: SSDT-PCI: More than %d distinct GSIs in the interrupt maps.\n",
+      MAX_PCI_INTERRUPT_LINKS
+      ));
+    return EFI_OUT_OF_RESOURCES;
+  }
+
+  Generator->Links[Generator->LinkCount].Interrupt =
+    IrqMapInfo->IntcInterrupt.Interrupt;
+  Generator->Links[Generator->LinkCount].Flags = Flags;
+  Generator->LinkCount++;
+
+  return EFI_SUCCESS;
+}
+
+/** Collect the PCI Interrupt Link Devices of a Pci root complex.
+
+  One link device is created per distinct GSI of the interrupt map of
+  the Pci root complex and of the interrupt maps of its root ports, in
+  the order the GSIs first appear.
+
+  Cf. ACPI 6.6 specification, s6.2.14 "_PRT (PCI Routing Table)"
+
+  @param [in, out]  Generator       The SSDT Pci generator.
+  @param [in]       CfgMgrProtocol  Pointer to the Configuration Manager
+                                    Protocol interface.
+  @param [in]       PciInfo         Pci device information.
+
+  @retval EFI_SUCCESS             The function completed successfully.
+  @retval EFI_INVALID_PARAMETER   Invalid parameter.
+  @retval EFI_OUT_OF_RESOURCES    Too many distinct GSIs.
+**/
+STATIC
+EFI_STATUS
+EFIAPI
+CollectInterruptLinks (
+  IN  OUT       ACPI_PCI_GENERATOR                            *Generator,
+  IN      CONST EDKII_CONFIGURATION_MANAGER_PROTOCOL  *CONST  CfgMgrProtocol,
+  IN      CONST CM_ARCH_COMMON_PCI_CONFIG_SPACE_INFO          *PciInfo
+  )
+{
+  EFI_STATUS                             Status;
+  UINT32                                 Index;
+  UINT32                                 PrtIndex;
+  CM_ARCH_COMMON_OBJ_REF                 *RefInfo;
+  UINT32                                 RefCount;
+  CM_ARCH_COMMON_PCI_INTERRUPT_MAP_INFO  *IrqMapInfo;
+  UINT32                                 IrqMapInfoCount;
+  CM_ARCH_COMMON_PCI_ROOT_PORT_INFO      *RpInfo;
+  UINT32                                 RpInfoCount;
+
+  ASSERT (Generator != NULL);
+  ASSERT (CfgMgrProtocol != NULL);
+  ASSERT (PciInfo != NULL);
+
+  Generator->LinkCount = 0;
+
+  if (PciInfo->InterruptMapToken != CM_NULL_TOKEN) {
+    Status = GetEArchCommonObjCmRef (
+               CfgMgrProtocol,
+               PciInfo->InterruptMapToken,
+               &RefInfo,
+               &RefCount
+               );
+    if (EFI_ERROR (Status)) {
+      ASSERT_EFI_ERROR (Status);
+      return Status;
+    }
+
+    for (Index = 0; Index < RefCount; Index++) {
+      Status = GetEArchCommonObjPciInterruptMapInfo (
+                 CfgMgrProtocol,
+                 RefInfo[Index].ReferenceToken,
+                 &IrqMapInfo,
+                 NULL
+                 );
+      if (EFI_ERROR (Status)) {
+        ASSERT_EFI_ERROR (Status);
+        return Status;
+      }
+
+      Status = AddInterruptLink (Generator, IrqMapInfo);
+      if (EFI_ERROR (Status)) {
+        return Status;
+      }
+    } // for
+  }
+
+  if (PciInfo->RootPortInfoToken == CM_NULL_TOKEN) {
+    return EFI_SUCCESS;
+  }
+
+  Status = GetEArchCommonObjPciRootPortInfo (
+             CfgMgrProtocol,
+             PciInfo->RootPortInfoToken,
+             &RpInfo,
+             &RpInfoCount
+             );
+  if (EFI_ERROR (Status)) {
+    ASSERT_EFI_ERROR (Status);
+    return Status;
+  }
+
+  for (Index = 0; Index < RpInfoCount; Index++) {
+    if (RpInfo[Index].RootPortPrtToken == CM_NULL_TOKEN) {
+      continue;
+    }
+
+    IrqMapInfo      = NULL;
+    IrqMapInfoCount = 0;
+    Status          = GetEArchCommonObjPciInterruptMapInfo (
+                        CfgMgrProtocol,
+                        RpInfo[Index].RootPortPrtToken,
+                        &IrqMapInfo,
+                        &IrqMapInfoCount
+                        );
+    if (EFI_ERROR (Status)) {
+      ASSERT_EFI_ERROR (Status);
+      return Status;
+    }
+
+    for (PrtIndex = 0; PrtIndex < IrqMapInfoCount; PrtIndex++) {
+      Status = AddInterruptLink (Generator, &IrqMapInfo[PrtIndex]);
+      if (EFI_ERROR (Status)) {
+        return Status;
+      }
+    }
+  } // for
+
+  return EFI_SUCCESS;
+}
+
+/** Generate the PCI Interrupt Link Devices of a Pci root complex.
+
+  A hardwired _PRT entry (Source = 0) gives a GSI but no trigger mode or
+  polarity; a PCI Interrupt Link Device states both in its resources.
+  Each link device allocates a single, non-configurable interrupt:
+
+  ASL:
+    Device (Lxxy) {
+      Name (_HID, EISAID ("PNP0C0F"))
+      Name (_UID, <(Uid << 4) | y>)
+      Name (_PRS, ResourceTemplate () {
+        Interrupt (ResourceProducer, <Level|Edge>, <ActiveHigh|ActiveLow>,
+                   <Shared|Exclusive>) { <GSI> }
+      })
+      Name (_CRS, <same as _PRS>)
+      Method (_SRS, 1) {}
+    }
+
+  NOTE: _SRS has nothing to set: the one possible setting is the current
+  one. There is no _DIS: the interrupt line cannot be disabled, and
+  ACPI 6.6 s6.2.3 requires _STA to report a disabled device after _DIS.
+
+  Cf. ACPI 6.6 specification:
+   - s6.2.14 "_PRT (PCI Routing Table)"
+   - s6.4.3.6 "Extended Interrupt Descriptor"
+   - Table 5.244 "ACPI Device IDs": PNP0C0F
+
+  @param [in]       Generator   The SSDT Pci generator.
+  @param [in]       Uid         Unique Id of the Pci device.
+  @param [in, out]  ScopeNode   Scope node to add the link devices to.
+
+  @retval EFI_SUCCESS             The function completed successfully.
+  @retval EFI_INVALID_PARAMETER   Invalid parameter.
+  @retval EFI_OUT_OF_RESOURCES    Could not allocate memory.
+**/
+STATIC
+EFI_STATUS
+EFIAPI
+GenerateInterruptLinks (
+  IN      CONST ACPI_PCI_GENERATOR      *Generator,
+  IN            UINT32                  Uid,
+  IN  OUT       AML_OBJECT_NODE_HANDLE  ScopeNode
+  )
+{
+  EFI_STATUS              Status;
+  UINT32                  Index;
+  UINT32                  EisaId;
+  UINT32                  Gsi;
+  BOOLEAN                 EdgeTriggered;
+  BOOLEAN                 ActiveLow;
+  CHAR8                   AslName[AML_NAME_SEG_SIZE + 1];
+  AML_OBJECT_NODE_HANDLE  LinkNode;
+  AML_OBJECT_NODE_HANDLE  RtNode;
+
+  ASSERT (Generator != NULL);
+  ASSERT (ScopeNode != NULL);
+
+  if (Uid > MAX_UINT8) {
+    DEBUG ((
+      DEBUG_ERROR,
+      "ERROR: SSDT-PCI: Uid %d too large for interrupt link devices.\n",
+      Uid
+      ));
+    return EFI_INVALID_PARAMETER;
+  }
+
+  Status = AmlGetEisaIdFromString ("PNP0C0F", &EisaId);
+  if (EFI_ERROR (Status)) {
+    ASSERT_EFI_ERROR (Status);
+    return Status;
+  }
+
+  for (Index = 0; Index < Generator->LinkCount; Index++) {
+    Gsi           = Generator->Links[Index].Interrupt;
+    EdgeTriggered = ((Generator->Links[Index].Flags & BIT0) != 0);
+    ActiveLow     = ((Generator->Links[Index].Flags & BIT1) != 0);
+
+    GetInterruptLinkName (Uid, Index, AslName);
+
+    // ASL: Device (Lxxy) {}
+    Status = AmlCodeGenDevice (AslName, ScopeNode, &LinkNode);
+    if (EFI_ERROR (Status)) {
+      ASSERT_EFI_ERROR (Status);
+      return Status;
+    }
+
+    // ASL: Name (_HID, EISAID ("PNP0C0F"))
+    Status = AmlCodeGenNameInteger ("_HID", EisaId, LinkNode, NULL);
+    if (EFI_ERROR (Status)) {
+      ASSERT_EFI_ERROR (Status);
+      return Status;
+    }
+
+    // ASL: Name (_UID, <(Uid << 4) | Index>)
+    Status = AmlCodeGenNameInteger ("_UID", (Uid << 4) | Index, LinkNode, NULL);
+    if (EFI_ERROR (Status)) {
+      ASSERT_EFI_ERROR (Status);
+      return Status;
+    }
+
+    // ASL: Name (_PRS, ResourceTemplate () { Interrupt () {<Gsi>} })
+    // and the same for _CRS.
+    // KEY: Level-triggered lines are shared by the devices routed to them
+    // (ACPI 6.6 Table 6.52 note: low true, level sensitive interrupts may
+    // be electrically shared); edge-triggered ones are exclusive.
+    // The link device produces the interrupt for the devices routed to it,
+    // as in the ACPI 6.6 s6.2.14 example (ResourceProducer).
+    Status = AmlCodeGenNameResourceTemplate ("_PRS", LinkNode, &RtNode);
+    if (EFI_ERROR (Status)) {
+      ASSERT_EFI_ERROR (Status);
+      return Status;
+    }
+
+    Status = AmlCodeGenRdInterrupt (
+               FALSE,
+               EdgeTriggered,
+               ActiveLow,
+               !EdgeTriggered,
+               &Gsi,
+               1,
+               RtNode,
+               NULL
+               );
+    if (EFI_ERROR (Status)) {
+      ASSERT_EFI_ERROR (Status);
+      return Status;
+    }
+
+    Status = AmlCodeGenNameResourceTemplate ("_CRS", LinkNode, &RtNode);
+    if (EFI_ERROR (Status)) {
+      ASSERT_EFI_ERROR (Status);
+      return Status;
+    }
+
+    Status = AmlCodeGenRdInterrupt (
+               FALSE,
+               EdgeTriggered,
+               ActiveLow,
+               !EdgeTriggered,
+               &Gsi,
+               1,
+               RtNode,
+               NULL
+               );
+    if (EFI_ERROR (Status)) {
+      ASSERT_EFI_ERROR (Status);
+      return Status;
+    }
+
+    // ASL: Method (_SRS, 1) {}
+    Status = AmlCodeGenMethod ("_SRS", 1, FALSE, 0, LinkNode, NULL);
+    if (EFI_ERROR (Status)) {
+      ASSERT_EFI_ERROR (Status);
+      return Status;
+    }
+  } // for
+
+  return EFI_SUCCESS;
+}
+
+/** Add a _PRT entry for an interrupt map entry.
+
+  The entry describes a hardwired interrupt (second model: Source = 0,
+  Source Index = GSI), or, if PcdPciInterruptLinkDevices is TRUE, refers
+  to the PCI Interrupt Link Device allocating the GSI (first model:
+  Source = the link device, Source Index = 0, its only interrupt
+  descriptor).
+
+  Cf. ACPI 6.6 specification, s6.2.14 "_PRT (PCI Routing Table)"
+
+  @param [in]       Generator   The SSDT Pci generator.
+  @param [in]       Uid         Unique Id of the Pci device.
+  @param [in]       Address     Address field of the _PRT entry.
+  @param [in]       IrqMapInfo  Interrupt map entry.
+  @param [in, out]  PrtNode     _PRT package to add the entry to.
+
+  @retval EFI_SUCCESS             The function completed successfully.
+  @retval EFI_INVALID_PARAMETER   Invalid parameter.
+  @retval EFI_NOT_FOUND           No link device allocates the GSI.
+  @retval EFI_OUT_OF_RESOURCES    Could not allocate memory.
+**/
+STATIC
+EFI_STATUS
+EFIAPI
+AddPrtEntryFromIrqMap (
+  IN      CONST ACPI_PCI_GENERATOR                     *Generator,
+  IN            UINT32                                 Uid,
+  IN            UINT32                                 Address,
+  IN      CONST CM_ARCH_COMMON_PCI_INTERRUPT_MAP_INFO  *IrqMapInfo,
+  IN  OUT       AML_OBJECT_NODE_HANDLE                 PrtNode
+  )
+{
+  UINT32  LinkIndex;
+  CHAR8   LinkName[AML_NAME_SEG_SIZE + 1];
+
+ #if defined (MDE_CPU_ARM) || defined (MDE_CPU_AARCH64)
+  // Check that the interrupts flags are SPIs, level high.
+  // Cf. Arm BSA v1.0, sE.6 "Legacy interrupts"
+  if ((IrqMapInfo->IntcInterrupt.Interrupt >= 32)   &&
+      (IrqMapInfo->IntcInterrupt.Interrupt < 1020)  &&
+      ((IrqMapInfo->IntcInterrupt.Flags & 0xB) != 0))
+  {
+    ASSERT_EFI_ERROR (EFI_INVALID_PARAMETER);
+    return EFI_INVALID_PARAMETER;
+  }
+
+ #endif
+
+  if (!PcdGetBool (PcdPciInterruptLinkDevices)) {
+    return AmlAddPrtEntry (
+             Address,
+             IrqMapInfo->PciInterrupt,
+             NULL,
+             IrqMapInfo->IntcInterrupt.Interrupt,
+             PrtNode
+             );
+  }
+
+  LinkIndex = FindInterruptLink (Generator, IrqMapInfo->IntcInterrupt.Interrupt);
+  if (LinkIndex == MAX_UINT32) {
+    ASSERT_EFI_ERROR (EFI_NOT_FOUND);
+    return EFI_NOT_FOUND;
+  }
+
+  GetInterruptLinkName (Uid, LinkIndex, LinkName);
+  return AmlAddPrtEntry (
+           Address,
+           IrqMapInfo->PciInterrupt,
+           LinkName,
+           0,
+           PrtNode
+           );
 }
 
 /** Generate a _PRT object (Pci Routing Table) for the Pci device.
@@ -376,21 +883,6 @@ GeneratePrt (
       goto exit_handler;
     }
 
- #if defined (MDE_CPU_ARM) || defined (MDE_CPU_AARCH64)
-    // Check that the interrupts flags are SPIs, level high.
-    // Cf. Arm BSA v1.0, sE.6 "Legacy interrupts"
-    if ((Index > 0)   &&
-        (IrqMapInfo->IntcInterrupt.Interrupt >= 32)   &&
-        (IrqMapInfo->IntcInterrupt.Interrupt < 1020)  &&
-        ((IrqMapInfo->IntcInterrupt.Flags & 0xB) != 0))
-    {
-      Status = EFI_INVALID_PARAMETER;
-      ASSERT_EFI_ERROR (Status);
-      goto exit_handler;
-    }
-
- #endif
-
     // Add the device to the DeviceTable.
     MappingTableAdd (&Generator->DeviceTable, IrqMapInfo->PciDevice);
 
@@ -407,13 +899,14 @@ GeneratePrt (
        function 2 is 0x00030002). To refer to all the functions on a device #,
        use a function number of FFFF).
 
-      Use the second model for _PRT object and describe a hardwired interrupt.
+      The entry is a hardwired interrupt or refers to a PCI Interrupt
+      Link Device: see AddPrtEntryFromIrqMap ().
     */
-    Status = AmlAddPrtEntry (
+    Status = AddPrtEntryFromIrqMap (
+               Generator,
+               Uid,
                (IrqMapInfo->PciDevice << 16) | 0xFFFF,
-               IrqMapInfo->PciInterrupt,
-               NULL,
-               IrqMapInfo->IntcInterrupt.Interrupt,
+               IrqMapInfo,
                PrtNode
                );
     if (EFI_ERROR (Status)) {
@@ -452,10 +945,12 @@ exit_handler0:
 
   Cf. ACPI 6.4 specification, s6.2.13 "_PRT (PCI Routing Table)"
 
+  @param [in]       Generator       The SSDT Pci generator.
   @param [in]       CfgMgrProtocol  Pointer to the Configuration Manager
                                     Protocol interface.
   @param [in]       PciInfo         Pci device information.
-  @param [in, out]  PciNode       Pci node to amend.
+  @param [in]       Uid             Unique Id of the Pci device.
+  @param [in, out]  PciNode         Pci node to amend.
 
   @retval EFI_SUCCESS             The function completed successfully.
   @retval EFI_INVALID_PARAMETER   Invalid parameter.
@@ -464,8 +959,10 @@ STATIC
 EFI_STATUS
 EFIAPI
 GenerateRootPortDevices (
+  IN      CONST ACPI_PCI_GENERATOR                            *Generator,
   IN      CONST EDKII_CONFIGURATION_MANAGER_PROTOCOL  *CONST  CfgMgrProtocol,
   IN      CONST CM_ARCH_COMMON_PCI_CONFIG_SPACE_INFO          *PciInfo,
+  IN            UINT32                                        Uid,
   IN  OUT       AML_OBJECT_NODE_HANDLE                        PciNode
   )
 {
@@ -607,17 +1104,6 @@ GenerateRootPortDevices (
         goto exit_handler;
       }
 
-      // Check that the interrupts flags are SPIs, level high.
-      // Cf. Arm BSA v1.0, sE.6 "Legacy interrupts"
-      if ((IrqMapInfo[PrtIndex].IntcInterrupt.Interrupt >= 32)   &&
-          (IrqMapInfo[PrtIndex].IntcInterrupt.Interrupt < 1020)  &&
-          ((IrqMapInfo[PrtIndex].IntcInterrupt.Flags & 0xB) != 0))
-      {
-        Status = EFI_INVALID_PARAMETER;
-        ASSERT_EFI_ERROR (Status);
-        goto exit_handler;
-      }
-
       /* Add a _PRT entry.
         ASL
         Name (_PRT, Package () {
@@ -631,13 +1117,14 @@ GenerateRootPortDevices (
         function 2 is 0x00030002). To refer to all the functions on a device #,
         use a function number of FFFF).
 
-        Use the second model for _PRT object and describe a hardwired interrupt.
+        The entry is a hardwired interrupt or refers to a PCI Interrupt
+        Link Device: see AddPrtEntryFromIrqMap ().
       */
-      Status = AmlAddPrtEntry (
+      Status = AddPrtEntryFromIrqMap (
+                 Generator,
+                 Uid,
                  DeviceAddress,
-                 IrqMapInfo[PrtIndex].PciInterrupt,
-                 NULL,
-                 IrqMapInfo[PrtIndex].IntcInterrupt.Interrupt,
+                 &IrqMapInfo[PrtIndex],
                  PrtNode
                  );
       if (EFI_ERROR (Status)) {
@@ -1118,6 +1605,25 @@ GeneratePciDevice (
     return Status;
   }
 
+  // ASL: Device (Lxxy) {} for each distinct GSI of the interrupt maps,
+  // ahead of the PCIx device whose _PRTs reference them.
+  if (PcdGetBool (PcdPciInterruptLinkDevices) &&
+      ((PciInfo->InterruptMapToken != CM_NULL_TOKEN) ||
+       (PciInfo->RootPortInfoToken != CM_NULL_TOKEN)))
+  {
+    Status = CollectInterruptLinks (Generator, CfgMgrProtocol, PciInfo);
+    if (EFI_ERROR (Status)) {
+      ASSERT_EFI_ERROR (Status);
+      return Status;
+    }
+
+    Status = GenerateInterruptLinks (Generator, Uid, ScopeNode);
+    if (EFI_ERROR (Status)) {
+      ASSERT_EFI_ERROR (Status);
+      return Status;
+    }
+  }
+
   // Write the name of the PCI device.
   CopyMem (AslName, "PCIx", AML_NAME_SEG_SIZE + 1);
   AslName[AML_NAME_SEG_SIZE - 1] = AsciiFromHex (Uid & 0xF);
@@ -1133,7 +1639,7 @@ GeneratePciDevice (
   }
 
   // Populate the PCIx node with some Id values.
-  Status = GeneratePciDeviceInfo (PciInfo, Uid, PciNode);
+  Status = GeneratePciDeviceInfo (CfgMgrProtocol, PciInfo, Uid, PciNode);
   if (EFI_ERROR (Status)) {
     ASSERT (0);
     return Status;
@@ -1171,8 +1677,10 @@ GeneratePciDevice (
   if (PciInfo->RootPortInfoToken != CM_NULL_TOKEN) {
     // Create root port devices
     Status = GenerateRootPortDevices (
+               Generator,
                CfgMgrProtocol,
                PciInfo,
+               Uid,
                PciNode
                );
     if (EFI_ERROR (Status)) {

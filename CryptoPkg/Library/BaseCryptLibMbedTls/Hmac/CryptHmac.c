@@ -153,7 +153,7 @@ HmacMdDuplicate (
     return FALSE;
   }
 
-  ZeroMem (NewHmacMdContext, sizeof (mbedtls_md_context_t));
+  mbedtls_md_free (NewHmacMdContext);
   mbedtls_md_init (NewHmacMdContext);
   md_info = mbedtls_md_info_from_type (MdType);
   ASSERT (md_info != NULL);
