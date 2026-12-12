@@ -2577,29 +2577,27 @@ EfiBootManagerRefreshAllBootOption (
   }
 
   NvBootOptions = EfiBootManagerGetLoadOptions (&NvBootOptionCount, LoadOptionTypeBoot);
-  if (NvBootOptions == NULL) {
-    goto Exit;
-  }
-
-  //
-  // Remove invalid EFI boot options from NV
-  //
-  for (Index = 0; Index < NvBootOptionCount; Index++) {
-    if (((DevicePathType (NvBootOptions[Index].FilePath) != BBS_DEVICE_PATH) ||
-         (DevicePathSubType (NvBootOptions[Index].FilePath) != BBS_BBS_DP)
-         ) && BmIsAutoCreateBootOption (&NvBootOptions[Index])
-        )
-    {
-      //
-      // Only check those added by BDS
-      // so that the boot options added by end-user or OS installer won't be deleted
-      //
-      if (EfiBootManagerFindLoadOption (&NvBootOptions[Index], BootOptions, BootOptionCount) == -1) {
-        Status = EfiBootManagerDeleteLoadOptionVariable (NvBootOptions[Index].OptionNumber, LoadOptionTypeBoot);
+  if (NvBootOptions != NULL) {
+    //
+    // Remove invalid EFI boot options from NV
+    //
+    for (Index = 0; Index < NvBootOptionCount; Index++) {
+      if (((DevicePathType (NvBootOptions[Index].FilePath) != BBS_DEVICE_PATH) ||
+           (DevicePathSubType (NvBootOptions[Index].FilePath) != BBS_BBS_DP)
+           ) && BmIsAutoCreateBootOption (&NvBootOptions[Index])
+          )
+      {
         //
-        // Deleting variable with current variable implementation shouldn't fail.
+        // Only check those added by BDS
+        // so that the boot options added by end-user or OS installer won't be deleted
         //
-        ASSERT_EFI_ERROR (Status);
+        if (EfiBootManagerFindLoadOption (&NvBootOptions[Index], BootOptions, BootOptionCount) == -1) {
+          Status = EfiBootManagerDeleteLoadOptionVariable (NvBootOptions[Index].OptionNumber, LoadOptionTypeBoot);
+          //
+          // Deleting variable with current variable implementation shouldn't fail.
+          //
+          ASSERT_EFI_ERROR (Status);
+        }
       }
     }
   }
@@ -2607,16 +2605,19 @@ EfiBootManagerRefreshAllBootOption (
   //
   // Add new EFI boot options to NV
   //
-  for (Index = 0; Index < BootOptionCount; Index++) {
-    if (EfiBootManagerFindLoadOption (&BootOptions[Index], NvBootOptions, NvBootOptionCount) == -1) {
-      EfiBootManagerAddLoadOptionVariable (&BootOptions[Index], (UINTN)-1);
-      //
-      // Try best to add the boot options so continue upon failure.
-      //
+  if (BootOptions != NULL) {
+    for (Index = 0; Index < BootOptionCount; Index++) {
+      if ((NvBootOptions == NULL) ||
+          (EfiBootManagerFindLoadOption (&BootOptions[Index], NvBootOptions, NvBootOptionCount) == -1))
+      {
+        EfiBootManagerAddLoadOptionVariable (&BootOptions[Index], (UINTN)-1);
+        //
+        // Try best to add the boot options so continue upon failure.
+        //
+      }
     }
   }
 
-Exit:
   if (BootOptions != NULL) {
     EfiBootManagerFreeLoadOptions (BootOptions, BootOptionCount);
   }
