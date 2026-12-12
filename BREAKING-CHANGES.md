@@ -66,7 +66,7 @@ this change merges.
 
 ##### Breaking Change: Correct misspelled SMBIOS enumerator names
 
-- **Status**: Deprecation Active
+- **Status**: Removed
 - **Tracking Issue**: [tianocore/edk2#13707](https://github.com/tianocore/edk2/issues/13707)
 - **Deprecation Issue**: [tianocore/edk2#13708](https://github.com/tianocore/edk2/issues/13708)
 - **Removal Issue**: [tianocore/edk2#13709](https://github.com/tianocore/edk2/issues/13709)
