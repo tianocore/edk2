@@ -98,7 +98,7 @@ typedef struct {
   EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL    SimpleTextOutput;
   EFI_SIMPLE_TEXT_OUTPUT_MODE        SimpleTextOutputMode;
   TERMINAL_CONSOLE_MODE_DATA         *TerminalConsoleModeData;
-  UINTN                              SerialInTimeOut;
+  UINT32                             SerialInTimeOut; ///< Effective timeout reported by Serial I/O, in microseconds.
   UINT64                             TimerIntervalIn100ns;
   RAW_DATA_FIFO                      *RawFiFo;
   UNICODE_FIFO                       *UnicodeFiFo;
@@ -1454,6 +1454,19 @@ EFIAPI
 KeyNotifyProcessHandler (
   IN  EFI_EVENT  Event,
   IN  VOID       *Context
+  );
+
+/**
+  Calculate the per-character Serial I/O timeout, allowing two frame times.
+
+  @param[in] Mode  Current serial I/O mode, or NULL if unavailable.
+
+  @return Timeout in microseconds, rounded up, or zero to request the device
+          default if the baud rate or framing is unknown.
+**/
+UINT32
+CalculateSerialTimeoutInUs (
+  IN CONST EFI_SERIAL_IO_MODE  *Mode OPTIONAL
   );
 
 /**
