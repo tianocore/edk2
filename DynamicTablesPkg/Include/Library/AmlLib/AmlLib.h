@@ -3,6 +3,7 @@
 
   Copyright (c) 2019 - 2026, Arm Limited. All rights reserved.<BR>
   Copyright (C) 2023 - 2026, Advanced Micro Devices, Inc. All rights reserved.<BR>
+  Copyright (c) 2026, Google LLC. All rights reserved.<BR>
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
@@ -413,6 +414,29 @@ EFIAPI
 AmlDeviceOpUpdateName (
   IN  AML_OBJECT_NODE_HANDLE  DeviceOpNode,
   IN  CONST CHAR8             *NewNameString
+  );
+
+/** Get an integer value defined by a NameOp object node.
+
+  The NameOpNode must contain an integer (Byte/Word/DWord/QWord/Zero/One).
+  AML_ONES_OP is not supported.
+
+  @ingroup UserApis
+
+  @param  [in]  NameOpNode   NameOp object node.
+                             Must have an OpCode=AML_NAME_OP, SubOpCode=0.
+                             NameOp object nodes are defined in ASL
+                             using the "Name ()" function.
+  @param  [out] OutInt       Pointer holding the integer value.
+
+  @retval EFI_SUCCESS             The function completed successfully.
+  @retval EFI_INVALID_PARAMETER   Invalid parameter.
+**/
+EFI_STATUS
+EFIAPI
+AmlNameOpGetInteger (
+  IN  AML_OBJECT_NODE_HANDLE  NameOpNode,
+  OUT UINT64                  *OutInt
   );
 
 /** Update an integer value defined by a NameOp object node.
