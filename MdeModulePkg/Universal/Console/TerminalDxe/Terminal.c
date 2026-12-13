@@ -313,6 +313,41 @@ GetSerialFrameHalfBits (
 }
 
 /**
+  Calculate the per-character Serial I/O timeout, allowing two frame times.
+
+  @param[in] Mode  Current serial I/O mode, or NULL if unavailable.
+
+  @return Timeout in microseconds, rounded up, or zero to request the device
+          default if the baud rate or framing is unknown.
+**/
+UINT32
+CalculateSerialTimeoutInUs (
+  IN CONST EFI_SERIAL_IO_MODE  *Mode OPTIONAL
+  )
+{
+  UINT32  FrameHalfBits;
+  UINT32  Timeout;
+  UINT64  Remainder;
+
+  if ((Mode == NULL) || (Mode->BaudRate == 0)) {
+    return 0;
+  }
+
+  FrameHalfBits = GetSerialFrameHalfBits (Mode);
+  if (FrameHalfBits == 0) {
+    return 0;
+  }
+
+  // Two frames contain FrameHalfBits whole bit periods.
+  Timeout = (UINT32)DivU64x64Remainder (FrameHalfBits * 1000000U, Mode->BaudRate, &Remainder);
+  if (Remainder != 0) {
+    Timeout++;
+  }
+
+  return Timeout;
+}
+
+/**
   Calculate the time to fill half the serial receive FIFO. KEYBOARD_TIMER_INTERVAL
   is returned if the mode is invalid, or the frame size is undetermined, or the
   calculated interval exceeds KEYBOARD_TIMER_INTERVAL.
@@ -581,7 +616,6 @@ TerminalDriverBindingStart (
   EFI_DEVICE_PATH_PROTOCOL             *Vendor;
   EFI_HANDLE                           SerialIoHandle;
   EFI_SERIAL_IO_MODE                   *Mode;
-  UINTN                                SerialInTimeOut;
   TERMINAL_DEV                         *TerminalDevice;
   UINT8                                TerminalType;
   EFI_OPEN_PROTOCOL_INFORMATION_ENTRY  *OpenInfoBuffer;
@@ -816,18 +850,12 @@ TerminalDriverBindingStart (
   //
   // Set the timeout value of serial buffer for keystroke response performance issue
   //
-  Mode = TerminalDevice->SerialIo->Mode;
-
-  SerialInTimeOut = 0;
-  if (Mode->BaudRate != 0) {
-    SerialInTimeOut = (1 + Mode->DataBits + Mode->StopBits) * 2 * 1000000 / (UINTN)Mode->BaudRate;
-  }
-
+  Mode   = TerminalDevice->SerialIo->Mode;
   Status = TerminalDevice->SerialIo->SetAttributes (
                                        TerminalDevice->SerialIo,
                                        Mode->BaudRate,
                                        Mode->ReceiveFifoDepth,
-                                       (UINT32)SerialInTimeOut,
+                                       CalculateSerialTimeoutInUs (Mode),
                                        (EFI_PARITY_TYPE)(Mode->Parity),
                                        (UINT8)Mode->DataBits,
                                        (EFI_STOP_BITS_TYPE)(Mode->StopBits)
@@ -842,7 +870,7 @@ TerminalDriverBindingStart (
     //
     TerminalDevice->SerialInTimeOut = 0;
   } else {
-    TerminalDevice->SerialInTimeOut = SerialInTimeOut;
+    TerminalDevice->SerialInTimeOut = Mode->Timeout;
   }
 
   SimpleTextOutput = &TerminalDevice->SimpleTextOutput;
