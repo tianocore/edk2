@@ -60,7 +60,7 @@
 #string STR_DBLK_HEADER           #language en-US "LBA %016LX Size %08x bytes BlkIo %0x\r\n"
 
 #string STR_COMP_HEADER           #language en-US "Compare %s to %s.\r\n"
-#string STR_COMP_DIFFERENCE_POINT #language en-US "Difference #% 2u:\r\n"
+#string STR_COMP_DIFFERENCE_POINT #language en-US "Difference #% 2lu:\r\n"
 #string STR_COMP_END_OF_FILE      #language en-US " <EOF>"
 
 #string STR_COMP_FOOTER_FAIL      #language en-US "[difference(s) encountered] \r\n"
