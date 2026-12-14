@@ -551,7 +551,9 @@ Pkcs7GetSignedData (
 
   while (CertNum--) {
     if (CertNum == 0) {
+      mbedtls_free (LastCert->next);
       LastCert->next = NULL;
+      MoreCert       = NULL;
       break;
     } else {
       LastCert = LastCert->next;
@@ -1082,7 +1084,6 @@ Pkcs7Verify (
   MbedtlsPkcs7      Pkcs7;
   INT32             Ret;
   mbedtls_x509_crt  Crt;
-  mbedtls_x509_crt  *TempCrt;
 
   //
   // Check input parameters.
@@ -1120,9 +1121,11 @@ Cleanup:
     mbedtls_x509_crt_free (&Crt);
   }
 
-  if (Pkcs7.SignedData.Certificates.next != NULL) {
-    TempCrt = Pkcs7.SignedData.Certificates.next;
-    mbedtls_x509_crt_free (TempCrt);
+  mbedtls_x509_crt_free (&Pkcs7.SignedData.Certificates);
+  mbedtls_asn1_free_named_data_list_shallow (Pkcs7.SignedData.SignerInfos.Issuer.next);
+
+  if (!Wrapped) {
+    FreePool (WrapData);
   }
 
   return Status;
