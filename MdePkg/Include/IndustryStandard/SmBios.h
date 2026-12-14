@@ -3118,7 +3118,7 @@ typedef enum {
 typedef enum {
   FirmwareIdFormatTypeFreeForm     = 0x00,
   FirmwareIdFormatTypeUuid         = 0x01,
-  FirmwareIdFormatTypeReserved     = 0x04,  /// 0x04 - 0x7F are reserved
+  FirmwareIdFormatTypeReserved     = 0x02,  /// 0x02 - 0x7F are reserved
   InventoryFirmwareIdFormatTypeOem = 0x80   /// 0x80 - 0xFF are BIOS Vendor/OEM-specific
 } FIRMWARE_INVENTORY_FIRMWARE_ID_FORMAT_TYPE;
 
