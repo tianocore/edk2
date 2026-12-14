@@ -1737,7 +1737,6 @@ ShellCommandUpdateMapping (
   SHELL_FREE_NON_NULL (HandleList);
   SHELL_FREE_NON_NULL (DevicePathList);
 
-  HandleList = NULL;
   return (Status);
 }
 
