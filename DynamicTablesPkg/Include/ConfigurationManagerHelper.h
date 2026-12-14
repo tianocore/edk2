@@ -70,6 +70,7 @@ Get##CmObjectId (                                                             \
       ));                                                                     \
     goto error_handler;                                                       \
   }                                                                           \
+  *List = NULL;                                                               \
   Status = CfgMgrProtocol->GetObject (                                        \
                              CfgMgrProtocol,                                  \
                              CREATE_CM_OBJECT_ID (                            \

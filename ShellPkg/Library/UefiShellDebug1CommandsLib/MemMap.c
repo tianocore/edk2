@@ -321,7 +321,9 @@ ParseMemoryDescriptors (
   // Free the memory list.
   //
   for (Link = GetFirstNode (&MemoryList); !IsNull (&MemoryList, Link); ) {
-    Link = RemoveEntryList (Link);
+    Entry = BASE_CR (Link, MEMORY_LENGTH_ENTRY, Link);
+    Link  = RemoveEntryList (Link);
+    FreePool (Entry);
   }
 
   return SHELL_SUCCESS;
