@@ -1674,6 +1674,7 @@ ShellCommandUpdateMapping (
   //
   DevicePathList = AllocateZeroPool (sizeof (EFI_DEVICE_PATH_PROTOCOL *) * Count);
   if (DevicePathList == NULL) {
+    SHELL_FREE_NON_NULL (HandleList);
     return (EFI_OUT_OF_RESOURCES);
   }
 
