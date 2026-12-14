@@ -1986,9 +1986,7 @@ EfiShellExecute (
     FreePool (Temp);
   }
 
-  if (DevPath != NULL) {
-    Temp = ConvertDevicePathToText (DevPath, TRUE, TRUE);
-  }
+  Temp = ConvertDevicePathToText (DevPath, TRUE, TRUE);
 
   if (Temp != NULL) {
     FreePool (Temp);
