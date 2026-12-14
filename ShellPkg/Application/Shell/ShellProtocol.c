@@ -1998,7 +1998,6 @@ EfiShellExecute (
 
   Temp = NULL;
   Size = 0;
-  ASSERT ((Temp == NULL && Size == 0) || (Temp != NULL));
   StrnCatGrow (&Temp, &Size, L"Shell.efi -exit ", 0);
   StrnCatGrow (&Temp, &Size, CommandLine, 0);
 
