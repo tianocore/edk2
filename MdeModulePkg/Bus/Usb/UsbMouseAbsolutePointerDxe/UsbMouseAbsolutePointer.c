@@ -599,8 +599,20 @@ InitializeUsbMouseDevice (
   // This algorithm is based on the fact that the HID descriptor shall be interleaved
   // between the interface and endpoint descriptors for HID interfaces.
   //
-  while (Total < ConfigDesc.TotalLength) {
-    if (Head->Type == USB_DESC_TYPE_INTERFACE) {
+  while (Total + sizeof (USB_DESC_HEAD) <= (UINTN)ConfigDesc.TotalLength) {
+    //
+    // A descriptor has to carry at least its own header and has to fit in the
+    // bytes that were fetched for this configuration.
+    //
+    if ((Head->Len < sizeof (USB_DESC_HEAD)) ||
+        (Total + Head->Len > ConfigDesc.TotalLength))
+    {
+      break;
+    }
+
+    if ((Head->Type == USB_DESC_TYPE_INTERFACE) &&
+        (Head->Len >= sizeof (USB_INTERFACE_DESCRIPTOR)))
+    {
       if ((((USB_INTERFACE_DESCRIPTOR *)Head)->InterfaceNumber == UsbMouseAbsolutePointerDev->InterfaceDescriptor.InterfaceNumber) &&
           (((USB_INTERFACE_DESCRIPTOR *)Head)->AlternateSetting == UsbMouseAbsolutePointerDev->InterfaceDescriptor.AlternateSetting))
       {
@@ -612,7 +624,9 @@ InitializeUsbMouseDevice (
       break;
     }
 
-    if (Start && (Head->Type == USB_DESC_TYPE_HID)) {
+    if (Start && (Head->Type == USB_DESC_TYPE_HID) &&
+        (Head->Len >= sizeof (EFI_USB_HID_DESCRIPTOR)))
+    {
       MouseHidDesc = (EFI_USB_HID_DESCRIPTOR *)Head;
       break;
     }
