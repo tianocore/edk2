@@ -103,8 +103,11 @@ typedef struct {
   @param List          A list to hold all pairs of <Type, NumberOfPages>.
   @param Type          Memory type.
   @param NumberOfPages Number of pages.
+
+  @retval EFI_SUCCESS  The length was added successfully.
+  @retval EFI_OUT_OF_RESOURCES The memory length entry could not be allocated.
 **/
-VOID
+EFI_STATUS
 AddMemoryLength (
   LIST_ENTRY  *List,
   UINT32      Type,
@@ -136,7 +139,7 @@ AddMemoryLength (
     //
     NewEntry = AllocatePool (sizeof (*NewEntry));
     if (NewEntry == NULL) {
-      return;
+      return EFI_OUT_OF_RESOURCES;
     }
 
     NewEntry->Type          = Type;
@@ -145,6 +148,7 @@ AddMemoryLength (
   }
 
   NewEntry->NumberOfPages += NumberOfPages;
+  return EFI_SUCCESS;
 }
 
 /** Parse Memory Descriptors
@@ -172,7 +176,10 @@ ParseMemoryDescriptors (
   LIST_ENTRY              MemoryList;
   LIST_ENTRY              *Link;
   MEMORY_LENGTH_ENTRY     *Entry;
+  EFI_STATUS              Status;
+  SHELL_STATUS            ShellStatus;
 
+  ShellStatus = SHELL_SUCCESS;
   InitializeListHead (&MemoryList);
 
   TotalPages = 0;
@@ -222,10 +229,14 @@ ParseMemoryDescriptors (
           Walker->NumberOfPages,
           Walker->Attribute
           );
+        Status = AddMemoryLength (&MemoryList, Walker->Type, Walker->NumberOfPages);
+        if (EFI_ERROR (Status)) {
+          ShellStatus = SHELL_OUT_OF_RESOURCES;
+          goto Cleanup;
+        }
       }
 
       TotalPages += Walker->NumberOfPages;
-      AddMemoryLength (&MemoryList, Walker->Type, Walker->NumberOfPages);
     }
   }
 
@@ -317,6 +328,7 @@ ParseMemoryDescriptors (
       );
   }
 
+Cleanup:
   //
   // Free the memory list.
   //
@@ -326,7 +338,7 @@ ParseMemoryDescriptors (
     FreePool (Entry);
   }
 
-  return SHELL_SUCCESS;
+  return ShellStatus;
 }
 
 /** Main function of the 'MemMap' command.
@@ -383,7 +395,10 @@ MainCmdMemMap (
       ShellPrintHiiDefaultEx (STRING_TOKEN (STR_GEN_SFO_HEADER), gShellDebug1HiiHandle, L"memmap");
     }
 
-    ParseMemoryDescriptors (Descriptors, Size, ItemSize, Sfo);
+    ShellStatus = ParseMemoryDescriptors (Descriptors, Size, ItemSize, Sfo);
+    if (ShellStatus == SHELL_OUT_OF_RESOURCES) {
+      ShellPrintHiiDefaultEx (STRING_TOKEN (STR_GEN_OUT_MEM), gShellDebug1HiiHandle, L"memmap");
+    }
   }
 
   if (Descriptors != NULL) {
