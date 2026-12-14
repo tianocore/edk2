@@ -188,7 +188,8 @@ BuildResourceDescriptorHob (
   @param  ResourceCapabilities       The resource capabilities of the memory described by this HOB.
   @param  PhysicalStart              The 64 bit physical address of memory described by this HOB.
   @param  ResourceLength             The length of the memory described by this HOB in bytes.
-  @param  ResourceMemoryAttributes   The memory attribute for the memory described by this HOB.
+  @param  ResourceMemoryAttributes   The EFI_MEMORY_* attributes from the UEFI specification
+                                     that should be applied to the resource region.
   @param  OwnerGuid                  GUID for the owner of this resource.
 
 **/
