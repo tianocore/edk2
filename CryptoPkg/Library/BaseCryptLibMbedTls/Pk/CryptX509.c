@@ -158,6 +158,7 @@ X509ConstructCertificateStackV (
 
     CertSize = VA_ARG (Args, UINTN);
     if (CertSize == 0) {
+      Ret = -1;
       break;
     }
 
@@ -252,6 +253,7 @@ X509StackFree (
   }
 
   mbedtls_x509_crt_free (X509Stack);
+  FreePool (X509Stack);
 }
 
 /**

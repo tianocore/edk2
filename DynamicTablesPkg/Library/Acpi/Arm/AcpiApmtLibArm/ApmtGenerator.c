@@ -731,9 +731,9 @@ BuildApmtTable (
   *Table      = NULL;
   Identifiers = NULL;
 
-  mPpttPresent = CheckAcpiTablePresent (CfgMgrProtocol, EStdAcpiTableIdPptt);
-  mSratPresent = CheckAcpiTablePresent (CfgMgrProtocol, EStdAcpiTableIdSrat);
-  mIortPresent = CheckAcpiTablePresent (CfgMgrProtocol, EStdAcpiTableIdIort);
+  mPpttPresent = CheckAcpiTablePresent (CfgMgrProtocol, EStdAcpiTableIdPptt, NULL);
+  mSratPresent = CheckAcpiTablePresent (CfgMgrProtocol, EStdAcpiTableIdSrat, NULL);
+  mIortPresent = CheckAcpiTablePresent (CfgMgrProtocol, EStdAcpiTableIdIort, NULL);
 
   if (!mPpttPresent) {
     DEBUG ((
