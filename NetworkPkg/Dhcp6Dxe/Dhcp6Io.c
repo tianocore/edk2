@@ -511,6 +511,30 @@ Dhcp6CallbackUser (
 }
 
 /**
+  Return the option-len field of an option.
+
+  Dhcp6SeekOption() and Dhcp6SeekPacketOption() return only an option whose
+  header and declared data lie inside the searched buffer, so the field can be
+  read. The caller must still check that the declared length is large enough
+  for the fixed-size data it reads.
+
+  @param[in]  Option          The pointer to the first octet of the option.
+
+  @return The option-len field in host byte order.
+
+**/
+STATIC
+UINT16
+Dhcp6GetOptionLen (
+  IN UINT8  *Option
+  )
+{
+  ASSERT (Option != NULL);
+
+  return NTOHS (ReadUnaligned16 ((UINT16 *)DHCP6_OFFSET_OF_OPT_LEN (Option)));
+}
+
+/**
   Update Ia according to the new reply message.
 
   @param[in, out]  Instance        The pointer to the Dhcp6 instance.
@@ -539,6 +563,14 @@ Dhcp6UpdateIaInfo (
   T2 = 0;
 
   if (Instance->Config == NULL) {
+    return EFI_DEVICE_ERROR;
+  }
+
+  //
+  // The packet may have been replaced by a user callback, so check that its
+  // length fits in its buffer before the options field is walked.
+  //
+  if (!Dhcp6IsValidPacketLength (Packet)) {
     return EFI_DEVICE_ERROR;
   }
 
@@ -670,6 +702,13 @@ Dhcp6UpdateIaInfo (
   Option  = Dhcp6SeekOption (IaInnerOpt, IaInnerLen, Dhcp6OptStatusCode);
 
   if (Option != NULL) {
+    //
+    // RFC 8415 Section 21.13: the option data starts with a 2-octet status code.
+    //
+    if ((UINTN)Dhcp6GetOptionLen (Option) < sizeof (UINT16)) {
+      return EFI_DEVICE_ERROR;
+    }
+
     StsCode = NTOHS (ReadUnaligned16 ((UINT16 *)(DHCP6_OFFSET_OF_STATUS_CODE (Option))));
     if (StsCode != Dhcp6StsSuccess) {
       return EFI_DEVICE_ERROR;
@@ -796,6 +835,138 @@ Dhcp6SeekInnerOptionSafe (
 }
 
 /**
+  Verify that a DHCPv6 option lies entirely within the packet that contains
+  it, and return the option data length.
+
+  @param[in]  Packet          The pointer to the packet that contains Option.
+  @param[in]  Option          The pointer to the first octet of the option.
+  @param[out] OptLen          The option data length in host byte order.
+
+  @retval EFI_SUCCESS            The option is within the packet. OptLen is updated.
+  @retval EFI_INVALID_PARAMETER  Packet, Option or OptLen is NULL.
+  @retval EFI_DEVICE_ERROR       The packet length is inconsistent, or the
+                                 option header or data is outside the packet.
+**/
+EFI_STATUS
+Dhcp6GetValidatedOptionLen (
+  IN  EFI_DHCP6_PACKET  *Packet,
+  IN  UINT8             *Option,
+  OUT UINT16            *OptLen
+  )
+{
+  UINTN   PacketStart;
+  UINTN   OptionStart;
+  UINTN   Offset;
+  UINTN   Remaining;
+  UINT16  DataLen;
+
+  if ((Packet == NULL) || (Option == NULL) || (OptLen == NULL)) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  //
+  // Packet->Length counts from the first octet of the DHCPv6 header and must
+  // not exceed the buffer described by Packet->Size. A packet supplied by a
+  // user callback is not guaranteed to satisfy this.
+  //
+  if ((Packet->Size < OFFSET_OF (EFI_DHCP6_PACKET, Dhcp6)) ||
+      (Packet->Length > Packet->Size - OFFSET_OF (EFI_DHCP6_PACKET, Dhcp6)))
+  {
+    return EFI_DEVICE_ERROR;
+  }
+
+  //
+  // Compare addresses as integers so that an Option pointer that does not
+  // point into Packet is rejected without relational pointer comparison.
+  // Subtraction is used so that the comparisons cannot overflow.
+  //
+  PacketStart = (UINTN)&Packet->Dhcp6;
+  OptionStart = (UINTN)Option;
+
+  if (OptionStart < PacketStart) {
+    return EFI_DEVICE_ERROR;
+  }
+
+  Offset = OptionStart - PacketStart;
+  if (Offset >= Packet->Length) {
+    return EFI_DEVICE_ERROR;
+  }
+
+  //
+  // The option header must be present before the length can be read.
+  //
+  Remaining = Packet->Length - Offset;
+  if (Remaining < DHCP6_SIZE_OF_COMBINED_CODE_AND_LEN) {
+    return EFI_DEVICE_ERROR;
+  }
+
+  //
+  // An option may start at any offset, so read the length unaligned.
+  //
+  DataLen = NTOHS (ReadUnaligned16 ((UINT16 *)DHCP6_OFFSET_OF_OPT_LEN (Option)));
+  if ((Remaining - DHCP6_SIZE_OF_COMBINED_CODE_AND_LEN) < DataLen) {
+    return EFI_DEVICE_ERROR;
+  }
+
+  *OptLen = DataLen;
+
+  return EFI_SUCCESS;
+}
+
+/**
+  Validate a Server Identifier option and return a pointer to its DUID.
+
+  @param[in]  Packet          The pointer to the packet that contains Option.
+  @param[in]  Option          The pointer to the first octet of the Server
+                              Identifier option.
+  @param[out] ServerId        The pointer to the DUID within Packet. The
+                              Length field is in network byte order and may
+                              be unaligned.
+
+  @retval EFI_SUCCESS            The option is valid. ServerId is updated.
+  @retval EFI_INVALID_PARAMETER  Packet, Option or ServerId is NULL.
+  @retval EFI_DEVICE_ERROR       The option is outside the packet or the DUID
+                                 length is outside the RFC 8415 bounds.
+**/
+EFI_STATUS
+Dhcp6GetValidatedServerId (
+  IN  EFI_DHCP6_PACKET  *Packet,
+  IN  UINT8             *Option,
+  OUT EFI_DHCP6_DUID    **ServerId
+  )
+{
+  EFI_STATUS  Status;
+  UINT16      DuidLen;
+
+  if ((Packet == NULL) || (Option == NULL) || (ServerId == NULL)) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  *ServerId = NULL;
+
+  Status = Dhcp6GetValidatedOptionLen (Packet, Option, &DuidLen);
+  if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_WARN, "%a: ServerId option is outside the packet: %r\n", __func__, Status));
+    return Status;
+  }
+
+  //
+  // RFC 8415 Section 11.1 and 21.3: the option data is a DUID of 3 to 130 octets.
+  //
+  if ((DuidLen < DHCP6_MIN_SIZE_OF_DUID) || (DuidLen > DHCP6_MAX_SIZE_OF_DUID)) {
+    DEBUG ((DEBUG_WARN, "%a: ServerId DUID length %u is out of range\n", __func__, DuidLen));
+    return EFI_DEVICE_ERROR;
+  }
+
+  //
+  // EFI_DHCP6_DUID overlays the option-len and option-data fields.
+  //
+  *ServerId = (EFI_DHCP6_DUID *)DHCP6_OFFSET_OF_OPT_LEN (Option);
+
+  return EFI_SUCCESS;
+}
+
+/**
   Seek StatusCode Option in package. A Status Code option may appear in the
   options field of a DHCP message and/or in the options field of another option.
   See details in section 22.13, RFC3315.
@@ -805,7 +976,14 @@ Dhcp6SeekInnerOptionSafe (
   @param[out]      Option          The pointer to status code option.
 
   @retval EFI_SUCCESS              Seek status code option successfully.
-  @retval EFI_DEVICE_ERROR         An unexpected error.
+  @retval EFI_DEVICE_ERROR         An unexpected error. If *Option is not NULL,
+                                   it is a Status Code option with a status
+                                   other than Success. If *Option is NULL, the
+                                   packet length does not fit in its buffer,
+                                   the IA option is malformed, or a Status Code
+                                   option is shorter than its 2-octet status
+                                   code (RFC 8415 Section 21.13), and the
+                                   message is invalid.
 
 **/
 EFI_STATUS
@@ -820,6 +998,15 @@ Dhcp6SeekStsOption (
   UINT16  StsCode;
   UINT32  OptionLen;
 
+  //
+  // The packet may have been replaced by a user callback, so check that its
+  // length fits in its buffer before the options field is walked.
+  //
+  if (!Dhcp6IsValidPacketLength (Packet)) {
+    *Option = NULL;
+    return EFI_DEVICE_ERROR;
+  }
+
   // OptionLen is the length of the Options excluding the DHCP header.
   // Length of the EFI_DHCP6_PACKET from the first byte of the Header field to the last
   // byte of the Option[] field.
@@ -829,13 +1016,18 @@ Dhcp6SeekStsOption (
   // Seek StatusCode option directly in DHCP message body. That is, search in
   // non-encapsulated option fields.
   //
-  *Option = Dhcp6SeekOption (
-              Packet->Dhcp6.Option,
-              OptionLen,
-              Dhcp6OptStatusCode
-              );
+  *Option = Dhcp6SeekPacketOption (Packet, Dhcp6OptStatusCode);
 
   if (*Option != NULL) {
+    //
+    // RFC 8415 Section 21.13: the option data starts with a 2-octet status
+    // code. A shorter option is malformed.
+    //
+    if ((UINTN)Dhcp6GetOptionLen (*Option) < sizeof (UINT16)) {
+      *Option = NULL;
+      return EFI_DEVICE_ERROR;
+    }
+
     StsCode = NTOHS (ReadUnaligned16 ((UINT16 *)(DHCP6_OFFSET_OF_STATUS_CODE (*Option))));
     if (StsCode != Dhcp6StsSuccess) {
       return EFI_DEVICE_ERROR;
@@ -883,6 +1075,11 @@ Dhcp6SeekStsOption (
           )
         ))
   {
+    //
+    // The IA option is malformed. Do not return it, so that no caller reads
+    // its data as a status code.
+    //
+    *Option = NULL;
     return EFI_DEVICE_ERROR;
   }
 
@@ -907,6 +1104,11 @@ Dhcp6SeekStsOption (
   //
   *Option = Dhcp6SeekOption (IaInnerOpt, IaInnerLen, Dhcp6OptStatusCode);
   if (*Option != NULL) {
+    if ((UINTN)Dhcp6GetOptionLen (*Option) < sizeof (UINT16)) {
+      *Option = NULL;
+      return EFI_DEVICE_ERROR;
+    }
+
     StsCode = NTOHS (ReadUnaligned16 ((UINT16 *)((DHCP6_OFFSET_OF_STATUS_CODE (*Option)))));
     if (StsCode != Dhcp6StsSuccess) {
       return EFI_DEVICE_ERROR;
@@ -1226,16 +1428,19 @@ Dhcp6SendRequestMsg (
   //
   // Get the server Id from the selected advertisement message.
   //
-  Option = Dhcp6SeekOption (
-             Instance->AdSelect->Dhcp6.Option,
-             Instance->AdSelect->Length - sizeof (EFI_DHCP6_HEADER),
-             Dhcp6OptServerId
-             );
+  Option = Dhcp6SeekPacketOption (Instance->AdSelect, Dhcp6OptServerId);
   if (Option == NULL) {
     return EFI_DEVICE_ERROR;
   }
 
-  ServerId = (EFI_DHCP6_DUID *)(Option + 2);
+  //
+  // The stored packet may have been replaced by a user callback after it was
+  // received, so validate the ServerId option again before using it.
+  //
+  Status = Dhcp6GetValidatedServerId (Instance->AdSelect, Option, &ServerId);
+  if (EFI_ERROR (Status)) {
+    return EFI_DEVICE_ERROR;
+  }
 
   //
   // Calculate the added length of customized option list.
@@ -1290,7 +1495,7 @@ Dhcp6SendRequestMsg (
              Packet,
              &Cursor,
              HTONS (Dhcp6OptServerId),
-             ServerId->Length,
+             ReadUnaligned16 (&ServerId->Length),
              ServerId->Duid
              );
   if (EFI_ERROR (Status)) {
@@ -1410,19 +1615,19 @@ Dhcp6SendDeclineMsg (
   //
   // Get the server Id from the last reply message.
   //
-  Option = Dhcp6SeekOption (
-             LastReply->Dhcp6.Option,
-             LastReply->Length - sizeof (EFI_DHCP6_HEADER),
-             Dhcp6OptServerId
-             );
+  Option = Dhcp6SeekPacketOption (LastReply, Dhcp6OptServerId);
   if (Option == NULL) {
     return EFI_DEVICE_ERROR;
   }
 
   //
-  // EFI_DHCP6_DUID contains a length field of 2 bytes.
+  // The stored packet may have been replaced by a user callback after it was
+  // received, so validate the ServerId option again before using it.
   //
-  ServerId = (EFI_DHCP6_DUID *)(Option + 2);
+  Status = Dhcp6GetValidatedServerId (LastReply, Option, &ServerId);
+  if (EFI_ERROR (Status)) {
+    return EFI_DEVICE_ERROR;
+  }
 
   //
   // Create the Dhcp6 packet and initialize common fields.
@@ -1469,7 +1674,7 @@ Dhcp6SendDeclineMsg (
              Packet,
              &Cursor,
              HTONS (Dhcp6OptServerId),
-             ServerId->Length,
+             ReadUnaligned16 (&ServerId->Length),
              ServerId->Duid
              );
   if (EFI_ERROR (Status)) {
@@ -1569,16 +1774,19 @@ Dhcp6SendReleaseMsg (
   //
   // Get the server Id from the last reply message.
   //
-  Option = Dhcp6SeekOption (
-             LastReply->Dhcp6.Option,
-             LastReply->Length - sizeof (EFI_DHCP6_HEADER),
-             Dhcp6OptServerId
-             );
+  Option = Dhcp6SeekPacketOption (LastReply, Dhcp6OptServerId);
   if (Option == NULL) {
     return EFI_DEVICE_ERROR;
   }
 
-  ServerId = (EFI_DHCP6_DUID *)(Option + 2);
+  //
+  // The stored packet may have been replaced by a user callback after it was
+  // received, so validate the ServerId option again before using it.
+  //
+  Status = Dhcp6GetValidatedServerId (LastReply, Option, &ServerId);
+  if (EFI_ERROR (Status)) {
+    return EFI_DEVICE_ERROR;
+  }
 
   //
   // Create the Dhcp6 packet and initialize common fields.
@@ -1618,7 +1826,7 @@ Dhcp6SendReleaseMsg (
              Packet,
              &Cursor,
              HTONS (Dhcp6OptServerId),
-             ServerId->Length,
+             ReadUnaligned16 (&ServerId->Length),
              ServerId->Duid
              );
   if (EFI_ERROR (Status)) {
@@ -1794,23 +2002,27 @@ Dhcp6SendRenewRebindMsg (
     LastReply = Instance->IaCb.Ia->ReplyPacket;
     ASSERT (LastReply);
 
-    Option = Dhcp6SeekOption (
-               LastReply->Dhcp6.Option,
-               LastReply->Length - sizeof (EFI_DHCP6_HEADER),
-               Dhcp6OptServerId
-               );
+    Option = Dhcp6SeekPacketOption (LastReply, Dhcp6OptServerId);
     if (Option == NULL) {
       Status = EFI_DEVICE_ERROR;
       goto ON_ERROR;
     }
 
-    ServerId = (EFI_DHCP6_DUID *)(Option + 2);
+    //
+    // The stored packet may have been replaced by a user callback after it
+    // was received, so validate the ServerId option again before using it.
+    //
+    Status = Dhcp6GetValidatedServerId (LastReply, Option, &ServerId);
+    if (EFI_ERROR (Status)) {
+      Status = EFI_DEVICE_ERROR;
+      goto ON_ERROR;
+    }
 
     Status = Dhcp6AppendOption (
                Packet,
                &Cursor,
                HTONS (Dhcp6OptServerId),
-               ServerId->Length,
+               ReadUnaligned16 (&ServerId->Length),
                ServerId->Duid
                );
     if (EFI_ERROR (Status)) {
@@ -2327,11 +2539,7 @@ Dhcp6HandleReplyMsg (
   // response to the request message.
   // See details in the section-17.1.4 of rfc-3315.
   //
-  Option = Dhcp6SeekOption (
-             Packet->Dhcp6.Option,
-             Packet->Length - sizeof (EFI_DHCP6_HEADER),
-             Dhcp6OptRapidCommit
-             );
+  Option = Dhcp6SeekPacketOption (Packet, Dhcp6OptRapidCommit);
 
   if (((Option != NULL) && !Instance->Config->RapidCommit) || ((Option == NULL) && Instance->Config->RapidCommit)) {
     return EFI_DEVICE_ERROR;
@@ -2346,9 +2554,12 @@ Dhcp6HandleReplyMsg (
       (Instance->IaCb.Ia->State == Dhcp6Rebinding)
       )
   {
+    //
+    // Seek only within the options field, which excludes the message header.
+    //
     Option = Dhcp6SeekIaOption (
                Packet->Dhcp6.Option,
-               Packet->Length,
+               Packet->Length - sizeof (Packet->Dhcp6.Header),
                &Instance->Config->IaDescriptor
                );
     if (Option == NULL) {
@@ -2473,7 +2684,10 @@ Dhcp6HandleReplyMsg (
     goto ON_EXIT;
   } else if (Option != NULL) {
     //
-    // Any error status code option is found.
+    // Any error status code option is found. On error, Dhcp6SeekStsOption()
+    // returns only a Status Code option that holds the 2-octet status code.
+    // For a malformed Status Code or IA option, or a packet length that does
+    // not fit in its buffer, it sets Option to NULL, so the Reply is ignored.
     //
     StsCode = NTOHS (ReadUnaligned16 ((UINT16 *)((DHCP6_OFFSET_OF_STATUS_CODE (Option)))));
     switch (StsCode) {
@@ -2562,8 +2776,19 @@ ON_EXIT:
   @param[in]  AdSelect        The pointer to the selected Dhcp6 advertisement message.
 
   @retval EFI_SUCCESS           Selected the right advertisement message successfully.
+  @retval EFI_NOT_READY         The selected advertisement message is invalid,
+                                or it has no usable IA (RFC 8415 Section
+                                18.2.9). It was discarded and the Solicit
+                                retransmission is still active. This status is
+                                returned only in this case.
   @retval EFI_OUT_OF_RESOURCES  Required system resources could not be allocated.
-  @retval Others                Failed to select the advertise message.
+                                If the Solicit was already dequeued, the session
+                                has been cleaned up.
+  @retval EFI_DEVICE_ERROR      No Solicit is outstanding. The advertisement
+                                was not processed.
+  @retval Others                Failed to select the advertise message. If the
+                                Solicit was already dequeued, the session has
+                                been cleaned up.
 
 **/
 EFI_STATUS
@@ -2572,29 +2797,113 @@ Dhcp6SelectAdvertiseMsg (
   IN EFI_DHCP6_PACKET  *AdSelect
   )
 {
-  EFI_STATUS  Status;
-  UINT8       *Option;
+  EFI_STATUS      Status;
+  UINT8           *Option;
+  EFI_DHCP6_DUID  *ServerId;
+  LIST_ENTRY      *Entry;
+  DHCP6_TX_CB     *TxCb;
+  UINT32          SolicitXid;
+  BOOLEAN         SolicitFound;
 
   ASSERT (AdSelect != NULL);
 
   //
+  // Take the transaction ID from the outstanding Solicit, not from the
+  // advertisement. The cached advertisement may be a packet supplied by the
+  // Dhcp6RcvdAdvertise callback, and the Dhcp6SelectAdvertise callback below
+  // may replace it again, so neither carries a trusted transaction ID. The
+  // advertisement must match the value the client used in its Solicit
+  // (RFC 8415 Sections 16.1 and 16.3). Record it before the callback runs.
+  //
+  SolicitXid   = 0;
+  SolicitFound = FALSE;
+  NET_LIST_FOR_EACH (Entry, &Instance->TxList) {
+    TxCb = NET_LIST_USER_STRUCT (Entry, DHCP6_TX_CB, Link);
+    if ((TxCb->TxPacket != NULL) &&
+        (TxCb->TxPacket->Dhcp6.Header.MessageType == Dhcp6MsgSolicit))
+    {
+      SolicitXid   = TxCb->Xid;
+      SolicitFound = TRUE;
+      break;
+    }
+  }
+
+  if (!SolicitFound) {
+    //
+    // No Solicit is outstanding, so there is nothing to select for. Do not
+    // return EFI_NOT_READY, which means that the advertisement was discarded.
+    //
+    return EFI_DEVICE_ERROR;
+  }
+
+  //
   // Callback to user with the selected advertisement packet, and the user
-  // might overwrite it.
+  // might overwrite it. The callback frees the original packet when it
+  // replaces it, so record the current packet before checking the status.
   //
   Status = Dhcp6CallbackUser (Instance, Dhcp6SelectAdvertise, &AdSelect);
 
+  Instance->AdSelect = AdSelect;
+
   if (EFI_ERROR (Status)) {
+    //
+    // EFI_NOT_READY from this function means that the advertisement was
+    // discarded. Report EFI_NOT_READY from the callback as EFI_DEVICE_ERROR,
+    // so that the caller keeps its existing handling of a callback failure.
+    //
+    if (Status == EFI_NOT_READY) {
+      Status = EFI_DEVICE_ERROR;
+    }
+
     return Status;
   }
 
-  Instance->AdSelect = AdSelect;
+  //
+  // RFC 8415 Section 16.3: the client must discard an Advertise without a
+  // valid Server Identifier, or whose transaction ID does not match the
+  // value the client used in its Solicit. The packet may have been replaced
+  // by the Dhcp6RcvdAdvertise callback or by the Dhcp6SelectAdvertise
+  // callback above, so check it here, before the Solicit is dequeued.
+  //
+  Option = NULL;
+  if (AdSelect->Dhcp6.Header.TransactionId == SolicitXid) {
+    Option = Dhcp6SeekPacketOption (AdSelect, Dhcp6OptServerId);
+  }
+
+  if ((Option == NULL) || EFI_ERROR (Dhcp6GetValidatedServerId (AdSelect, Option, &ServerId))) {
+    goto ON_DISCARD;
+  }
+
+  //
+  // Update the information of the Ia by the selected advertisement message.
+  // RFC 8415 Section 18.2.9: the client must ignore an Advertise that
+  // contains no addresses. An IA_NA with T1 greater than T2 is discarded
+  // (RFC 8415 Section 21.4), which also leaves no addresses. Do this before
+  // the Solicit is dequeued, so that such an advertisement is discarded and
+  // the Solicit continues. Dhcp6UpdateIaInfo() changes the Ia only on
+  // success.
+  //
+  Status = Dhcp6UpdateIaInfo (Instance, AdSelect);
+
+  if ((Status == EFI_DEVICE_ERROR) || (Status == EFI_NOT_FOUND)) {
+    goto ON_DISCARD;
+  }
+
+  if (EFI_ERROR (Status)) {
+    //
+    // For example, out of resources. The Solicit is still active.
+    //
+    return Status;
+  }
 
   //
   // Dequeue the sent packet for the retransmission since advertisement selected.
+  // Use the recorded Solicit transaction ID, not a field of the packet that
+  // the callback may have replaced.
   //
   Status = Dhcp6DequeueRetry (
              Instance,
-             AdSelect->Dhcp6.Header.TransactionId,
+             SolicitXid,
              FALSE
              );
 
@@ -2603,38 +2912,90 @@ Dhcp6SelectAdvertiseMsg (
   }
 
   //
-  // Check whether there is server unicast option in the selected advertise
-  // packet, and update it.
+  // The Solicit is no longer retransmitted from here on. Any failure below
+  // ends the session, so that a synchronous Start() returns and no caller
+  // touches the freed Solicit control block.
   //
-  Option = Dhcp6SeekOption (
-             AdSelect->Dhcp6.Option,
-             AdSelect->Length - sizeof (EFI_DHCP6_HEADER),
-             Dhcp6OptServerUnicast
-             );
+
+  //
+  // Check whether there is server unicast option in the selected advertise
+  // packet, and update it. RFC 8415 Section 21.12: the option data is exactly
+  // one IPv6 address. Ignore a malformed option and keep using multicast
+  // (RFC 8415 Section 18.2.10).
+  //
+  // A unicast address from an earlier exchange, for example before a Confirm
+  // that restarted the Solicit, belongs to another server, so drop it.
+  //
+  if (Instance->Unicast != NULL) {
+    FreePool (Instance->Unicast);
+    Instance->Unicast = NULL;
+  }
+
+  Option = Dhcp6SeekPacketOption (AdSelect, Dhcp6OptServerUnicast);
+
+  if ((Option != NULL) && ((UINTN)Dhcp6GetOptionLen (Option) != sizeof (EFI_IPv6_ADDRESS))) {
+    DEBUG ((DEBUG_WARN, "%a: Ignore Server Unicast option of length %u\n", __func__, Dhcp6GetOptionLen (Option)));
+    Option = NULL;
+  }
 
   if (Option != NULL) {
     Instance->Unicast = AllocateZeroPool (sizeof (EFI_IPv6_ADDRESS));
 
     if (Instance->Unicast == NULL) {
-      return EFI_OUT_OF_RESOURCES;
+      Status = EFI_OUT_OF_RESOURCES;
+      goto ON_ERROR;
     }
 
     CopyMem (Instance->Unicast, DHCP6_OFFSET_OF_OPT_DATA (Option), sizeof (EFI_IPv6_ADDRESS));
   }
 
   //
-  // Update the information of the Ia by the selected advertisement message.
-  //
-  Status = Dhcp6UpdateIaInfo (Instance, AdSelect);
-
-  if (EFI_ERROR (Status)) {
-    return Status;
-  }
-
-  //
   // Send the request message to continue the S.A.R.R. process.
   //
-  return Dhcp6SendRequestMsg (Instance);
+  Status = Dhcp6SendRequestMsg (Instance);
+
+  if (EFI_ERROR (Status)) {
+    goto ON_ERROR;
+  }
+
+  return EFI_SUCCESS;
+
+ON_ERROR:
+  //
+  // The Solicit has been freed, so do not return EFI_NOT_READY, which tells
+  // the caller that the Solicit is still being retransmitted. A user callback
+  // or the UDP transmit may return EFI_NOT_READY.
+  //
+  if (Status == EFI_NOT_READY) {
+    Status = EFI_DEVICE_ERROR;
+  }
+
+  Dhcp6CleanupSession (Instance, Status);
+  return Status;
+
+ON_DISCARD:
+  //
+  // Discard the cached advertisement and keep the Solicit retransmission
+  // active, so the client keeps collecting advertisements (RFC 8415
+  // Sections 18.2.1 and 18.2.9).
+  //
+  FreePool (Instance->AdSelect);
+  Instance->AdSelect = NULL;
+
+  //
+  // Once the first RT has elapsed, the next valid advertisement is selected
+  // at once. Otherwise collect advertisements again.
+  //
+  Instance->AdPref = 0;
+  NET_LIST_FOR_EACH (Entry, &Instance->TxList) {
+    TxCb = NET_LIST_USER_STRUCT (Entry, DHCP6_TX_CB, Link);
+    if ((TxCb->Xid == SolicitXid) && (TxCb->RetryCnt > 0)) {
+      Instance->AdPref = 0xff;
+      break;
+    }
+  }
+
+  return EFI_NOT_READY;
 }
 
 /**
@@ -2644,6 +3005,9 @@ Dhcp6SelectAdvertiseMsg (
   @param[in]  Packet          The pointer to the Dhcp6 advertisement message.
 
   @retval EFI_SUCCESS           Processed the advertisement message successfully.
+  @retval EFI_NOT_READY         The advertisement message was cached, or the
+                                selected advertisement message was invalid and
+                                has been discarded.
   @retval EFI_OUT_OF_RESOURCES  Required system resources could not be allocated.
   @retval EFI_DEVICE_ERROR      An unexpected error.
   @retval Others                Failed to process the advertise message.
@@ -2670,11 +3034,7 @@ Dhcp6HandleAdvertiseMsg (
   // this reply message. Or else, process the advertise messages as normal.
   // See details in the section-17.1.4 of rfc-3315.
   //
-  Option = Dhcp6SeekOption (
-             Packet->Dhcp6.Option,
-             Packet->Length - sizeof (EFI_DHCP6_HEADER),
-             Dhcp6OptRapidCommit
-             );
+  Option = Dhcp6SeekPacketOption (Packet, Dhcp6OptRapidCommit);
 
   if ((Option != NULL) && Instance->Config->RapidCommit && (Packet->Dhcp6.Header.MessageType == Dhcp6MsgReply)) {
     return Dhcp6HandleReplyMsg (Instance, Packet);
@@ -2739,15 +3099,17 @@ Dhcp6HandleAdvertiseMsg (
 
     //
     // Check whether the current packet has a 255 preference option or not.
-    // Take non-preference option as 0 value.
+    // Take non-preference option as 0 value. RFC 8415 Section 21.8: the
+    // option data is exactly one octet, so treat a malformed option as absent.
     //
-    Option = Dhcp6SeekOption (
-               Packet->Dhcp6.Option,
-               Packet->Length - 4,
-               Dhcp6OptPreference
-               );
+    Option = Dhcp6SeekPacketOption (Packet, Dhcp6OptPreference);
 
-    if ((Instance->AdSelect == NULL) || ((Option != NULL) && (*(Option + 4) > Instance->AdPref))) {
+    if ((Option != NULL) && (Dhcp6GetOptionLen (Option) != 1)) {
+      DEBUG ((DEBUG_WARN, "%a: Ignore Preference option of length %u\n", __func__, Dhcp6GetOptionLen (Option)));
+      Option = NULL;
+    }
+
+    if ((Instance->AdSelect == NULL) || ((Option != NULL) && (*(DHCP6_OFFSET_OF_OPT_DATA (Option)) > Instance->AdPref))) {
       //
       // No advertisements received before or preference is more than other
       // advertisements received before. Then store the new packet and the
@@ -2808,8 +3170,10 @@ Dhcp6HandleStateful (
 {
   EFI_STATUS      Status;
   EFI_DHCP6_DUID  *ClientId;
+  EFI_DHCP6_DUID  *ServerId;
   DHCP6_SERVICE   *Service;
   UINT8           *Option;
+  UINT16          OptLen;
 
   Service  = Instance->Service;
   ClientId = Service->ClientId;
@@ -2833,26 +3197,39 @@ Dhcp6HandleStateful (
   //
   // Check whether include client Id or not.
   //
-  Option = Dhcp6SeekOption (
-             Packet->Dhcp6.Option,
-             Packet->Length - DHCP6_SIZE_OF_COMBINED_CODE_AND_LEN,
-             Dhcp6OptClientId
-             );
+  Option = Dhcp6SeekPacketOption (Packet, Dhcp6OptClientId);
 
-  if ((Option == NULL) || (CompareMem (DHCP6_OFFSET_OF_OPT_DATA (Option), ClientId->Duid, ClientId->Length) != 0)) {
+  if (Option == NULL) {
+    goto ON_CONTINUE;
+  }
+
+  //
+  // RFC 8415 Section 16.3 and 16.10: discard the message unless the Client
+  // Identifier matches this client's DUID. Verify the received option length
+  // before comparing, so the comparison cannot read past the end of the
+  // packet.
+  //
+  if (EFI_ERROR (Dhcp6GetValidatedOptionLen (Packet, Option, &OptLen)) ||
+      (OptLen != ClientId->Length) ||
+      (CompareMem (DHCP6_OFFSET_OF_OPT_DATA (Option), ClientId->Duid, ClientId->Length) != 0))
+  {
     goto ON_CONTINUE;
   }
 
   //
   // Check whether include server Id or not.
   //
-  Option = Dhcp6SeekOption (
-             Packet->Dhcp6.Option,
-             Packet->Length - DHCP6_SIZE_OF_COMBINED_CODE_AND_LEN,
-             Dhcp6OptServerId
-             );
+  Option = Dhcp6SeekPacketOption (Packet, Dhcp6OptServerId);
 
   if (Option == NULL) {
+    goto ON_CONTINUE;
+  }
+
+  //
+  // A malformed ServerId option means this packet is invalid, not that the
+  // session failed. Drop the packet and keep receiving.
+  //
+  if (EFI_ERROR (Dhcp6GetValidatedServerId (Packet, Option, &ServerId))) {
     goto ON_CONTINUE;
   }
 
@@ -2918,11 +3295,12 @@ Dhcp6HandleStateless (
   IN EFI_DHCP6_PACKET  *Packet
   )
 {
-  EFI_STATUS     Status;
-  DHCP6_SERVICE  *Service;
-  DHCP6_INF_CB   *InfCb;
-  UINT8          *Option;
-  BOOLEAN        IsMatched;
+  EFI_STATUS      Status;
+  DHCP6_SERVICE   *Service;
+  DHCP6_INF_CB    *InfCb;
+  UINT8           *Option;
+  BOOLEAN         IsMatched;
+  EFI_DHCP6_DUID  *ServerId;
 
   Service   = Instance->Service;
   Status    = EFI_SUCCESS;
@@ -2951,13 +3329,17 @@ Dhcp6HandleStateless (
   //
   // Check whether include server Id or not.
   //
-  Option = Dhcp6SeekOption (
-             Packet->Dhcp6.Option,
-             Packet->Length - sizeof (EFI_DHCP6_HEADER),
-             Dhcp6OptServerId
-             );
+  Option = Dhcp6SeekPacketOption (Packet, Dhcp6OptServerId);
 
   if (Option == NULL) {
+    goto ON_EXIT;
+  }
+
+  //
+  // Validate the ServerId option before passing the packet to the user.
+  // ON_EXIT re-arms the receive, so the packet is dropped and receiving continues.
+  //
+  if (EFI_ERROR (Dhcp6GetValidatedServerId (Packet, Option, &ServerId))) {
     goto ON_EXIT;
   }
 
@@ -3252,13 +3634,31 @@ Dhcp6OnTimerTick (
           // Select the advertisement received before.
           //
           Status = Dhcp6SelectAdvertiseMsg (Instance, Instance->AdSelect);
-          if (Status == EFI_ABORTED) {
-            goto ON_CLOSE;
-          } else if (EFI_ERROR (Status)) {
-            TxCb->RetryCnt++;
+
+          //
+          // The Solicit control block is freed once an advertisement is
+          // selected, so do not use it unless it is still in the retry list.
+          //
+          if (!Dhcp6IsValidTxCb (Instance, TxCb)) {
+            return;
           }
 
-          return;
+          if (Status == EFI_ABORTED) {
+            goto ON_CLOSE;
+          } else if (Status != EFI_NOT_READY) {
+            if (EFI_ERROR (Status)) {
+              TxCb->RetryCnt++;
+            }
+
+            return;
+          }
+
+          //
+          // The advertisement was invalid and has been discarded. The first RT
+          // has elapsed, so select any valid advertisement afterwards and
+          // retransmit the Solicit.
+          //
+          Instance->AdPref = 0xff;
         }
       }
 
