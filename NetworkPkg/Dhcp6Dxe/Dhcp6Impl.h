@@ -96,6 +96,27 @@ STATIC_ASSERT (
   DHCP6_OFFSET_OF_OPT_DATA (0) == 4,
   "Offset to option data should be +4 from start of option"
   );
+
+//
+// For more information see RFC 8415 Section 11.1
+//
+// A DUID consists of a 2-octet type code followed by a variable-length
+// identifier of 1 to 128 octets, so an entire DUID carried in a Client
+// Identifier or Server Identifier option is 3 to 130 octets long.
+// These bounds match the DUID size limits defined for the PXE Base Code
+// driver in NetworkPkg/UefiPxeBcDxe/PxeBcDhcp6.h.
+//
+#define DHCP6_MIN_SIZE_OF_DUID  (sizeof (UINT16) + 1)
+#define DHCP6_MAX_SIZE_OF_DUID  (sizeof (UINT16) + 128)
+STATIC_ASSERT (
+  DHCP6_MIN_SIZE_OF_DUID == 3,
+  "Minimum DUID size is 3 octets per RFC 8415 Section 11.1"
+  );
+STATIC_ASSERT (
+  DHCP6_MAX_SIZE_OF_DUID == 130,
+  "Maximum DUID size is 130 octets per RFC 8415 Section 11.1"
+  );
+
 //
 // Identity Association options (both NA (Non-Temporary) and TA (Temporary Association))
 // are defined in RFC 8415 and are a deriviation of a TLV stucture
@@ -176,6 +197,16 @@ STATIC_ASSERT (
 STATIC_ASSERT (
   DHCP6_OFFSET_OF_IA_NA_T2 (0) == 12,
   "Offset of IA_NA Inner option is + 12 past start of option"
+  );
+
+// Size of the IA Address option data without IAaddr-options: the IPv6
+// address, preferred-lifetime and valid-lifetime (RFC 8415 Section 21.6)
+#define DHCP6_MIN_SIZE_OF_IAADDR_DATA  (sizeof (EFI_IPv6_ADDRESS) +    \
+                                        DHCP6_SIZE_OF_TIME_INTERVAL + \
+                                        DHCP6_SIZE_OF_TIME_INTERVAL)
+STATIC_ASSERT (
+  DHCP6_MIN_SIZE_OF_IAADDR_DATA == 24,
+  "Minimum size of IA Address option data must be 24 per RFC 8415"
   );
 
 //
@@ -602,7 +633,10 @@ EfiDhcp6Release (
   @param[out]     PacketOptionList  The array of pointers to the each option in the packet.
 
   @retval EFI_SUCCESS           The packet was successfully parsed.
-  @retval EFI_INVALID_PARAMETER Some parameter is NULL.
+  @retval EFI_INVALID_PARAMETER Some parameter is NULL, or Packet is not a
+                                well-formed DHCPv6 packet: its length does not
+                                fit in its buffer, or an option header or its
+                                declared data does not fit in the options field.
   @retval EFI_BUFFER_TOO_SMALL  *OptionCount is smaller than the number of options
                                 that were found in the Packet.
 
