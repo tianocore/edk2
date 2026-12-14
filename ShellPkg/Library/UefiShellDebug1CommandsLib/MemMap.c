@@ -103,8 +103,11 @@ typedef struct {
   @param List          A list to hold all pairs of <Type, NumberOfPages>.
   @param Type          Memory type.
   @param NumberOfPages Number of pages.
+
+  @retval EFI_SUCCESS           The length was added successfully.
+  @retval EFI_OUT_OF_RESOURCES  The memory length entry could not be allocated.
 **/
-VOID
+EFI_STATUS
 AddMemoryLength (
   LIST_ENTRY  *List,
   UINT32      Type,
@@ -127,112 +130,57 @@ AddMemoryLength (
     //
     // The Entry is the one we look for.
     //
-    NewEntry = Entry;
-  } else {
-    //
-    // The search operation breaks due to:
-    // 1. Type of every entry < Type --> Insert to tail
-    // 2. Type of an entry > Type --> Insert to previous of this entry
-    //
-    NewEntry = AllocatePool (sizeof (*NewEntry));
-    if (NewEntry == NULL) {
-      return;
-    }
-
-    NewEntry->Type          = Type;
-    NewEntry->NumberOfPages = 0;
-    InsertTailList (Link, &NewEntry->Link);
+    Entry->NumberOfPages += NumberOfPages;
+    return EFI_SUCCESS;
   }
 
-  NewEntry->NumberOfPages += NumberOfPages;
+  //
+  // The search operation breaks due to:
+  // 1. Type of every entry < Type --> Insert to tail
+  // 2. Type of an entry > Type --> Insert to previous of this entry
+  //
+  NewEntry = AllocatePool (sizeof (*NewEntry));
+  if (NewEntry == NULL) {
+    return EFI_OUT_OF_RESOURCES;
+  }
+
+  NewEntry->Type          = Type;
+  NewEntry->NumberOfPages = NumberOfPages;
+  InsertTailList (Link, &NewEntry->Link);
+
+  return EFI_SUCCESS;
 }
 
-/** Parse Memory Descriptors
+/**
+  Print the memory map summary.
 
-@param[in]  Descriptors   Array of pointers to Memory Descriptors.
-@param[in]  Size          Size of the Descriptors array.
-@param[in]  ItemSize      Size of a Memory Descriptor.
-@param[in]  Sfo           Whether 'Standard Format Output' should be used.
+  @param[in,out] MemoryPageCount  EFI page counts on input and byte sizes on ouput.
+  @param[in]     MemoryList       Page counts for individal OEM/OS types.
+  @param[in]     TotalPages       Combined page count for OEM/OS types.
+  @param[in]     Sfo              Whether 'Standard Format Output' should be used.
 **/
 STATIC
-SHELL_STATUS
-ParseMemoryDescriptors (
-  IN  EFI_MEMORY_DESCRIPTOR  *Descriptors,
-  IN  UINTN                  Size,
-  IN  UINTN                  ItemSize,
-  IN  BOOLEAN                Sfo
+VOID
+PrintMemorySummary (
+  IN OUT MEMORY_TYPE_PAGES_INFO  *MemoryPageCount,
+  IN     CONST LIST_ENTRY        *MemoryList,
+  IN     UINT64                  TotalPages,
+  IN     BOOLEAN                 Sfo
   )
 {
-  EFI_MEMORY_DESCRIPTOR   *Walker;
-  UINT64                  TotalPages;
-  UINT64                  TotalPagesSize;
-  MEMORY_TYPE_PAGES_INFO  MemoryPageCount[EfiMaxMemoryType];
-  CONST CHAR16            *MemoryTypeName;
-  UINTN                   Index;
-  LIST_ENTRY              MemoryList;
-  LIST_ENTRY              *Link;
-  MEMORY_LENGTH_ENTRY     *Entry;
+  UINT64               TotalPagesSize;
+  UINT64               Pages;
+  UINTN                Index;
+  LIST_ENTRY           *Link;
+  MEMORY_LENGTH_ENTRY  *Entry;
 
-  InitializeListHead (&MemoryList);
-
-  TotalPages = 0;
-
-  // Reset the MemoryPageCount array.
-  ZeroMem (MemoryPageCount, sizeof (MemoryPageCount));
-
-  for (Walker = Descriptors
-       ; (Walker < (EFI_MEMORY_DESCRIPTOR *)((UINT8 *)Descriptors + Size)) && (Walker != NULL)
-       ; Walker = (EFI_MEMORY_DESCRIPTOR *)((UINT8 *)Walker + ItemSize)
-       )
-  {
-    if (Walker->Type < EfiMaxMemoryType) {
-      MemoryPageCount[Walker->Type].Pages += Walker->NumberOfPages;
-
-      if (MemoryPageArray[Walker->Type].ContributeTotalPages) {
-        TotalPages += Walker->NumberOfPages;
-      }
-
-      if (!Sfo && MemoryPageArray[Walker->Type].HasShortName) {
-        MemoryTypeName = ShortNameEfiMemory[Walker->Type];
-      } else {
-        MemoryTypeName = FullNameEfiMemory[Walker->Type];
-      }
-
-      ShellPrintHiiDefaultEx (
-        (EFI_STRING_ID)(!Sfo ? STRING_TOKEN (STR_MEMMAP_LIST_ITEM) : STRING_TOKEN (STR_MEMMAP_LIST_ITEM_SFO)),
-        gShellDebug1HiiHandle,
-        MemoryTypeName,
-        Walker->PhysicalStart,
-        Walker->PhysicalStart+MultU64x64 (SIZE_4KB, Walker->NumberOfPages)-1,
-        Walker->NumberOfPages,
-        Walker->Attribute
-        );
-    } else {
-      //
-      // Shell Spec defines the SFO format.
-      // Do not print the OEM/OS memory usage in the SFO format, to avoid conflict with Shell Spec.
-      //
-      if (!Sfo) {
-        ShellPrintHiiDefaultEx (
-          STRING_TOKEN (STR_MEMMAP_LIST_ITEM_OTHER),
-          gShellDebug1HiiHandle,
-          Walker->Type,
-          Walker->PhysicalStart,
-          Walker->PhysicalStart + MultU64x64 (SIZE_4KB, Walker->NumberOfPages) - 1,
-          Walker->NumberOfPages,
-          Walker->Attribute
-          );
-      }
-
-      TotalPages += Walker->NumberOfPages;
-      AddMemoryLength (&MemoryList, Walker->Type, Walker->NumberOfPages);
-    }
-  }
-
-  TotalPagesSize = MultU64x64 (SIZE_4KB, TotalPages);
   for (Index = EfiReservedMemoryType; Index < EfiMaxMemoryType; Index++) {
-    MemoryPageCount[Index].PagesSize = MultU64x64 (SIZE_4KB, MemoryPageCount[Index].Pages);
+    Pages                            = MemoryPageCount[Index].Pages;
+    MemoryPageCount[Index].PagesSize = EFI_PAGES_TO_SIZE (Pages);
+    TotalPages                      += MemoryPageArray[Index].ContributeTotalPages ? Pages : 0;
   }
+
+  TotalPagesSize = EFI_PAGES_TO_SIZE (TotalPages);
 
   //
   // print the summary
@@ -276,21 +224,21 @@ ParseMemoryDescriptors (
     //
     // Print out the total memory usage for OEM/OS types in the order of type.
     //
-    for (Link = GetFirstNode (&MemoryList); !IsNull (&MemoryList, Link); Link = GetNextNode (&MemoryList, Link)) {
+    for (Link = GetFirstNode (MemoryList); !IsNull (MemoryList, Link); Link = GetNextNode (MemoryList, Link)) {
       Entry = BASE_CR (Link, MEMORY_LENGTH_ENTRY, Link);
       ShellPrintHiiDefaultEx (
         STRING_TOKEN (STR_MEMMAP_LIST_SUMM_OTHER),
         gShellDebug1HiiHandle,
         Entry->Type,
         Entry->NumberOfPages,
-        MultU64x64 (SIZE_4KB, Entry->NumberOfPages)
+        EFI_PAGES_TO_SIZE (Entry->NumberOfPages)
         );
     }
 
     ShellPrintHiiDefaultEx (
       STRING_TOKEN (STR_MEMMAP_LIST_SUMM2),
       gShellDebug1HiiHandle,
-      DivU64x32 (MultU64x64 (SIZE_4KB, TotalPages), SIZE_1MB),
+      DivU64x32 (TotalPagesSize, SIZE_1MB),
       TotalPagesSize
       );
   } else {
@@ -316,6 +264,95 @@ ParseMemoryDescriptors (
       MemoryPageCount[EfiPersistentMemory].PagesSize
       );
   }
+}
+
+/** Parse Memory Descriptors
+
+@param[in]  Descriptors   Array of pointers to Memory Descriptors.
+@param[in]  Size          Size of the Descriptors array.
+@param[in]  ItemSize      Size of a Memory Descriptor.
+@param[in]  Sfo           Whether 'Standard Format Output' should be used.
+
+@retval EFI_SUCCESS           The memory map and summary were preinted.
+@retval EFI_OUT_OF_RESOURCES  The OEM/OS summary could not be completed.
+**/
+STATIC
+EFI_STATUS
+ParseMemoryDescriptors (
+  IN  EFI_MEMORY_DESCRIPTOR  *Descriptors,
+  IN  UINTN                  Size,
+  IN  UINTN                  ItemSize,
+  IN  BOOLEAN                Sfo
+  )
+{
+  EFI_MEMORY_DESCRIPTOR   *Walker;
+  UINT64                  OtherPages;
+  MEMORY_TYPE_PAGES_INFO  MemoryPageCount[EfiMaxMemoryType];
+  CONST CHAR16            *MemoryTypeName;
+  LIST_ENTRY              MemoryList;
+  LIST_ENTRY              *Link;
+  MEMORY_LENGTH_ENTRY     *Entry;
+  EFI_STATUS              Status;
+
+  Status = EFI_SUCCESS;
+  InitializeListHead (&MemoryList);
+
+  OtherPages = 0;
+
+  // Reset the MemoryPageCount array.
+  ZeroMem (MemoryPageCount, sizeof (MemoryPageCount));
+
+  for (Walker = Descriptors
+       ; (Walker < (EFI_MEMORY_DESCRIPTOR *)((UINT8 *)Descriptors + Size)) && (Walker != NULL)
+       ; Walker = (EFI_MEMORY_DESCRIPTOR *)((UINT8 *)Walker + ItemSize)
+       )
+  {
+    if (Walker->Type < EfiMaxMemoryType) {
+      MemoryPageCount[Walker->Type].Pages += Walker->NumberOfPages;
+
+      if (!Sfo && MemoryPageArray[Walker->Type].HasShortName) {
+        MemoryTypeName = ShortNameEfiMemory[Walker->Type];
+      } else {
+        MemoryTypeName = FullNameEfiMemory[Walker->Type];
+      }
+
+      ShellPrintHiiDefaultEx (
+        (EFI_STRING_ID)(!Sfo ? STRING_TOKEN (STR_MEMMAP_LIST_ITEM) : STRING_TOKEN (STR_MEMMAP_LIST_ITEM_SFO)),
+        gShellDebug1HiiHandle,
+        MemoryTypeName,
+        Walker->PhysicalStart,
+        Walker->PhysicalStart + EFI_PAGES_TO_SIZE (Walker->NumberOfPages) - 1,
+        Walker->NumberOfPages,
+        Walker->Attribute
+        );
+    } else {
+      OtherPages += Walker->NumberOfPages;
+
+      //
+      // Shell Spec defines the SFO format.
+      // Do not print the OEM/OS memory usage in the SFO format, to avoid conflict with Shell Spec.
+      //
+      if (!Sfo) {
+        ShellPrintHiiDefaultEx (
+          STRING_TOKEN (STR_MEMMAP_LIST_ITEM_OTHER),
+          gShellDebug1HiiHandle,
+          Walker->Type,
+          Walker->PhysicalStart,
+          Walker->PhysicalStart + EFI_PAGES_TO_SIZE (Walker->NumberOfPages) - 1,
+          Walker->NumberOfPages,
+          Walker->Attribute
+          );
+
+        if (!EFI_ERROR (Status)) {
+          Status = AddMemoryLength (&MemoryList, Walker->Type, Walker->NumberOfPages);
+        }
+      }
+    }
+  }
+
+  if (!EFI_ERROR (Status)) {
+    PrintMemorySummary (MemoryPageCount, &MemoryList, OtherPages, Sfo);
+  }
 
   //
   // Free the memory list.
@@ -326,7 +363,7 @@ ParseMemoryDescriptors (
     FreePool (Entry);
   }
 
-  return SHELL_SUCCESS;
+  return Status;
 }
 
 /** Main function of the 'MemMap' command.
@@ -383,7 +420,11 @@ MainCmdMemMap (
       ShellPrintHiiDefaultEx (STRING_TOKEN (STR_GEN_SFO_HEADER), gShellDebug1HiiHandle, L"memmap");
     }
 
-    ParseMemoryDescriptors (Descriptors, Size, ItemSize, Sfo);
+    Status = ParseMemoryDescriptors (Descriptors, Size, ItemSize, Sfo);
+    if (Status == EFI_OUT_OF_RESOURCES) {
+      ShellStatus = SHELL_OUT_OF_RESOURCES;
+      ShellPrintHiiDefaultEx (STRING_TOKEN (STR_GEN_OUT_MEM), gShellDebug1HiiHandle, L"memmap");
+    }
   }
 
   if (Descriptors != NULL) {
