@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Arm Limited. All rights reserved.
 # SPDX-License-Identifier: BSD-2-Clause-Patent
 
-name: CCA three-world build and boot trial
+name: CCA v2 three-world build and boot trial
 
 on:
   pull_request:
@@ -13,8 +13,10 @@ permissions:
 
 jobs:
   build:
-    name: Build and boot Shrinkwrap CCA three-world stack
+    name: Build and boot Shrinkwrap CCA v2 three-world stack
     runs-on: ubuntu-24.04-arm
+    env:
+      SHRINKWRAP_CCA_REVISION: 5f38916939d93f3424633dab6b43a3d1f57e6572
     steps:
       - name: Install Shrinkwrap
         shell: bash
@@ -23,13 +25,18 @@ jobs:
           "$RUNNER_TEMP/shrinkwrap-venv/bin/python" -m pip install 'shrinkwraptool==2026.9.2'
           "$RUNNER_TEMP/shrinkwrap-venv/bin/python" -m pip show shrinkwraptool
 
-      - name: Prepare Realm guest boot test
+      - name: Prepare CCA v2 configuration and Realm guest boot test
         shell: bash
         run: |
+          config_dir="$RUNNER_TEMP/cca-config"
+          git init --quiet "$config_dir"
+          git -C "$config_dir" fetch --depth=1 \
+            https://git.gitlab.arm.com/tooling/shrinkwrap-cca.git "$SHRINKWRAP_CCA_REVISION"
+          git -C "$config_dir" show FETCH_HEAD:configs/cca-base-v2.yaml > "$config_dir/cca-base-v2.yaml"
+
           # test/cca.yaml installs test/cca-init.sh into the Buildroot image.
           # Shrinkwrap searches SHRINKWRAP_CONFIG before its installed configs,
           # so this script changes the Realm launch used by that test overlay.
-          config_dir="$RUNNER_TEMP/cca-config"
           mkdir -p "$config_dir/test"
           cat > "$config_dir/test/cca-init.sh" <<'EOF'
           #!/bin/sh
@@ -76,16 +83,16 @@ jobs:
           df -h /
 
           # Save the merged configuration to record the selected source refs.
-          "$shrinkwrap" process --action=merge cca-3world.yaml \
+          "$shrinkwrap" process --action=merge cca-base-v2.yaml \
             --overlay test/cca.yaml \
-            > "$RUNNER_TEMP/cca-3world-resolved.yaml"
+            > "$RUNNER_TEMP/cca-base-v2-resolved.yaml"
 
           start=$(date +%s)
           set +e
           "$shrinkwrap" \
             --image=shrinkwraptool/base-slim:2026.9.2 \
-            build cca-3world.yaml --overlay test/cca.yaml \
-            2>&1 | tee "$RUNNER_TEMP/cca-3world-build.log"
+            build cca-base-v2.yaml --overlay test/cca.yaml \
+            2>&1 | tee "$RUNNER_TEMP/cca-base-v2-build.log"
           build_status=${PIPESTATUS[0]}
           set -e
           elapsed=$(( $(date +%s) - start ))
@@ -98,10 +105,10 @@ jobs:
           docker system df || true
 
           {
-            echo '## CCA three-world build and boot trial'
+            echo '## CCA v2 three-world build and boot trial'
             echo
             echo '- Shrinkwrap: 2026.9.2'
-            echo '- Configuration: cca-3world.yaml with test/cca.yaml (default component revisions)'
+            echo "- Configuration: cca-base-v2.yaml (shrinkwrap-cca $SHRINKWRAP_CCA_REVISION) with test/cca.yaml"
             echo "- Build exit status: $build_status"
             echo "- Build elapsed time: $elapsed seconds (includes image pull and source sync)"
             echo
@@ -124,14 +131,14 @@ jobs:
           set +e
           "$shrinkwrap" \
             --image=shrinkwraptool/base-slim:2026.9.2 \
-            run cca-3world.yaml 2>&1 | tee "$RUNNER_TEMP/cca-3world-run.log"
+            run cca-base-v2.yaml 2>&1 | tee "$RUNNER_TEMP/cca-base-v2-run.log"
           run_status=${PIPESTATUS[0]}
           set -e
           elapsed=$(( $(date +%s) - start ))
 
           if [ "$run_status" -eq 0 ] && \
-             grep -Fq REALM_LINUX_BOOT_OK "$RUNNER_TEMP/cca-3world-run.log" && \
-             grep -Fq REALM_LINUX_COMPLETED "$RUNNER_TEMP/cca-3world-run.log"; then
+             grep -Fq REALM_LINUX_BOOT_OK "$RUNNER_TEMP/cca-base-v2-run.log" && \
+             grep -Fq REALM_LINUX_COMPLETED "$RUNNER_TEMP/cca-base-v2-run.log"; then
             boot_status=passed
           else
             boot_status=failed
@@ -163,10 +170,10 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: cca-3world-boot-trial
+          name: cca-base-v2-boot-trial
           path: |
-            ${{ runner.temp }}/cca-3world-resolved.yaml
-            ${{ runner.temp }}/cca-3world-build.log
-            ${{ runner.temp }}/cca-3world-run.log
+            ${{ runner.temp }}/cca-base-v2-resolved.yaml
+            ${{ runner.temp }}/cca-base-v2-build.log
+            ${{ runner.temp }}/cca-base-v2-run.log
           if-no-files-found: ignore
           retention-days: 7
