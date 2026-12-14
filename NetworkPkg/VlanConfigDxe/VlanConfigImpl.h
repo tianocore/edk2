@@ -243,11 +243,14 @@ VlanConfigDriverBindingStop (
   This function update VLAN list in the VLAN configuration Form.
 
   @param[in, out]  PrivateData   Points to VLAN configuration private data.
+  @param[out]     ConfirmedEmpty If provided, TRUE when a successful VLAN lookup
+                                confirms no configured VLANs, independent of form update success.
 
 **/
 VOID
 VlanUpdateForm (
-  IN OUT VLAN_CONFIG_PRIVATE_DATA  *PrivateData
+  IN OUT VLAN_CONFIG_PRIVATE_DATA  *PrivateData,
+  OUT BOOLEAN                      *ConfirmedEmpty OPTIONAL
   );
 
 /**

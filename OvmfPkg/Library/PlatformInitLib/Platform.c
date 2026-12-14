@@ -150,9 +150,16 @@ PlatformMemMapInitialization (
     PlatformAddIoMemoryRangeHob (0x0A0000, BASE_1MB);
   }
 
+  //
+  // Firmware flash region
+  //
   FlashBase = PcdGet32 (PcdOvmfFdBaseAddress);
   FlashSize = PcdGet32 (PcdOvmfFirmwareFdSize);
-  PlatformAddIoMemoryBaseSizeHob (FlashBase, FlashSize);
+  if (TdIsEnabled () || MemEncryptSevSnpIsEnabled ()) {
+    PlatformAddReservedMemoryBaseSizeHob (FlashBase, FlashSize, TRUE);
+  } else {
+    PlatformAddIoMemoryBaseSizeHob (FlashBase, FlashSize);
+  }
 
   if (PlatformInfoHob->HostBridgeDevId == 0xffff /* microvm */) {
     PlatformAddIoMemoryBaseSizeHob (MICROVM_GED_MMIO_BASE, SIZE_4KB);
@@ -198,8 +205,9 @@ PlatformMemMapInitialization (
   PlatformInfoHob->PcdPciMmio32Base = PciBase;
   PlatformInfoHob->PcdPciMmio32Size = PciSize;
 
-  PlatformAddIoMemoryBaseSizeHob (0xFEC00000, SIZE_4KB);
-  PlatformAddIoMemoryBaseSizeHob (0xFED00000, SIZE_1KB);
+  PlatformAddIoMemoryBaseSizeHob (0xFEC00000, SIZE_4KB);      // io-apic
+  PlatformAddIoMemoryBaseSizeHob (0xFED00000, SIZE_4KB);      // hpet
+  PlatformAddIoMemoryBaseSizeHob (0xFED40000, SIZE_4KB * 16); // tpm
   if (PlatformInfoHob->HostBridgeDevId == INTEL_Q35_MCH_DEVICE_ID) {
     PlatformAddIoMemoryBaseSizeHob (ICH9_ROOT_COMPLEX_BASE, SIZE_16KB);
     //
