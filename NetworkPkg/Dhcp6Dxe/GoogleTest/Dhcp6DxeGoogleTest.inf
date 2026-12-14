@@ -19,6 +19,7 @@
   Dhcp6DxeGoogleTest.cpp
   Dhcp6IoGoogleTest.cpp
   Dhcp6IoGoogleTest.h
+  ../Dhcp6Impl.c
   ../Dhcp6Io.c
   ../Dhcp6Utility.c
 

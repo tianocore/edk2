@@ -16,6 +16,9 @@ extern "C" {
   #include "Dhcp6IoGoogleTest.h"
 }
 
+#include <stdlib.h>
+#include <string.h>
+
 ////////////////////////////////////////////////////////////////////////
 // Defines
 ////////////////////////////////////////////////////////////////////////
@@ -56,11 +59,14 @@ typedef struct {
 // These functions are not directly under test - but required to compile
 ////////////////////////////////////////////////////////////////////////
 
-// This definition is used by this test but is also required to compile
-// by Dhcp6Io.c
-EFI_IPv6_ADDRESS  mAllDhcpRelayAndServersAddress = {
-  { 0xFF, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 2 }
-};
+// mAllDhcpRelayAndServersAddress, required by Dhcp6Io.c, is defined by
+// Dhcp6Impl.c, which is built into this test for EfiDhcp6Parse ().
+
+//
+// Status returned by the UdpIoSendDatagram () stub. A test that changes it
+// must restore EFI_SUCCESS.
+//
+static EFI_STATUS  mUdpIoSendStatus = EFI_SUCCESS;
 
 EFI_STATUS
 EFIAPI
@@ -73,6 +79,20 @@ UdpIoSendDatagram (
   IN  VOID             *Context
   )
 {
+  //
+  // A failed transmit is not queued, so the callback is not invoked.
+  //
+  if (EFI_ERROR (mUdpIoSendStatus)) {
+    return mUdpIoSendStatus;
+  }
+
+  //
+  // Complete the transmit at once, as UdpIo does, so the caller frees Packet.
+  //
+  if (CallBack != NULL) {
+    CallBack (Packet, EndPoint, EFI_SUCCESS, Context);
+  }
+
   return EFI_SUCCESS;
 }
 
@@ -1014,4 +1034,1888 @@ TEST_F (Dhcp6SeekStsOptionTest, SeekIANAOptionExpectSuccess) {
   Status = Dhcp6SeekStsOption (&(Dhcp6SeekStsOptionTest::Instance), Dhcp6SeekStsOptionTest::Packet, &Option);
 
   ASSERT_EQ (Status, EFI_SUCCESS);
+}
+
+// Test Description:
+// A top-level Status Code option with option-len 0 has no status-code field
+// (RFC 8415 Section 21.13). Dhcp6SeekStsOption rejects the message and does
+// not return the option, so no caller reads the missing status code.
+TEST_F (Dhcp6SeekStsOptionTest, TopLevelStatusCodeLenZeroExpectFail) {
+  EFI_STATUS  Status;
+  UINT8       *Option;
+  UINT8       *Cursor;
+
+  Cursor = Packet->Dhcp6.Option;
+  WriteUnaligned16 ((UINT16 *)Cursor, HTONS (Dhcp6OptStatusCode));
+  WriteUnaligned16 ((UINT16 *)(Cursor + 2), HTONS (0));
+  Packet->Length = sizeof (EFI_DHCP6_HEADER) + 4;
+
+  Instance.Config->IaDescriptor.Type = DHCPV6_OPTION_IA_NA;
+
+  Option = (UINT8 *)Packet;
+  Status = Dhcp6SeekStsOption (&Instance, Packet, &Option);
+
+  EXPECT_EQ (Status, EFI_DEVICE_ERROR);
+  EXPECT_EQ (Option, (UINT8 *)NULL);
+}
+
+// Test Description:
+// A Status Code option inside the IA_NA with option-len 1 is malformed. It
+// is rejected instead of reading the octet after the option as part of the
+// status code.
+TEST_F (Dhcp6SeekStsOptionTest, IaStatusCodeLenOneExpectFail) {
+  EFI_STATUS  Status;
+  UINT8       *Option;
+  UINT8       *Cursor;
+
+  //
+  // IA_NA: IAID, T1, T2, then a Status Code option with one data octet.
+  //
+  Cursor = Packet->Dhcp6.Option;
+  WriteUnaligned16 ((UINT16 *)Cursor, HTONS (Dhcp6OptIana));
+  WriteUnaligned16 ((UINT16 *)(Cursor + 2), HTONS (12 + 4 + 1));
+  WriteUnaligned32 ((UINT32 *)(Cursor + 4), HTONL (0x11223344));
+  Cursor += 16;
+  WriteUnaligned16 ((UINT16 *)Cursor, HTONS (Dhcp6OptStatusCode));
+  WriteUnaligned16 ((UINT16 *)(Cursor + 2), HTONS (1));
+  Cursor[4]      = 0x00;
+  Packet->Length = sizeof (EFI_DHCP6_HEADER) + 4 + 12 + 4 + 1;
+
+  Instance.Config->IaDescriptor.Type = DHCPV6_OPTION_IA_NA;
+  Instance.Config->IaDescriptor.IaId = 0x11223344;
+
+  Option = (UINT8 *)Packet;
+  Status = Dhcp6SeekStsOption (&Instance, Packet, &Option);
+
+  EXPECT_EQ (Status, EFI_DEVICE_ERROR);
+  EXPECT_EQ (Option, (UINT8 *)NULL);
+}
+
+// Test Description:
+// A top-level Status Code option with option-len 2 and value Success is
+// accepted (boundary of the length check).
+TEST_F (Dhcp6SeekStsOptionTest, StatusCodeLenTwoSuccessExpectSuccess) {
+  EFI_STATUS  Status;
+  UINT8       *Option;
+  UINT8       *Cursor;
+
+  Cursor = Packet->Dhcp6.Option;
+  WriteUnaligned16 ((UINT16 *)Cursor, HTONS (Dhcp6OptStatusCode));
+  WriteUnaligned16 ((UINT16 *)(Cursor + 2), HTONS (2));
+  WriteUnaligned16 ((UINT16 *)(Cursor + 4), HTONS (Dhcp6StsSuccess));
+  Packet->Length = sizeof (EFI_DHCP6_HEADER) + 4 + 2;
+
+  Instance.Config->IaDescriptor.Type = DHCPV6_OPTION_IA_NA;
+
+  Option = NULL;
+  Status = Dhcp6SeekStsOption (&Instance, Packet, &Option);
+
+  EXPECT_EQ (Status, EFI_SUCCESS);
+}
+
+////////////////////////////////////////////////////////////////////////
+// Dhcp6GetValidatedServerId Tests
+////////////////////////////////////////////////////////////////////////
+
+class Dhcp6GetValidatedServerIdTest : public ::testing::Test {
+public:
+  UINT8 *Buffer = NULL;
+  EFI_DHCP6_PACKET *Packet;
+
+protected:
+  virtual void
+  SetUp (
+    )
+  {
+    Buffer = (UINT8 *)AllocateZeroPool (DHCP6_PACKET_MAX_LEN);
+    ASSERT_NE (Buffer, (UINT8 *)NULL);
+
+    Packet       = (EFI_DHCP6_PACKET *)Buffer;
+    Packet->Size = DHCP6_PACKET_MAX_LEN;
+  }
+
+  virtual void
+  TearDown (
+    )
+  {
+    if (Buffer != NULL) {
+      FreePool (Buffer);
+    }
+  }
+
+  //
+  // Build a ServerId option PadBytes past the start of the options, declaring
+  // DeclaredLen octets of data while only DataPresent octets are in the packet.
+  //
+  UINT8 *
+  BuildServerIdOption (
+    UINTN   PadBytes,
+    UINT16  DeclaredLen,
+    UINT16  DataPresent
+    )
+  {
+    UINT8  *Option;
+
+    Option = Packet->Dhcp6.Option + PadBytes;
+    WriteUnaligned16 ((UINT16 *)Option, HTONS (Dhcp6OptServerId));
+    WriteUnaligned16 ((UINT16 *)(Option + 2), HTONS (DeclaredLen));
+    SetMem (Option + 4, DataPresent, 0xA5);
+    Packet->Length = (UINT32)(sizeof (EFI_DHCP6_HEADER) + PadBytes + 4 + DataPresent);
+    return Option;
+  }
+};
+
+// Test Description:
+// A zero-length ServerId option is below the RFC 8415 minimum and must be rejected.
+TEST_F (Dhcp6GetValidatedServerIdTest, LengthZeroExpectFail) {
+  EFI_DHCP6_DUID  *ServerId = NULL;
+  UINT8           *Option   = BuildServerIdOption (0, 0, 0);
+
+  EXPECT_EQ (Dhcp6GetValidatedServerId (Packet, Option, &ServerId), EFI_DEVICE_ERROR);
+  EXPECT_EQ (ServerId, (EFI_DHCP6_DUID *)NULL);
+}
+
+// Test Description:
+// A ServerId DUID of 2 octets is one below the minimum and must be rejected.
+TEST_F (Dhcp6GetValidatedServerIdTest, LengthTwoExpectFail) {
+  EFI_DHCP6_DUID  *ServerId = NULL;
+  UINT8           *Option   = BuildServerIdOption (0, 2, 2);
+
+  EXPECT_EQ (Dhcp6GetValidatedServerId (Packet, Option, &ServerId), EFI_DEVICE_ERROR);
+}
+
+// Test Description:
+// A ServerId DUID of exactly 3 octets is the minimum and must be accepted.
+TEST_F (Dhcp6GetValidatedServerIdTest, LengthThreeExpectSuccess) {
+  EFI_DHCP6_DUID  *ServerId = NULL;
+  UINT8           *Option   = BuildServerIdOption (0, 3, 3);
+
+  EXPECT_EQ (Dhcp6GetValidatedServerId (Packet, Option, &ServerId), EFI_SUCCESS);
+  EXPECT_EQ ((UINT8 *)ServerId, Option + 2);
+}
+
+// Test Description:
+// A ServerId DUID of exactly 130 octets is the maximum and must be accepted.
+TEST_F (Dhcp6GetValidatedServerIdTest, LengthOneHundredThirtyExpectSuccess) {
+  EFI_DHCP6_DUID  *ServerId = NULL;
+  UINT8           *Option   = BuildServerIdOption (0, 130, 130);
+
+  EXPECT_EQ (Dhcp6GetValidatedServerId (Packet, Option, &ServerId), EFI_SUCCESS);
+  EXPECT_EQ (NTOHS (ReadUnaligned16 (&ServerId->Length)), 130);
+}
+
+// Test Description:
+// A ServerId DUID of 131 octets is one above the maximum and must be rejected.
+TEST_F (Dhcp6GetValidatedServerIdTest, LengthOneHundredThirtyOneExpectFail) {
+  EFI_DHCP6_DUID  *ServerId = NULL;
+  UINT8           *Option   = BuildServerIdOption (0, 131, 131);
+
+  EXPECT_EQ (Dhcp6GetValidatedServerId (Packet, Option, &ServerId), EFI_DEVICE_ERROR);
+}
+
+// Test Description:
+// A legal length whose data is not present in the packet must be rejected.
+TEST_F (Dhcp6GetValidatedServerIdTest, TruncatedOptionDataExpectFail) {
+  EFI_DHCP6_DUID  *ServerId = NULL;
+  UINT8           *Option   = BuildServerIdOption (0, 130, 0);
+
+  EXPECT_EQ (Dhcp6GetValidatedServerId (Packet, Option, &ServerId), EFI_DEVICE_ERROR);
+  EXPECT_EQ (ServerId, (EFI_DHCP6_DUID *)NULL);
+}
+
+// Test Description:
+// A legal length with one octet of data missing must be rejected.
+TEST_F (Dhcp6GetValidatedServerIdTest, TruncatedOptionDataOffByOneExpectFail) {
+  EFI_DHCP6_DUID  *ServerId = NULL;
+  UINT8           *Option   = BuildServerIdOption (0, 10, 9);
+
+  EXPECT_EQ (Dhcp6GetValidatedServerId (Packet, Option, &ServerId), EFI_DEVICE_ERROR);
+}
+
+// Test Description:
+// An option whose 4-octet header is cut short must be rejected before its
+// length field is read.
+TEST_F (Dhcp6GetValidatedServerIdTest, TruncatedOptionHeaderExpectFail) {
+  EFI_DHCP6_DUID  *ServerId = NULL;
+  UINT8           *Option   = BuildServerIdOption (0, 10, 10);
+
+  Packet->Length = (UINT32)(sizeof (EFI_DHCP6_HEADER) + 2);
+  EXPECT_EQ (Dhcp6GetValidatedServerId (Packet, Option, &ServerId), EFI_DEVICE_ERROR);
+}
+
+// Test Description:
+// The largest declared length must not wrap the bounds arithmetic.
+TEST_F (Dhcp6GetValidatedServerIdTest, LengthMaxUint16ExpectFail) {
+  EFI_DHCP6_DUID  *ServerId = NULL;
+  UINT8           *Option   = BuildServerIdOption (0, 0xFFFF, 130);
+
+  EXPECT_EQ (Dhcp6GetValidatedServerId (Packet, Option, &ServerId), EFI_DEVICE_ERROR);
+}
+
+// Test Description:
+// An option that starts at an odd offset must be parsed correctly.
+TEST_F (Dhcp6GetValidatedServerIdTest, UnalignedOptionExpectSuccess) {
+  EFI_DHCP6_DUID  *ServerId = NULL;
+  UINT8           *Option   = BuildServerIdOption (1, 130, 130);
+
+  EXPECT_EQ (Dhcp6GetValidatedServerId (Packet, Option, &ServerId), EFI_SUCCESS);
+  EXPECT_EQ (NTOHS (ReadUnaligned16 (&ServerId->Length)), 130);
+}
+
+// Test Description:
+// An option pointer outside the packet must be rejected.
+TEST_F (Dhcp6GetValidatedServerIdTest, OptionOutsidePacketExpectFail) {
+  EFI_DHCP6_DUID  *ServerId = NULL;
+  UINT8           *Option   = BuildServerIdOption (0, 10, 10);
+
+  EXPECT_EQ (Dhcp6GetValidatedServerId (Packet, Option + Packet->Length, &ServerId), EFI_DEVICE_ERROR);
+  EXPECT_EQ (Dhcp6GetValidatedServerId (Packet, (UINT8 *)Packet, &ServerId), EFI_DEVICE_ERROR);
+}
+
+// Test Description:
+// A packet whose Length exceeds its own buffer must be rejected.
+TEST_F (Dhcp6GetValidatedServerIdTest, PacketLengthExceedsSizeExpectFail) {
+  EFI_DHCP6_DUID  *ServerId = NULL;
+  UINT8           *Option   = BuildServerIdOption (0, 10, 10);
+
+  Packet->Size = 16;
+  EXPECT_EQ (Dhcp6GetValidatedServerId (Packet, Option, &ServerId), EFI_DEVICE_ERROR);
+}
+
+// Test Description:
+// NULL parameters must be rejected.
+TEST_F (Dhcp6GetValidatedServerIdTest, NullParametersExpectInvalidParameter) {
+  EFI_DHCP6_DUID  *ServerId = NULL;
+  UINT8           *Option   = BuildServerIdOption (0, 10, 10);
+
+  EXPECT_EQ (Dhcp6GetValidatedServerId (NULL, Option, &ServerId), EFI_INVALID_PARAMETER);
+  EXPECT_EQ (Dhcp6GetValidatedServerId (Packet, NULL, &ServerId), EFI_INVALID_PARAMETER);
+  EXPECT_EQ (Dhcp6GetValidatedServerId (Packet, Option, NULL), EFI_INVALID_PARAMETER);
+}
+
+////////////////////////////////////////////////////////////////////////
+// Dhcp6GetValidatedOptionLen Tests
+////////////////////////////////////////////////////////////////////////
+
+class Dhcp6GetValidatedOptionLenTest : public Dhcp6GetValidatedServerIdTest {
+};
+
+// Test Description:
+// A zero-length Client ID option at the end of the packet is within bounds and
+// reports length 0, so the caller's length comparison can reject it.
+TEST_F (Dhcp6GetValidatedOptionLenTest, ZeroLengthOptionExpectSuccess) {
+  UINT16  OptLen  = 0xFFFF;
+  UINT8   *Option = BuildServerIdOption (0, 0, 0);
+
+  WriteUnaligned16 ((UINT16 *)Option, HTONS (Dhcp6OptClientId));
+  EXPECT_EQ (Dhcp6GetValidatedOptionLen (Packet, Option, &OptLen), EFI_SUCCESS);
+  EXPECT_EQ (OptLen, 0);
+}
+
+// Test Description:
+// A Client ID option that declares more data than the packet holds must be rejected.
+TEST_F (Dhcp6GetValidatedOptionLenTest, TruncatedOptionExpectFail) {
+  UINT16  OptLen  = 0;
+  UINT8   *Option = BuildServerIdOption (0, 14, 4);
+
+  WriteUnaligned16 ((UINT16 *)Option, HTONS (Dhcp6OptClientId));
+  EXPECT_EQ (Dhcp6GetValidatedOptionLen (Packet, Option, &OptLen), EFI_DEVICE_ERROR);
+}
+
+////////////////////////////////////////////////////////////////////////
+// Dhcp6SeekOption / Dhcp6SeekPacketOption Tests
+////////////////////////////////////////////////////////////////////////
+
+//
+// Copy the options into a heap buffer of exactly Length octets, so that
+// AddressSanitizer reports any read past the end of the options.
+//
+static UINT8 *
+Dhcp6TestExactCopy (
+  const UINT8  *Source,
+  UINT32       Length
+  )
+{
+  UINT8  *Buffer;
+
+  Buffer = (UINT8 *)malloc (Length);
+  if (Buffer != NULL) {
+    memcpy (Buffer, Source, Length);
+  }
+
+  return Buffer;
+}
+
+//
+// Build a DHCPv6 packet whose buffer ends exactly at the end of the message.
+//
+static EFI_DHCP6_PACKET *
+Dhcp6TestExactPacket (
+  const UINT8  *Options,
+  UINT32       OptionsLength
+  )
+{
+  EFI_DHCP6_PACKET  *Packet;
+  UINT32            Length;
+  UINT32            Size;
+
+  Length = (UINT32)sizeof (EFI_DHCP6_HEADER) + OptionsLength;
+  Size   = (UINT32)OFFSET_OF (EFI_DHCP6_PACKET, Dhcp6) + Length;
+  Packet = (EFI_DHCP6_PACKET *)malloc (Size);
+  if (Packet != NULL) {
+    memset (Packet, 0, Size);
+    Packet->Size                     = Size;
+    Packet->Length                   = Length;
+    Packet->Dhcp6.Header.MessageType = Dhcp6MsgAdvertise;
+    memcpy (Packet->Dhcp6.Option, Options, OptionsLength);
+  }
+
+  return Packet;
+}
+
+// Test Description:
+// A trailing fragment shorter than an option header must not be read past the
+// end of the buffer. The lookup must return NULL.
+TEST (Dhcp6SeekOptionTest, TruncatedTrailingOptionHeaderExpectNull) {
+  //
+  // Empty Client ID option, then a 2-octet fragment (option-code only).
+  //
+  const UINT8  Raw[] = { 0x00, 0x01, 0x00, 0x00, 0x00, 0x05 };
+  UINT8        *Buffer;
+
+  Buffer = Dhcp6TestExactCopy (Raw, sizeof (Raw));
+  ASSERT_NE (Buffer, (UINT8 *)NULL);
+  EXPECT_EQ (Dhcp6SeekOption (Buffer, sizeof (Raw), Dhcp6OptServerId), (UINT8 *)NULL);
+  free (Buffer);
+}
+
+// Test Description:
+// A trailing fragment whose option-code matches the sought option must not be
+// returned, because its option-len field is not present.
+TEST (Dhcp6SeekOptionTest, TruncatedTrailingMatchingHeaderExpectNull) {
+  const UINT8  Raw[] = { 0x00, 0x01, 0x00, 0x00, 0x00, 0x02 };
+  UINT8        *Buffer;
+
+  Buffer = Dhcp6TestExactCopy (Raw, sizeof (Raw));
+  ASSERT_NE (Buffer, (UINT8 *)NULL);
+  EXPECT_EQ (Dhcp6SeekOption (Buffer, sizeof (Raw), Dhcp6OptServerId), (UINT8 *)NULL);
+  free (Buffer);
+}
+
+// Test Description:
+// An option whose declared data runs past the end of the buffer must not be
+// returned.
+TEST (Dhcp6SeekOptionTest, TruncatedOptionDataExpectNull) {
+  //
+  // Server ID option that declares 5 octets but carries only 2.
+  //
+  const UINT8  Raw[] = { 0x00, 0x02, 0x00, 0x05, 0x01, 0x02 };
+  UINT8        *Buffer;
+
+  Buffer = Dhcp6TestExactCopy (Raw, sizeof (Raw));
+  ASSERT_NE (Buffer, (UINT8 *)NULL);
+  EXPECT_EQ (Dhcp6SeekOption (Buffer, sizeof (Raw), Dhcp6OptServerId), (UINT8 *)NULL);
+  free (Buffer);
+}
+
+// Test Description:
+// A truncated option before the sought option stops the walk, so the walk
+// cannot be advanced past the end of the buffer.
+TEST (Dhcp6SeekOptionTest, TruncatedOptionBeforeTargetExpectNull) {
+  //
+  // Client ID option that declares 0xFFFF octets, followed by a Server ID.
+  //
+  const UINT8  Raw[] = { 0x00, 0x01, 0xFF, 0xFF, 0x00, 0x02, 0x00, 0x03, 0x00, 0x01, 0x02 };
+  UINT8        *Buffer;
+
+  Buffer = Dhcp6TestExactCopy (Raw, sizeof (Raw));
+  ASSERT_NE (Buffer, (UINT8 *)NULL);
+  EXPECT_EQ (Dhcp6SeekOption (Buffer, sizeof (Raw), Dhcp6OptServerId), (UINT8 *)NULL);
+  free (Buffer);
+}
+
+// Test Description:
+// A well-formed option that ends exactly at the end of the buffer is found.
+TEST (Dhcp6SeekOptionTest, OptionEndsAtBufferEndExpectFound) {
+  const UINT8  Raw[] = { 0x00, 0x01, 0x00, 0x00, 0x00, 0x02, 0x00, 0x03, 0x00, 0x01, 0x02 };
+  UINT8        *Buffer;
+
+  Buffer = Dhcp6TestExactCopy (Raw, sizeof (Raw));
+  ASSERT_NE (Buffer, (UINT8 *)NULL);
+  EXPECT_EQ (Dhcp6SeekOption (Buffer, sizeof (Raw), Dhcp6OptServerId), Buffer + 4);
+  free (Buffer);
+}
+
+// Test Description:
+// An empty search window returns NULL without reading the buffer.
+TEST (Dhcp6SeekOptionTest, ZeroLengthExpectNull) {
+  UINT8  Raw[] = { 0x00, 0x02, 0x00, 0x00 };
+
+  EXPECT_EQ (Dhcp6SeekOption (Raw, 0, Dhcp6OptServerId), (UINT8 *)NULL);
+  EXPECT_EQ (Dhcp6SeekOption (NULL, sizeof (Raw), Dhcp6OptServerId), (UINT8 *)NULL);
+}
+
+// Test Description:
+// A packet that ends with a truncated option header must not be read past the
+// end of the packet buffer.
+TEST (Dhcp6SeekPacketOptionTest, TruncatedTrailingOptionHeaderExpectNull) {
+  const UINT8       Raw[] = { 0x00, 0x01, 0x00, 0x00, 0x00, 0x02 };
+  EFI_DHCP6_PACKET  *Packet;
+
+  Packet = Dhcp6TestExactPacket (Raw, sizeof (Raw));
+  ASSERT_NE (Packet, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Dhcp6SeekPacketOption (Packet, Dhcp6OptServerId), (UINT8 *)NULL);
+  free (Packet);
+}
+
+// Test Description:
+// A well-formed option at the end of the packet is found.
+TEST (Dhcp6SeekPacketOptionTest, ValidOptionExpectFound) {
+  const UINT8       Raw[] = { 0x00, 0x01, 0x00, 0x00, 0x00, 0x02, 0x00, 0x03, 0x00, 0x01, 0x02 };
+  EFI_DHCP6_PACKET  *Packet;
+
+  Packet = Dhcp6TestExactPacket (Raw, sizeof (Raw));
+  ASSERT_NE (Packet, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Dhcp6SeekPacketOption (Packet, Dhcp6OptServerId), Packet->Dhcp6.Option + 4);
+  free (Packet);
+}
+
+// Test Description:
+// A packet length shorter than the DHCPv6 message header is rejected before
+// the option walk starts.
+TEST (Dhcp6SeekPacketOptionTest, LengthBelowHeaderSizeExpectNull) {
+  const UINT8       Raw[] = { 0x00, 0x02, 0x00, 0x00 };
+  EFI_DHCP6_PACKET  *Packet;
+
+  Packet = Dhcp6TestExactPacket (Raw, sizeof (Raw));
+  ASSERT_NE (Packet, (EFI_DHCP6_PACKET *)NULL);
+  Packet->Length = sizeof (EFI_DHCP6_HEADER) - 1;
+  EXPECT_EQ (Dhcp6SeekPacketOption (Packet, Dhcp6OptServerId), (UINT8 *)NULL);
+  free (Packet);
+}
+
+// Test Description:
+// A packet length larger than the packet buffer is rejected before the option
+// walk starts.
+TEST (Dhcp6SeekPacketOptionTest, LengthExceedsSizeExpectNull) {
+  const UINT8       Raw[] = { 0x00, 0x02, 0x00, 0x00 };
+  EFI_DHCP6_PACKET  *Packet;
+
+  Packet = Dhcp6TestExactPacket (Raw, sizeof (Raw));
+  ASSERT_NE (Packet, (EFI_DHCP6_PACKET *)NULL);
+  Packet->Length += 1;
+  EXPECT_EQ (Dhcp6SeekPacketOption (Packet, Dhcp6OptServerId), (UINT8 *)NULL);
+  Packet->Length -= 1;
+  Packet->Size    = (UINT32)OFFSET_OF (EFI_DHCP6_PACKET, Dhcp6) - 1;
+  EXPECT_EQ (Dhcp6SeekPacketOption (Packet, Dhcp6OptServerId), (UINT8 *)NULL);
+  EXPECT_EQ (Dhcp6SeekPacketOption (NULL, Dhcp6OptServerId), (UINT8 *)NULL);
+  free (Packet);
+}
+
+////////////////////////////////////////////////////////////////////////
+// Dhcp6IsValidPacketLength Tests
+////////////////////////////////////////////////////////////////////////
+
+// Test Description:
+// Packet->Length must cover the DHCPv6 message header and must not exceed the
+// buffer described by Packet->Size.
+TEST (Dhcp6IsValidPacketLengthTest, BoundariesExpectMatch) {
+  const UINT8       Raw[] = { 0x00, 0x01, 0x00, 0x00 };
+  EFI_DHCP6_PACKET  *Packet;
+  UINT32            Length;
+
+  EXPECT_FALSE (Dhcp6IsValidPacketLength (NULL));
+
+  Packet = Dhcp6TestExactPacket (Raw, sizeof (Raw));
+  ASSERT_NE (Packet, (EFI_DHCP6_PACKET *)NULL);
+  Length = Packet->Length;
+
+  EXPECT_TRUE (Dhcp6IsValidPacketLength (Packet));
+
+  Packet->Length = sizeof (EFI_DHCP6_HEADER);
+  EXPECT_TRUE (Dhcp6IsValidPacketLength (Packet));
+
+  Packet->Length = sizeof (EFI_DHCP6_HEADER) - 1;
+  EXPECT_FALSE (Dhcp6IsValidPacketLength (Packet));
+
+  Packet->Length = Length + 1;
+  EXPECT_FALSE (Dhcp6IsValidPacketLength (Packet));
+
+  Packet->Length = Length;
+  Packet->Size   = (UINT32)OFFSET_OF (EFI_DHCP6_PACKET, Dhcp6) - 1;
+  EXPECT_FALSE (Dhcp6IsValidPacketLength (Packet));
+
+  free (Packet);
+}
+
+////////////////////////////////////////////////////////////////////////
+// Dhcp6SeekStsOption packet length Tests
+////////////////////////////////////////////////////////////////////////
+
+//
+// Call Dhcp6SeekStsOption() for an IA_NA client with Packet.
+//
+static EFI_STATUS
+Dhcp6TestSeekStsOption (
+  EFI_DHCP6_PACKET  *Packet,
+  UINT8             **Option
+  )
+{
+  DHCP6_INSTANCE         Instance;
+  EFI_DHCP6_CONFIG_DATA  Config;
+
+  ZeroMem (&Instance, sizeof (Instance));
+  ZeroMem (&Config, sizeof (Config));
+  Config.IaDescriptor.Type = DHCPV6_OPTION_IA_NA;
+  Config.IaDescriptor.IaId = 0x11223344;
+  Instance.Config          = &Config;
+
+  return Dhcp6SeekStsOption (&Instance, Packet, Option);
+}
+
+// Test Description:
+// A packet, for example one supplied by a user callback, whose Length runs
+// past its buffer is rejected before the IA option walk. Without the check,
+// the walk reads the next option header past the end of the buffer.
+TEST (Dhcp6SeekStsOptionLengthTest, LengthExceedsSizeExpectFail) {
+  const UINT8       Raw[] = { 0x00, 0x01, 0x00, 0x00 };
+  EFI_DHCP6_PACKET  *Packet;
+  UINT8             *Option;
+
+  Packet = Dhcp6TestExactPacket (Raw, sizeof (Raw));
+  ASSERT_NE (Packet, (EFI_DHCP6_PACKET *)NULL);
+  Packet->Length += (UINT32)DHCP6_SIZE_OF_COMBINED_CODE_AND_LEN;
+
+  Option = (UINT8 *)Packet;
+  EXPECT_EQ (Dhcp6TestSeekStsOption (Packet, &Option), EFI_DEVICE_ERROR);
+  EXPECT_EQ (Option, (UINT8 *)NULL);
+  free (Packet);
+}
+
+// Test Description:
+// A packet whose Length is shorter than the DHCPv6 message header is rejected.
+// Without the check, the options field length underflows and the IA option
+// walk runs past the end of the buffer.
+TEST (Dhcp6SeekStsOptionLengthTest, LengthBelowHeaderSizeExpectFail) {
+  const UINT8       Raw[] = { 0x00, 0x01, 0x00, 0x00 };
+  EFI_DHCP6_PACKET  *Packet;
+  UINT8             *Option;
+
+  Packet = Dhcp6TestExactPacket (Raw, sizeof (Raw));
+  ASSERT_NE (Packet, (EFI_DHCP6_PACKET *)NULL);
+  Packet->Length = sizeof (EFI_DHCP6_HEADER) - 1;
+
+  Option = (UINT8 *)Packet;
+  EXPECT_EQ (Dhcp6TestSeekStsOption (Packet, &Option), EFI_DEVICE_ERROR);
+  EXPECT_EQ (Option, (UINT8 *)NULL);
+  free (Packet);
+}
+
+// Test Description:
+// A consistent packet with no Status Code and no IA option is accepted
+// (regression guard for the length check).
+TEST (Dhcp6SeekStsOptionLengthTest, ValidLengthNoStatusExpectSuccess) {
+  const UINT8       Raw[] = { 0x00, 0x01, 0x00, 0x00 };
+  EFI_DHCP6_PACKET  *Packet;
+  UINT8             *Option;
+
+  Packet = Dhcp6TestExactPacket (Raw, sizeof (Raw));
+  ASSERT_NE (Packet, (EFI_DHCP6_PACKET *)NULL);
+
+  Option = (UINT8 *)Packet;
+  EXPECT_EQ (Dhcp6TestSeekStsOption (Packet, &Option), EFI_SUCCESS);
+  EXPECT_EQ (Option, (UINT8 *)NULL);
+  free (Packet);
+}
+
+// Test Description:
+// An IA_NA option whose data is shorter than an IAID is malformed. The
+// message is rejected and the IA option is not returned, so that the caller
+// does not read the IA data as a status code.
+TEST (Dhcp6SeekStsOptionLengthTest, ShortIaOptionExpectOptionNull) {
+  //
+  // IA_NA, option-len 2, data 0x0005 (would read as UseMulticast).
+  //
+  const UINT8       Raw[] = { 0x00, 0x03, 0x00, 0x02, 0x00, 0x05 };
+  EFI_DHCP6_PACKET  *Packet;
+  UINT8             *Option;
+
+  Packet = Dhcp6TestExactPacket (Raw, sizeof (Raw));
+  ASSERT_NE (Packet, (EFI_DHCP6_PACKET *)NULL);
+
+  Option = (UINT8 *)Packet;
+  EXPECT_EQ (Dhcp6TestSeekStsOption (Packet, &Option), EFI_DEVICE_ERROR);
+  EXPECT_EQ (Option, (UINT8 *)NULL);
+  free (Packet);
+}
+
+// Test Description:
+// An IA_NA option with the client's IAID but no room for T1 and T2 is
+// malformed. The message is rejected and the IA option is not returned.
+TEST (Dhcp6SeekStsOptionLengthTest, IaWithoutT1T2ExpectOptionNull) {
+  //
+  // IA_NA, option-len 4, data = IAID 0x11223344 only.
+  //
+  const UINT8       Raw[] = { 0x00, 0x03, 0x00, 0x04, 0x11, 0x22, 0x33, 0x44 };
+  EFI_DHCP6_PACKET  *Packet;
+  UINT8             *Option;
+
+  Packet = Dhcp6TestExactPacket (Raw, sizeof (Raw));
+  ASSERT_NE (Packet, (EFI_DHCP6_PACKET *)NULL);
+
+  Option = (UINT8 *)Packet;
+  EXPECT_EQ (Dhcp6TestSeekStsOption (Packet, &Option), EFI_DEVICE_ERROR);
+  EXPECT_EQ (Option, (UINT8 *)NULL);
+  free (Packet);
+}
+
+////////////////////////////////////////////////////////////////////////
+// Dhcp6UpdateIaInfo packet length Tests
+////////////////////////////////////////////////////////////////////////
+
+//
+// Call Dhcp6UpdateIaInfo() for an IA_NA client with Packet. The current
+// callers pass only a packet whose length is already checked, so these tests
+// call the function directly. An over-read is reported by AddressSanitizer.
+//
+static EFI_STATUS
+Dhcp6TestUpdateIaInfo (
+  EFI_DHCP6_PACKET  *Packet
+  )
+{
+  DHCP6_INSTANCE         Instance;
+  EFI_DHCP6_CONFIG_DATA  Config;
+
+  ZeroMem (&Instance, sizeof (Instance));
+  ZeroMem (&Config, sizeof (Config));
+  Config.IaDescriptor.Type = DHCPV6_OPTION_IA_NA;
+  Config.IaDescriptor.IaId = 0x11223344;
+  Instance.Config          = &Config;
+
+  return Dhcp6UpdateIaInfo (&Instance, Packet);
+}
+
+// Test Description:
+// A packet whose Length runs past its buffer is rejected before the IA option
+// walk. Without the check, the walk reads the next option header past the end
+// of the buffer.
+TEST (Dhcp6UpdateIaInfoLengthTest, LengthExceedsSizeExpectFail) {
+  const UINT8       Raw[] = { 0x00, 0x01, 0x00, 0x00 };
+  EFI_DHCP6_PACKET  *Packet;
+
+  Packet = Dhcp6TestExactPacket (Raw, sizeof (Raw));
+  ASSERT_NE (Packet, (EFI_DHCP6_PACKET *)NULL);
+  Packet->Length += (UINT32)DHCP6_SIZE_OF_COMBINED_CODE_AND_LEN;
+
+  EXPECT_EQ (Dhcp6TestUpdateIaInfo (Packet), EFI_DEVICE_ERROR);
+  free (Packet);
+}
+
+// Test Description:
+// A packet whose Length is shorter than the DHCPv6 message header is rejected.
+// Without the check, the options field length underflows and the IA option
+// walk runs past the end of the buffer.
+TEST (Dhcp6UpdateIaInfoLengthTest, LengthBelowHeaderSizeExpectFail) {
+  const UINT8       Raw[] = { 0x00, 0x01, 0x00, 0x00 };
+  EFI_DHCP6_PACKET  *Packet;
+
+  Packet = Dhcp6TestExactPacket (Raw, sizeof (Raw));
+  ASSERT_NE (Packet, (EFI_DHCP6_PACKET *)NULL);
+  Packet->Length = sizeof (EFI_DHCP6_HEADER) - 1;
+
+  EXPECT_EQ (Dhcp6TestUpdateIaInfo (Packet), EFI_DEVICE_ERROR);
+  free (Packet);
+}
+
+////////////////////////////////////////////////////////////////////////
+// Dhcp6SeekIaOption bound Tests
+////////////////////////////////////////////////////////////////////////
+
+#define TEST_SEEK_IAID  0x11223344
+
+//
+// IA_NA option header followed by the IAID 0x11223344 in network order.
+//
+#define TEST_IA_NA_HEAD(Len)  0x00, DHCPV6_OPTION_IA_NA, 0x00, (Len), 0x11, 0x22, 0x33, 0x44
+
+static EFI_DHCP6_IA_DESCRIPTOR  mSeekIaDesc = { DHCPV6_OPTION_IA_NA, TEST_SEEK_IAID };
+
+// Test Description:
+// A trailing fragment shorter than an option header must not be read past the
+// end of the buffer, including the IAID that would follow it.
+TEST (Dhcp6SeekIaOptionTest, TruncatedTrailingOptionHeaderExpectNull) {
+  const UINT8  Raw[] = { 0x00, 0x01, 0x00, 0x00, 0x00, DHCPV6_OPTION_IA_NA, 0x00 };
+  UINT8        *Buffer;
+
+  Buffer = Dhcp6TestExactCopy (Raw, sizeof (Raw));
+  ASSERT_NE (Buffer, (UINT8 *)NULL);
+  EXPECT_EQ (Dhcp6SeekIaOption (Buffer, sizeof (Raw), &mSeekIaDesc), (UINT8 *)NULL);
+  free (Buffer);
+}
+
+// Test Description:
+// A matching IA option whose declared data runs past the end of the buffer
+// must not be returned.
+TEST (Dhcp6SeekIaOptionTest, TruncatedOptionDataExpectNull) {
+  const UINT8  Raw[] = { TEST_IA_NA_HEAD (12), 0x00, 0x00, 0x00, 0x01 };
+  UINT8        *Buffer;
+
+  Buffer = Dhcp6TestExactCopy (Raw, sizeof (Raw));
+  ASSERT_NE (Buffer, (UINT8 *)NULL);
+  EXPECT_EQ (Dhcp6SeekIaOption (Buffer, sizeof (Raw), &mSeekIaDesc), (UINT8 *)NULL);
+  free (Buffer);
+}
+
+// Test Description:
+// An IA option at the end of the buffer with fewer data octets than an IAID
+// is returned as malformed for the caller to reject, without reading the IAID
+// past the end of the buffer.
+TEST (Dhcp6SeekIaOptionTest, ShortIaOptionAtEndExpectReturnedForRejection) {
+  const UINT8  Raw[] = { 0x00, 0x01, 0x00, 0x00, 0x00, DHCPV6_OPTION_IA_NA, 0x00, 0x02, 0x11, 0x22 };
+  UINT8        *Buffer;
+
+  Buffer = Dhcp6TestExactCopy (Raw, sizeof (Raw));
+  ASSERT_NE (Buffer, (UINT8 *)NULL);
+  EXPECT_EQ (Dhcp6SeekIaOption (Buffer, sizeof (Raw), &mSeekIaDesc), Buffer + 4);
+  free (Buffer);
+}
+
+// Test Description:
+// A truncated option before the IA option stops the walk, so the walk cannot
+// be advanced past the end of the buffer.
+TEST (Dhcp6SeekIaOptionTest, TruncatedOptionBeforeTargetExpectNull) {
+  const UINT8  Raw[] = { 0x00, 0x01, 0xFF, 0xFF, TEST_IA_NA_HEAD (12), 0, 0, 0, 1, 0, 0, 0, 2 };
+  UINT8        *Buffer;
+
+  Buffer = Dhcp6TestExactCopy (Raw, sizeof (Raw));
+  ASSERT_NE (Buffer, (UINT8 *)NULL);
+  EXPECT_EQ (Dhcp6SeekIaOption (Buffer, sizeof (Raw), &mSeekIaDesc), (UINT8 *)NULL);
+  free (Buffer);
+}
+
+// Test Description:
+// A well-formed IA option that ends exactly at the end of the buffer is found
+// after skipping an option of another type and an IA option of another IAID.
+TEST (Dhcp6SeekIaOptionTest, OptionEndsAtBufferEndExpectFound) {
+  //
+  // Empty Client ID, an IA_NA with another IAID, then the IA_NA that is sought.
+  //
+  const UINT8  Head[]   = { 0x00, 0x01, 0x00, 0x00 };
+  const UINT8  Other[]  = { 0x00, DHCPV6_OPTION_IA_NA, 0x00, 12, 0x55, 0x66, 0x77, 0x88, 0, 0, 0, 1, 0, 0, 0, 2 };
+  const UINT8  Target[] = { TEST_IA_NA_HEAD (12), 0, 0, 0, 1, 0, 0, 0, 2 };
+  UINT8        Raw[sizeof (Head) + sizeof (Other) + sizeof (Target)];
+  UINT8        *Buffer;
+
+  memcpy (Raw, Head, sizeof (Head));
+  memcpy (Raw + sizeof (Head), Other, sizeof (Other));
+  memcpy (Raw + sizeof (Head) + sizeof (Other), Target, sizeof (Target));
+  Buffer = Dhcp6TestExactCopy (Raw, sizeof (Raw));
+  ASSERT_NE (Buffer, (UINT8 *)NULL);
+  EXPECT_EQ (Dhcp6SeekIaOption (Buffer, sizeof (Raw), &mSeekIaDesc), Buffer + 20);
+  EXPECT_EQ (Dhcp6SeekIaOption (Buffer, 0, &mSeekIaDesc), (UINT8 *)NULL);
+  EXPECT_EQ (Dhcp6SeekIaOption (NULL, sizeof (Raw), &mSeekIaDesc), (UINT8 *)NULL);
+  free (Buffer);
+}
+
+////////////////////////////////////////////////////////////////////////
+// Dhcp6ParseAddrOption bound Tests
+////////////////////////////////////////////////////////////////////////
+
+//
+// IA Address option with 24 octets of data: address 2001:db8::<Last>,
+// preferred-lifetime 100 and valid-lifetime 200.
+//
+#define TEST_IAADDR(Last)                                       \
+  0x00, 0x05, 0x00, 24,                                         \
+  0x20, 0x01, 0x0D, 0xB8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (Last), \
+  0, 0, 0, 100, 0, 0, 0, 200
+
+class Dhcp6ParseAddrOptionTest : public ::testing::Test {
+protected:
+  EFI_DHCP6_IA CurrentIa;
+  EFI_DHCP6_IA_ADDRESS AddrBuf[4];
+
+  virtual void
+  SetUp (
+    )
+  {
+    ZeroMem (&CurrentIa, sizeof (CurrentIa));
+    ZeroMem (AddrBuf, sizeof (AddrBuf));
+  }
+
+  //
+  // Run the count pass and the fill pass over an exact-size copy of Raw, and
+  // check that both passes agree.
+  //
+  UINT32
+  Parse (
+    const UINT8  *Raw,
+    UINT16       RawLen
+    )
+  {
+    UINT8   *Buffer;
+    UINT32  Count;
+    UINT32  Filled;
+
+    Buffer = Dhcp6TestExactCopy (Raw, RawLen);
+    EXPECT_NE (Buffer, (UINT8 *)NULL);
+    if (Buffer == NULL) {
+      return 0;
+    }
+
+    Count = 0xFFFFFFFF;
+    Dhcp6ParseAddrOption (&CurrentIa, Buffer, RawLen, &Count, NULL);
+    EXPECT_LE (Count, (UINT32)ARRAY_SIZE (AddrBuf));
+    Filled = 0xFFFFFFFF;
+    Dhcp6ParseAddrOption (&CurrentIa, Buffer, RawLen, &Filled, AddrBuf);
+    EXPECT_EQ (Count, Filled);
+    free (Buffer);
+    return Count;
+  }
+};
+
+// Test Description:
+// Well-formed IA Address options, one ending exactly at the end of the
+// buffer, are all counted and copied.
+TEST_F (Dhcp6ParseAddrOptionTest, ValidOptionsExpectAll) {
+  const UINT8  Raw[] = { TEST_IAADDR (1), 0x00, 0x0D, 0x00, 0x00, TEST_IAADDR (2) };
+
+  ASSERT_EQ (Parse (Raw, sizeof (Raw)), 2U);
+  EXPECT_EQ (AddrBuf[0].IpAddress.Addr[15], 1);
+  EXPECT_EQ (AddrBuf[0].PreferredLifetime, 100U);
+  EXPECT_EQ (AddrBuf[0].ValidLifetime, 200U);
+  EXPECT_EQ (AddrBuf[1].IpAddress.Addr[15], 2);
+}
+
+// Test Description:
+// An IA Address option whose declared data runs past the end of the buffer
+// stops the walk and is not counted.
+TEST_F (Dhcp6ParseAddrOptionTest, TruncatedOptionDataExpectStop) {
+  const UINT8  Raw[] = { TEST_IAADDR (1), 0x00, 0x05, 0x00, 24, 0x20, 0x01, 0x0D, 0xB8 };
+
+  EXPECT_EQ (Parse (Raw, sizeof (Raw)), 1U);
+}
+
+// Test Description:
+// A trailing fragment shorter than an option header stops the walk without
+// reading past the end of the buffer.
+TEST_F (Dhcp6ParseAddrOptionTest, TruncatedTrailingOptionHeaderExpectStop) {
+  const UINT8  Raw[] = { TEST_IAADDR (1), 0x00, 0x05, 0x00 };
+
+  EXPECT_EQ (Parse (Raw, sizeof (Raw)), 1U);
+}
+
+// Test Description:
+// IA Address and other options with less data than an address and lifetimes
+// are skipped without reading their missing fields past the end of the buffer.
+TEST_F (Dhcp6ParseAddrOptionTest, ShortOptionsExpectSkipped) {
+  const UINT8  Raw1[] = { 0x00, 0x05, 0x00, 0x00 };
+  const UINT8  Raw2[] = { 0x00, 0x0D, 0x00, 0x02, 0x00, 0x00, TEST_IAADDR (3), 0x00, 0x05, 0x00, 4, 1, 2, 3, 4 };
+  UINT32       Count;
+
+  EXPECT_EQ (Parse (Raw1, sizeof (Raw1)), 0U);
+  ASSERT_EQ (Parse (Raw2, sizeof (Raw2)), 1U);
+  EXPECT_EQ (AddrBuf[0].IpAddress.Addr[15], 3);
+
+  Count = 0xFFFFFFFF;
+  Dhcp6ParseAddrOption (&CurrentIa, NULL, sizeof (Raw1), &Count, NULL);
+  EXPECT_EQ (Count, 0U);
+}
+
+////////////////////////////////////////////////////////////////////////
+// EfiDhcp6Parse bound Tests
+////////////////////////////////////////////////////////////////////////
+
+//
+// EfiDhcp6Parse () only checks This for NULL, so any instance pointer works.
+//
+static EFI_DHCP6_PROTOCOL  mParseThis;
+
+// Test Description:
+// Well-formed options, the last ending exactly at the end of the packet, are
+// all counted and returned in order.
+TEST (EfiDhcp6ParseTest, ValidOptionsExpectAll) {
+  const UINT8              Raw[] = { 0x00, 0x01, 0x00, 0x00, 0x00, 0x02, 0x00, 0x03, 0x00, 0x01, 0x02 };
+  EFI_DHCP6_PACKET         *Packet;
+  EFI_DHCP6_PACKET_OPTION  *List[2];
+  UINT32                   Count;
+
+  Packet = Dhcp6TestExactPacket (Raw, sizeof (Raw));
+  ASSERT_NE (Packet, (EFI_DHCP6_PACKET *)NULL);
+  Count = 0;
+  EXPECT_EQ (EfiDhcp6Parse (&mParseThis, Packet, &Count, NULL), EFI_BUFFER_TOO_SMALL);
+  EXPECT_EQ (Count, 2U);
+  EXPECT_EQ (EfiDhcp6Parse (&mParseThis, Packet, &Count, List), EFI_SUCCESS);
+  EXPECT_EQ ((UINT8 *)List[0], Packet->Dhcp6.Option);
+  EXPECT_EQ ((UINT8 *)List[1], Packet->Dhcp6.Option + 4);
+  free (Packet);
+}
+
+// Test Description:
+// A trailing fragment shorter than an option header makes the packet
+// malformed, and is not read past the end of the packet.
+TEST (EfiDhcp6ParseTest, TruncatedTrailingOptionHeaderExpectInvalid) {
+  const UINT8       Raw[] = { 0x00, 0x01, 0x00, 0x00, 0x00, 0x02, 0x00 };
+  EFI_DHCP6_PACKET  *Packet;
+  UINT32            Count;
+
+  Packet = Dhcp6TestExactPacket (Raw, sizeof (Raw));
+  ASSERT_NE (Packet, (EFI_DHCP6_PACKET *)NULL);
+  Count = 0;
+  EXPECT_EQ (EfiDhcp6Parse (&mParseThis, Packet, &Count, NULL), EFI_INVALID_PARAMETER);
+  free (Packet);
+}
+
+// Test Description:
+// An option whose declared data runs past the end of the packet makes the
+// packet malformed, so no option pointer past the packet is returned.
+TEST (EfiDhcp6ParseTest, TruncatedOptionDataExpectInvalid) {
+  const UINT8              Raw[] = { 0x00, 0x01, 0x00, 0x00, 0x00, 0x02, 0xFF, 0xFF, 0x00, 0x01 };
+  EFI_DHCP6_PACKET         *Packet;
+  EFI_DHCP6_PACKET_OPTION  *List[4];
+  UINT32                   Count;
+
+  Packet = Dhcp6TestExactPacket (Raw, sizeof (Raw));
+  ASSERT_NE (Packet, (EFI_DHCP6_PACKET *)NULL);
+  Count = ARRAY_SIZE (List);
+  EXPECT_EQ (EfiDhcp6Parse (&mParseThis, Packet, &Count, List), EFI_INVALID_PARAMETER);
+  free (Packet);
+}
+
+// Test Description:
+// Packet->Size includes the Size and Length fields, so a Length that only fits
+// when they are ignored is rejected before any option is read.
+TEST (EfiDhcp6ParseTest, LengthExceedsBufferExpectInvalid) {
+  const UINT8       Raw[] = { 0x00, 0x01, 0x00, 0x00 };
+  EFI_DHCP6_PACKET  *Packet;
+  UINT32            Count;
+
+  Packet = Dhcp6TestExactPacket (Raw, sizeof (Raw));
+  ASSERT_NE (Packet, (EFI_DHCP6_PACKET *)NULL);
+  Count           = 0;
+  Packet->Length += 4;
+  EXPECT_EQ (EfiDhcp6Parse (&mParseThis, Packet, &Count, NULL), EFI_INVALID_PARAMETER);
+  Packet->Length -= 4;
+  Packet->Size    = (UINT32)OFFSET_OF (EFI_DHCP6_PACKET, Dhcp6) - 1;
+  EXPECT_EQ (EfiDhcp6Parse (&mParseThis, Packet, &Count, NULL), EFI_INVALID_PARAMETER);
+  free (Packet);
+}
+
+////////////////////////////////////////////////////////////////////////
+// Advertise selection Tests
+////////////////////////////////////////////////////////////////////////
+
+#define TEST_SOLICIT_XID  0x00ABCDEF
+#define TEST_IAID         0x11223344
+
+//
+// Fixed system time for the code under test, which reads gRT->GetTime ().
+//
+static
+EFI_STATUS
+EFIAPI
+Dhcp6TestGetTime (
+  OUT EFI_TIME               *Time,
+  OUT EFI_TIME_CAPABILITIES  *Capabilities OPTIONAL
+  )
+{
+  ZeroMem (Time, sizeof (EFI_TIME));
+  Time->Year  = 2026;
+  Time->Month = 12;
+  Time->Day   = 2;
+  return EFI_SUCCESS;
+}
+
+typedef struct {
+  BOOLEAN             ReplaceWithInvalidServerId;
+  UINT32              ReplacementXid;
+  EFI_STATUS          SelectStatus;
+  EFI_STATUS          SendRequestStatus;
+  UINTN               SelectCount;
+  UINT32              RcvdReplacementXid;
+  EFI_STATUS          RcvdStatus;
+  UINTN               RcvdCount;
+  EFI_DHCP6_PACKET    *RcvdReplacement;
+  EFI_DHCP6_PACKET    *SelectReplacement;
+} DHCP6_TEST_CALLBACK_CONTEXT;
+
+//
+// Build an Advertise message for TEST_SOLICIT_XID with a Client ID, a Server
+// ID of ServerIdLength octets and an IA_NA that holds one IA Address.
+//
+static EFI_DHCP6_PACKET *
+Dhcp6TestBuildAdvertise (
+  UINT16  ServerIdLength
+  )
+{
+  EFI_DHCP6_PACKET  *Packet;
+  UINT8             *Cursor;
+  UINT32            Length;
+  UINT32            Size;
+
+  Length = (UINT32)sizeof (EFI_DHCP6_HEADER) + (4 + 10) + (4 + ServerIdLength) + (4 + 12 + 4 + 24);
+  Size   = (UINT32)OFFSET_OF (EFI_DHCP6_PACKET, Dhcp6) + Length;
+  Packet = (EFI_DHCP6_PACKET *)AllocateZeroPool (Size);
+  if (Packet == NULL) {
+    return NULL;
+  }
+
+  Packet->Size                       = Size;
+  Packet->Length                     = Length;
+  Packet->Dhcp6.Header.MessageType   = Dhcp6MsgAdvertise;
+  Packet->Dhcp6.Header.TransactionId = TEST_SOLICIT_XID;
+  Cursor                             = Packet->Dhcp6.Option;
+
+  //
+  // Client Identifier, DUID-LL.
+  //
+  WriteUnaligned16 ((UINT16 *)Cursor, HTONS (Dhcp6OptClientId));
+  WriteUnaligned16 ((UINT16 *)(Cursor + 2), HTONS (10));
+  Cursor   += 4;
+  Cursor[1] = 3;
+  Cursor[3] = 1;
+  Cursor   += 10;
+
+  //
+  // Server Identifier.
+  //
+  WriteUnaligned16 ((UINT16 *)Cursor, HTONS (Dhcp6OptServerId));
+  WriteUnaligned16 ((UINT16 *)(Cursor + 2), HTONS (ServerIdLength));
+  Cursor += 4;
+  SetMem (Cursor, ServerIdLength, 0xA5);
+  Cursor += ServerIdLength;
+
+  //
+  // IA_NA: IAID, T1, T2, then one IA Address option.
+  //
+  WriteUnaligned16 ((UINT16 *)Cursor, HTONS (Dhcp6OptIana));
+  WriteUnaligned16 ((UINT16 *)(Cursor + 2), HTONS (12 + 4 + 24));
+  WriteUnaligned32 ((UINT32 *)(Cursor + 4), HTONL (TEST_IAID));
+  WriteUnaligned32 ((UINT32 *)(Cursor + 8), HTONL (100));
+  WriteUnaligned32 ((UINT32 *)(Cursor + 12), HTONL (200));
+  Cursor += 16;
+  WriteUnaligned16 ((UINT16 *)Cursor, HTONS (Dhcp6OptIaAddr));
+  WriteUnaligned16 ((UINT16 *)(Cursor + 2), HTONS (24));
+  Cursor[4]  = 0x20;
+  Cursor[5]  = 0x01;
+  Cursor[6]  = 0x0D;
+  Cursor[7]  = 0xB8;
+  Cursor[19] = 0x01;
+  WriteUnaligned32 ((UINT32 *)(Cursor + 20), HTONL (300));
+  WriteUnaligned32 ((UINT32 *)(Cursor + 24), HTONL (400));
+
+  return Packet;
+}
+
+//
+// Append an option with option-len Len to the end of *Packet. The packet is
+// reallocated so that no spare space follows the new option, so a read past
+// the declared option data is a read past the allocation. Data may be NULL,
+// in which case the option data is zero-filled.
+//
+static EFI_DHCP6_PACKET *
+Dhcp6TestAppendRawOption (
+  EFI_DHCP6_PACKET  *Packet,
+  UINT16            Code,
+  UINT16            Len,
+  CONST UINT8       *Data
+  )
+{
+  EFI_DHCP6_PACKET  *NewPacket;
+  UINT8             *Cursor;
+  UINT32            Length;
+  UINT32            Size;
+
+  if (Packet == NULL) {
+    return NULL;
+  }
+
+  Length    = Packet->Length + 4 + Len;
+  Size      = (UINT32)OFFSET_OF (EFI_DHCP6_PACKET, Dhcp6) + Length;
+  NewPacket = (EFI_DHCP6_PACKET *)AllocateZeroPool (Size);
+  if (NewPacket == NULL) {
+    FreePool (Packet);
+    return NULL;
+  }
+
+  CopyMem (NewPacket, Packet, OFFSET_OF (EFI_DHCP6_PACKET, Dhcp6) + Packet->Length);
+  Cursor = (UINT8 *)&NewPacket->Dhcp6.Header + Packet->Length;
+  WriteUnaligned16 ((UINT16 *)Cursor, HTONS (Code));
+  WriteUnaligned16 ((UINT16 *)(Cursor + 2), HTONS (Len));
+  if ((Data != NULL) && (Len != 0)) {
+    CopyMem (Cursor + 4, Data, Len);
+  }
+
+  NewPacket->Size   = Size;
+  NewPacket->Length = Length;
+  FreePool (Packet);
+  return NewPacket;
+}
+
+//
+// On Dhcp6RcvdAdvertise, optionally replace the received advertisement with
+// a valid one whose transaction ID is RcvdReplacementXid, and return
+// RcvdStatus (EFI_SUCCESS by default, which accepts the advertisement). On
+// Dhcp6SelectAdvertise, optionally replace the selected advertisement with
+// one whose Server ID is invalid and/or whose transaction ID is
+// ReplacementXid, and return SelectStatus. On Dhcp6SendRequest, return
+// SendRequestStatus.
+//
+// Note: when the Dhcp6RcvdAdvertise callback replaces the packet,
+// Dhcp6CallbackUser() frees the original advertisement. The replacement is
+// copied into the cache and not freed by the driver, so the test frees
+// RcvdReplacement itself.
+//
+static
+EFI_STATUS
+EFIAPI
+Dhcp6TestCallback (
+  IN  EFI_DHCP6_PROTOCOL  *This,
+  IN  VOID                *Context,
+  IN  EFI_DHCP6_STATE     CurrentState,
+  IN  EFI_DHCP6_EVENT     Dhcp6Event,
+  IN  EFI_DHCP6_PACKET    *Packet,
+  OUT EFI_DHCP6_PACKET    **NewPacket OPTIONAL
+  )
+{
+  DHCP6_TEST_CALLBACK_CONTEXT  *TestContext;
+
+  TestContext = (DHCP6_TEST_CALLBACK_CONTEXT *)Context;
+  if (Dhcp6Event == Dhcp6RcvdAdvertise) {
+    TestContext->RcvdCount++;
+    if ((TestContext->RcvdReplacementXid != 0) && (NewPacket != NULL)) {
+      *NewPacket = Dhcp6TestBuildAdvertise (10);
+      if (*NewPacket != NULL) {
+        (*NewPacket)->Dhcp6.Header.TransactionId = TestContext->RcvdReplacementXid;
+      }
+
+      TestContext->RcvdReplacement = *NewPacket;
+    }
+
+    return TestContext->RcvdStatus;
+  }
+
+  if (Dhcp6Event == Dhcp6SelectAdvertise) {
+    TestContext->SelectCount++;
+    if ((TestContext->SelectReplacement != NULL) && (NewPacket != NULL)) {
+      //
+      // The driver takes ownership of the replacement packet.
+      //
+      *NewPacket                     = TestContext->SelectReplacement;
+      TestContext->SelectReplacement = NULL;
+    } else if ((TestContext->ReplaceWithInvalidServerId || (TestContext->ReplacementXid != 0)) && (NewPacket != NULL)) {
+      //
+      // A 2-octet DUID is below the RFC 8415 minimum.
+      //
+      *NewPacket = Dhcp6TestBuildAdvertise (TestContext->ReplaceWithInvalidServerId ? 2 : 10);
+      if ((*NewPacket != NULL) && (TestContext->ReplacementXid != 0)) {
+        (*NewPacket)->Dhcp6.Header.TransactionId = TestContext->ReplacementXid;
+      }
+    }
+
+    return TestContext->SelectStatus;
+  }
+
+  if (Dhcp6Event == Dhcp6SendRequest) {
+    return TestContext->SendRequestStatus;
+  }
+
+  return EFI_SUCCESS;
+}
+
+class Dhcp6AdvertiseSelectTest : public ::testing::Test {
+public:
+  DHCP6_INSTANCE Instance                     = { 0 };
+  DHCP6_SERVICE Service                       = { 0 };
+  EFI_DHCP6_CONFIG_DATA Config                = { 0 };
+  EFI_SIMPLE_NETWORK_PROTOCOL Snp             = { 0 };
+  EFI_SIMPLE_NETWORK_MODE SnpMode             = { 0 };
+  EFI_RUNTIME_SERVICES RuntimeServices        = { 0 };
+  EFI_RUNTIME_SERVICES *SavedRuntimeServices  = NULL;
+  DHCP6_TEST_CALLBACK_CONTEXT CallbackContext = { 0 };
+  DHCP6_TX_CB *SolicitTxCb                    = NULL;
+
+protected:
+  virtual void
+  SetUp (
+    )
+  {
+    EFI_DHCP6_PACKET  *Solicit;
+
+    SavedRuntimeServices    = gRT;
+    RuntimeServices.GetTime = Dhcp6TestGetTime;
+    gRT                     = &RuntimeServices;
+
+    Service.ClientId = (EFI_DHCP6_DUID *)AllocateZeroPool (sizeof (EFI_DHCP6_DUID) + 10);
+    ASSERT_NE (Service.ClientId, (EFI_DHCP6_DUID *)NULL);
+    Service.ClientId->Length      = 10;
+    Service.ClientId->Duid[1]     = 3;
+    Service.ClientId->Duid[3]     = 1;
+    Service.Xid                   = 1;
+    SnpMode.MediaPresentSupported = FALSE;
+    Snp.Mode                      = &SnpMode;
+    Service.Snp                   = &Snp;
+
+    Config.IaDescriptor.Type = Dhcp6OptIana;
+    Config.IaDescriptor.IaId = TEST_IAID;
+    Config.Dhcp6Callback     = Dhcp6TestCallback;
+    Config.CallbackContext   = &CallbackContext;
+
+    Instance.Service = &Service;
+    Instance.Config  = &Config;
+    InitializeListHead (&Instance.TxList);
+    InitializeListHead (&Instance.InfList);
+
+    Instance.IaCb.Ia = (EFI_DHCP6_IA *)AllocateZeroPool (sizeof (EFI_DHCP6_IA));
+    ASSERT_NE (Instance.IaCb.Ia, (EFI_DHCP6_IA *)NULL);
+    Instance.IaCb.Ia->Descriptor = Config.IaDescriptor;
+    Instance.IaCb.Ia->State      = Dhcp6Selecting;
+
+    //
+    // The outstanding Solicit, as Dhcp6SendSolicitMsg leaves it.
+    //
+    Solicit = (EFI_DHCP6_PACKET *)AllocateZeroPool (DHCP6_BASE_PACKET_SIZE);
+    ASSERT_NE (Solicit, (EFI_DHCP6_PACKET *)NULL);
+    Solicit->Size                       = DHCP6_BASE_PACKET_SIZE;
+    Solicit->Length                     = sizeof (EFI_DHCP6_HEADER);
+    Solicit->Dhcp6.Header.MessageType   = Dhcp6MsgSolicit;
+    Solicit->Dhcp6.Header.TransactionId = TEST_SOLICIT_XID;
+
+    SolicitTxCb = (DHCP6_TX_CB *)AllocateZeroPool (sizeof (DHCP6_TX_CB));
+    ASSERT_NE (SolicitTxCb, (DHCP6_TX_CB *)NULL);
+    SolicitTxCb->TxPacket = Solicit;
+    SolicitTxCb->Xid      = TEST_SOLICIT_XID;
+    SolicitTxCb->RetryExp = 1;
+    InsertTailList (&Instance.TxList, &SolicitTxCb->Link);
+  }
+
+  virtual void
+  TearDown (
+    )
+  {
+    //
+    // Frees the retry list, the cached advertisement and the unicast address.
+    //
+    Dhcp6CleanupSession (&Instance, EFI_ABORTED);
+    FreePool (Instance.IaCb.Ia);
+    FreePool (Service.ClientId);
+    gRT              = SavedRuntimeServices;
+    mUdpIoSendStatus = EFI_SUCCESS;
+  }
+
+  //
+  // Return the only control block in the retry list, or NULL.
+  //
+  DHCP6_TX_CB *
+  OnlyTxCb (
+    )
+  {
+    if (IsListEmpty (&Instance.TxList) || (Instance.TxList.ForwardLink->ForwardLink != &Instance.TxList)) {
+      return NULL;
+    }
+
+    return NET_LIST_USER_STRUCT (Instance.TxList.ForwardLink, DHCP6_TX_CB, Link);
+  }
+};
+
+// Test Description:
+// A callback-modified advertisement with an invalid Server ID is rejected
+// before the Solicit is dequeued. The Solicit stays active, and a later valid
+// advertisement advances the client to Dhcp6Requesting.
+TEST_F (Dhcp6AdvertiseSelectTest, RejectModifiedAdvertiseThenAcceptValid) {
+  EFI_DHCP6_PACKET  *Advertise;
+  DHCP6_TX_CB       *TxCb;
+
+  CallbackContext.ReplaceWithInvalidServerId = TRUE;
+  Advertise                                  = Dhcp6TestBuildAdvertise (10);
+  ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, Advertise), EFI_NOT_READY);
+  FreePool (Advertise);
+
+  EXPECT_EQ (CallbackContext.SelectCount, (UINTN)1);
+  EXPECT_EQ (Instance.AdSelect, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Instance.AdPref, 0);
+  EXPECT_EQ (Instance.IaCb.Ia->State, Dhcp6Selecting);
+  EXPECT_EQ (OnlyTxCb (), SolicitTxCb);
+
+  CallbackContext.ReplaceWithInvalidServerId = FALSE;
+  Advertise                                  = Dhcp6TestBuildAdvertise (10);
+  ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, Advertise), EFI_SUCCESS);
+  FreePool (Advertise);
+
+  EXPECT_EQ (CallbackContext.SelectCount, (UINTN)2);
+  EXPECT_EQ (Instance.IaCb.Ia->State, Dhcp6Requesting);
+  TxCb = OnlyTxCb ();
+  ASSERT_NE (TxCb, (DHCP6_TX_CB *)NULL);
+  EXPECT_EQ (TxCb->TxPacket->Dhcp6.Header.MessageType, (UINT32)Dhcp6MsgRequest);
+}
+
+// Test Description:
+// When the advertisement is rejected after the first RT has elapsed, the next
+// valid advertisement is still selected at once (RFC 8415 Section 18.2.1).
+TEST_F (Dhcp6AdvertiseSelectTest, RejectAfterFirstRtKeepsSelectAny) {
+  EFI_DHCP6_PACKET  *Advertise;
+
+  SolicitTxCb->RetryCnt                      = 1;
+  CallbackContext.ReplaceWithInvalidServerId = TRUE;
+  Advertise                                  = Dhcp6TestBuildAdvertise (10);
+  ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, Advertise), EFI_NOT_READY);
+  FreePool (Advertise);
+
+  EXPECT_EQ (Instance.AdSelect, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Instance.AdPref, 0xFF);
+  EXPECT_EQ (OnlyTxCb (), SolicitTxCb);
+}
+
+// Test Description:
+// When the timer selects a cached advertisement that the callback replaces
+// with an invalid one, the Solicit is not freed and is retransmitted.
+TEST_F (Dhcp6AdvertiseSelectTest, TimerRejectRetransmitsSolicit) {
+  CallbackContext.ReplaceWithInvalidServerId = TRUE;
+  Instance.AdSelect                          = Dhcp6TestBuildAdvertise (10);
+  ASSERT_NE (Instance.AdSelect, (EFI_DHCP6_PACKET *)NULL);
+  SolicitTxCb->TickTime = SolicitTxCb->RetryExp;
+
+  Dhcp6OnTimerTick (NULL, &Instance);
+
+  EXPECT_EQ (CallbackContext.SelectCount, (UINTN)1);
+  EXPECT_EQ (Instance.AdSelect, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Instance.AdPref, 0xFF);
+  EXPECT_EQ (Instance.IaCb.Ia->State, Dhcp6Selecting);
+  ASSERT_EQ (OnlyTxCb (), SolicitTxCb);
+  EXPECT_EQ (SolicitTxCb->RetryCnt, (UINT32)1);
+  EXPECT_TRUE (SolicitTxCb->SolicitRetry);
+}
+
+// Test Description:
+// A replacement advertisement may carry a different transaction ID. When it
+// is rejected after the first RT has elapsed, the Solicit is still found by
+// its own transaction ID, so the next valid advertisement is selected at once.
+TEST_F (Dhcp6AdvertiseSelectTest, RejectReplacementWithOtherXidKeepsSelectAny) {
+  EFI_DHCP6_PACKET  *Advertise;
+
+  SolicitTxCb->RetryCnt                      = 1;
+  CallbackContext.ReplaceWithInvalidServerId = TRUE;
+  CallbackContext.ReplacementXid             = TEST_SOLICIT_XID + 1;
+  Advertise                                  = Dhcp6TestBuildAdvertise (10);
+  ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, Advertise), EFI_NOT_READY);
+  FreePool (Advertise);
+
+  EXPECT_EQ (Instance.AdSelect, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Instance.AdPref, 0xFF);
+  EXPECT_EQ (OnlyTxCb (), SolicitTxCb);
+}
+
+// Test Description:
+// A replacement advertisement with a valid Server ID and valid IA data but a
+// different transaction ID is not a response to the Solicit. It is discarded,
+// no Request is queued and the Solicit stays active. A later valid
+// advertisement with the Solicit transaction ID advances to Dhcp6Requesting.
+TEST_F (Dhcp6AdvertiseSelectTest, RejectValidReplacementWithOtherXidThenAcceptValid) {
+  EFI_DHCP6_PACKET  *Advertise;
+  DHCP6_TX_CB       *TxCb;
+
+  CallbackContext.ReplacementXid = TEST_SOLICIT_XID + 1;
+  Advertise                      = Dhcp6TestBuildAdvertise (10);
+  ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, Advertise), EFI_NOT_READY);
+  FreePool (Advertise);
+
+  EXPECT_EQ (CallbackContext.SelectCount, (UINTN)1);
+  EXPECT_EQ (Instance.AdSelect, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Instance.AdPref, 0);
+  EXPECT_EQ (Instance.IaCb.Ia->State, Dhcp6Selecting);
+  ASSERT_EQ (OnlyTxCb (), SolicitTxCb);
+  EXPECT_EQ (SolicitTxCb->TxPacket->Dhcp6.Header.MessageType, (UINT32)Dhcp6MsgSolicit);
+  EXPECT_EQ (SolicitTxCb->Xid, (UINT32)TEST_SOLICIT_XID);
+
+  CallbackContext.ReplacementXid = 0;
+  Advertise                      = Dhcp6TestBuildAdvertise (10);
+  ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, Advertise), EFI_SUCCESS);
+  FreePool (Advertise);
+
+  EXPECT_EQ (CallbackContext.SelectCount, (UINTN)2);
+  EXPECT_EQ (Instance.IaCb.Ia->State, Dhcp6Requesting);
+  TxCb = OnlyTxCb ();
+  ASSERT_NE (TxCb, (DHCP6_TX_CB *)NULL);
+  EXPECT_EQ (TxCb->TxPacket->Dhcp6.Header.MessageType, (UINT32)Dhcp6MsgRequest);
+}
+
+// Test Description:
+// When the timer selects a cached advertisement that the callback replaces
+// with a valid one carrying a different transaction ID, the replacement is
+// discarded and the Solicit is retransmitted, not left stalled.
+TEST_F (Dhcp6AdvertiseSelectTest, TimerRejectValidReplacementWithOtherXid) {
+  CallbackContext.ReplacementXid = TEST_SOLICIT_XID + 1;
+  Instance.AdSelect              = Dhcp6TestBuildAdvertise (10);
+  ASSERT_NE (Instance.AdSelect, (EFI_DHCP6_PACKET *)NULL);
+  SolicitTxCb->TickTime = SolicitTxCb->RetryExp;
+
+  Dhcp6OnTimerTick (NULL, &Instance);
+
+  EXPECT_EQ (CallbackContext.SelectCount, (UINTN)1);
+  EXPECT_EQ (Instance.AdSelect, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Instance.AdPref, 0xFF);
+  EXPECT_EQ (Instance.IaCb.Ia->State, Dhcp6Selecting);
+  ASSERT_EQ (OnlyTxCb (), SolicitTxCb);
+  EXPECT_EQ (SolicitTxCb->RetryCnt, (UINT32)1);
+  EXPECT_TRUE (SolicitTxCb->SolicitRetry);
+}
+
+// Test Description:
+// The Dhcp6RcvdAdvertise callback replaces the received advertisement with a
+// valid one that carries a different transaction ID and accepts it. The
+// cached advertisement therefore has the wrong transaction ID. Selection must
+// take the transaction ID from the outstanding Solicit, discard the
+// replacement and keep the Solicit active (review 261209, comment 1). A later
+// valid advertisement advances the client to Dhcp6Requesting.
+TEST_F (Dhcp6AdvertiseSelectTest, RejectRcvdReplacementWithOtherXidThenAcceptValid) {
+  EFI_DHCP6_PACKET  *Advertise;
+  DHCP6_TX_CB       *TxCb;
+
+  CallbackContext.RcvdReplacementXid = TEST_SOLICIT_XID + 1;
+  Advertise                          = Dhcp6TestBuildAdvertise (10);
+  ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
+  //
+  // Dhcp6CallbackUser() frees Advertise when the callback replaces it.
+  //
+  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, Advertise), EFI_NOT_READY);
+  ASSERT_NE (CallbackContext.RcvdReplacement, (EFI_DHCP6_PACKET *)NULL);
+  FreePool (CallbackContext.RcvdReplacement);
+  CallbackContext.RcvdReplacement = NULL;
+
+  EXPECT_EQ (CallbackContext.RcvdCount, (UINTN)1);
+  EXPECT_EQ (CallbackContext.SelectCount, (UINTN)1);
+  EXPECT_EQ (Instance.AdSelect, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Instance.AdPref, 0);
+  EXPECT_EQ (Instance.IaCb.Ia->State, Dhcp6Selecting);
+  ASSERT_EQ (OnlyTxCb (), SolicitTxCb);
+  EXPECT_EQ (SolicitTxCb->Xid, (UINT32)TEST_SOLICIT_XID);
+
+  CallbackContext.RcvdReplacementXid = 0;
+  Advertise                          = Dhcp6TestBuildAdvertise (10);
+  ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, Advertise), EFI_SUCCESS);
+  FreePool (Advertise);
+
+  EXPECT_EQ (CallbackContext.SelectCount, (UINTN)2);
+  EXPECT_EQ (Instance.IaCb.Ia->State, Dhcp6Requesting);
+  TxCb = OnlyTxCb ();
+  ASSERT_NE (TxCb, (DHCP6_TX_CB *)NULL);
+  EXPECT_EQ (TxCb->TxPacket->Dhcp6.Header.MessageType, (UINT32)Dhcp6MsgRequest);
+}
+
+// Test Description:
+// The timer selects a cached advertisement whose transaction ID differs from
+// the Solicit, as left by a Dhcp6RcvdAdvertise replacement. The advertisement
+// is discarded and the Solicit is retransmitted, not left stalled.
+TEST_F (Dhcp6AdvertiseSelectTest, TimerRejectCachedAdvertiseWithOtherXid) {
+  Instance.AdSelect = Dhcp6TestBuildAdvertise (10);
+  ASSERT_NE (Instance.AdSelect, (EFI_DHCP6_PACKET *)NULL);
+  Instance.AdSelect->Dhcp6.Header.TransactionId = TEST_SOLICIT_XID + 1;
+  SolicitTxCb->TickTime                         = SolicitTxCb->RetryExp;
+
+  Dhcp6OnTimerTick (NULL, &Instance);
+
+  EXPECT_EQ (CallbackContext.SelectCount, (UINTN)1);
+  EXPECT_EQ (Instance.AdSelect, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Instance.AdPref, 0xFF);
+  EXPECT_EQ (Instance.IaCb.Ia->State, Dhcp6Selecting);
+  ASSERT_EQ (OnlyTxCb (), SolicitTxCb);
+  EXPECT_EQ (SolicitTxCb->RetryCnt, (UINT32)1);
+  EXPECT_TRUE (SolicitTxCb->SolicitRetry);
+}
+
+// Test Description:
+// With no outstanding Solicit, selection fails with EFI_DEVICE_ERROR, not
+// EFI_NOT_READY (which means the advertisement was discarded), and leaves
+// the cached advertisement alone.
+TEST_F (Dhcp6AdvertiseSelectTest, SelectWithoutSolicitExpectDeviceError) {
+  EFI_DHCP6_PACKET  *Advertise;
+
+  RemoveEntryList (&SolicitTxCb->Link);
+  FreePool (SolicitTxCb->TxPacket);
+  FreePool (SolicitTxCb);
+  SolicitTxCb = NULL;
+
+  //
+  // The Dhcp6RcvdAdvertise callback accepts the advertisement, so it is
+  // cached and selected at once.
+  //
+  Advertise = Dhcp6TestBuildAdvertise (10);
+  ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, Advertise), EFI_DEVICE_ERROR);
+  FreePool (Advertise);
+
+  EXPECT_EQ (CallbackContext.SelectCount, (UINTN)0);
+  EXPECT_NE (Instance.AdSelect, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Instance.IaCb.Ia->State, Dhcp6Selecting);
+}
+
+//
+// Server Unicast option (RFC 8415 Section 21.12): option-len must be 16.
+//
+static CONST UINT8  mTestUnicastAddr[16] = {
+  0x20, 0x01, 0x0D, 0xB8, 0x00, 0x00, 0x00, 0x00,
+  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x99
+};
+
+// Test Description:
+// A Server Unicast option with option-len 0 as the last option of the
+// advertisement is ignored. The client keeps using multicast, and nothing is
+// read past the end of the packet (review 261209, comment 2).
+TEST_F (Dhcp6AdvertiseSelectTest, ServerUnicastLenZeroAtEndIgnored) {
+  EFI_DHCP6_PACKET  *Advertise;
+
+  Advertise = Dhcp6TestAppendRawOption (Dhcp6TestBuildAdvertise (10), Dhcp6OptServerUnicast, 0, NULL);
+  ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, Advertise), EFI_SUCCESS);
+  FreePool (Advertise);
+
+  EXPECT_EQ (Instance.IaCb.Ia->State, Dhcp6Requesting);
+  EXPECT_EQ (Instance.Unicast, (EFI_IPv6_ADDRESS *)NULL);
+}
+
+// Test Description:
+// A Server Unicast option with option-len 15 as the last option is ignored.
+TEST_F (Dhcp6AdvertiseSelectTest, ServerUnicastLenShortIgnored) {
+  EFI_DHCP6_PACKET  *Advertise;
+
+  Advertise = Dhcp6TestAppendRawOption (Dhcp6TestBuildAdvertise (10), Dhcp6OptServerUnicast, 15, mTestUnicastAddr);
+  ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, Advertise), EFI_SUCCESS);
+  FreePool (Advertise);
+
+  EXPECT_EQ (Instance.IaCb.Ia->State, Dhcp6Requesting);
+  EXPECT_EQ (Instance.Unicast, (EFI_IPv6_ADDRESS *)NULL);
+}
+
+// Test Description:
+// A Server Unicast option with option-len 17 is ignored.
+TEST_F (Dhcp6AdvertiseSelectTest, ServerUnicastLenLongIgnored) {
+  EFI_DHCP6_PACKET  *Advertise;
+  UINT8             Data[17];
+
+  CopyMem (Data, mTestUnicastAddr, sizeof (mTestUnicastAddr));
+  Data[16]  = 0x01;
+  Advertise = Dhcp6TestAppendRawOption (Dhcp6TestBuildAdvertise (10), Dhcp6OptServerUnicast, 17, Data);
+  ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, Advertise), EFI_SUCCESS);
+  FreePool (Advertise);
+
+  EXPECT_EQ (Instance.IaCb.Ia->State, Dhcp6Requesting);
+  EXPECT_EQ (Instance.Unicast, (EFI_IPv6_ADDRESS *)NULL);
+}
+
+// Test Description:
+// A valid Server Unicast option (option-len 16) is used as the unicast
+// destination.
+TEST_F (Dhcp6AdvertiseSelectTest, ServerUnicastValidUsed) {
+  EFI_DHCP6_PACKET  *Advertise;
+
+  Advertise = Dhcp6TestAppendRawOption (Dhcp6TestBuildAdvertise (10), Dhcp6OptServerUnicast, 16, mTestUnicastAddr);
+  ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, Advertise), EFI_SUCCESS);
+  FreePool (Advertise);
+
+  EXPECT_EQ (Instance.IaCb.Ia->State, Dhcp6Requesting);
+  ASSERT_NE (Instance.Unicast, (EFI_IPv6_ADDRESS *)NULL);
+  EXPECT_EQ (CompareMem (Instance.Unicast, mTestUnicastAddr, sizeof (mTestUnicastAddr)), 0);
+}
+
+// Test Description:
+// The Dhcp6SelectAdvertise callback supplies an advertisement whose IA_NA
+// ends with a Status Code option of option-len 1. This packet reaches
+// Dhcp6UpdateIaInfo() without passing Dhcp6SeekStsOption(). The malformed
+// option is rejected instead of reading past the end of the packet. The
+// advertisement is discarded and the Solicit stays active (RFC 8415 Section
+// 18.2.9), so no Request is sent and the session does not end.
+TEST_F (Dhcp6AdvertiseSelectTest, SelectReplacementIaStatusCodeLenOneRejected) {
+  EFI_DHCP6_PACKET  *Advertise;
+  EFI_DHCP6_PACKET  *Replacement;
+  EFI_DHCP6_IA      *OldIa;
+  UINT8             *IaOpt;
+  CONST UINT8       Data[1] = { 0x00 };
+
+  //
+  // The IA_NA is the last option built by Dhcp6TestBuildAdvertise (10): it
+  // follows the Client ID (4 + 10) and the Server ID (4 + 10). Append the
+  // Status Code after it and extend the IA_NA to cover it.
+  //
+  Replacement = Dhcp6TestAppendRawOption (Dhcp6TestBuildAdvertise (10), Dhcp6OptStatusCode, 1, Data);
+  ASSERT_NE (Replacement, (EFI_DHCP6_PACKET *)NULL);
+  IaOpt = Replacement->Dhcp6.Option + (4 + 10) + (4 + 10);
+  ASSERT_EQ (NTOHS (ReadUnaligned16 ((UINT16 *)IaOpt)), (UINT16)Dhcp6OptIana);
+  WriteUnaligned16 ((UINT16 *)(IaOpt + 2), HTONS (12 + 4 + 24 + 4 + 1));
+  CallbackContext.SelectReplacement = Replacement;
+  OldIa                             = Instance.IaCb.Ia;
+
+  Advertise = Dhcp6TestBuildAdvertise (10);
+  ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, Advertise), EFI_NOT_READY);
+  FreePool (Advertise);
+
+  EXPECT_EQ (CallbackContext.SelectCount, (UINTN)1);
+  EXPECT_EQ (CallbackContext.SelectReplacement, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Instance.AdSelect, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Instance.IaCb.Ia, OldIa);
+  EXPECT_EQ (Instance.IaCb.Ia->State, Dhcp6Selecting);
+  EXPECT_EQ (OnlyTxCb (), SolicitTxCb);
+}
+
+//
+// Offsets in the options field of Dhcp6TestBuildAdvertise (10): Client ID
+// (4 + 10), Server ID (4 + 10), then the IA_NA. The IA Address option
+// follows the IA_NA header, IAID, T1 and T2.
+//
+#define TEST_AD_IANA_OFFSET    ((4 + 10) + (4 + 10))
+#define TEST_AD_IAADDR_OFFSET  (TEST_AD_IANA_OFFSET + 4 + 12)
+
+//
+// Hand Advertise, which has no usable IA, to Dhcp6HandleAdvertiseMsg(). The
+// callback accepts it, so it is selected at once. Expect it to be discarded
+// with the Solicit still active and the Ia unchanged (RFC 8415 Section
+// 18.2.9). Then check that a valid advertisement still advances the client to
+// Dhcp6Requesting, as from another server.
+//
+static VOID
+Dhcp6TestExpectNoUsableIaDiscarded (
+  DHCP6_INSTANCE               *Instance,
+  DHCP6_TX_CB                  *SolicitTxCb,
+  DHCP6_TEST_CALLBACK_CONTEXT  *CallbackContext,
+  EFI_DHCP6_PACKET             *Advertise
+  )
+{
+  EFI_DHCP6_IA  *OldIa;
+  DHCP6_TX_CB   *TxCb;
+
+  ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
+  OldIa = Instance->IaCb.Ia;
+
+  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (Instance, Advertise), EFI_NOT_READY);
+  FreePool (Advertise);
+
+  EXPECT_EQ (CallbackContext->SelectCount, (UINTN)1);
+  EXPECT_EQ (Instance->AdSelect, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Instance->AdPref, 0);
+  EXPECT_EQ (Instance->IaCb.Ia, OldIa);
+  EXPECT_EQ (Instance->IaCb.Ia->State, Dhcp6Selecting);
+  ASSERT_FALSE (IsListEmpty (&Instance->TxList));
+  TxCb = NET_LIST_USER_STRUCT (Instance->TxList.ForwardLink, DHCP6_TX_CB, Link);
+  EXPECT_EQ (TxCb, SolicitTxCb);
+  EXPECT_EQ (TxCb->Link.ForwardLink, &Instance->TxList);
+  EXPECT_EQ (TxCb->Xid, (UINT32)TEST_SOLICIT_XID);
+
+  Advertise = Dhcp6TestBuildAdvertise (10);
+  ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (Instance, Advertise), EFI_SUCCESS);
+  FreePool (Advertise);
+
+  EXPECT_EQ (CallbackContext->SelectCount, (UINTN)2);
+  EXPECT_EQ (Instance->IaCb.Ia->State, Dhcp6Requesting);
+  ASSERT_FALSE (IsListEmpty (&Instance->TxList));
+  TxCb = NET_LIST_USER_STRUCT (Instance->TxList.ForwardLink, DHCP6_TX_CB, Link);
+  EXPECT_EQ (TxCb->TxPacket->Dhcp6.Header.MessageType, (UINT32)Dhcp6MsgRequest);
+}
+
+// Test Description:
+// An Advertise without an IA_NA for the client's IAID has no addresses. It
+// is ignored and the Solicit continues (RFC 8415 Section 18.2.9).
+TEST_F (Dhcp6AdvertiseSelectTest, NoIaDiscardedSolicitContinues) {
+  EFI_DHCP6_PACKET  *Advertise;
+
+  //
+  // Turn the IA_NA into an unknown option, which is skipped.
+  //
+  Advertise = Dhcp6TestBuildAdvertise (10);
+  ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
+  WriteUnaligned16 ((UINT16 *)(Advertise->Dhcp6.Option + TEST_AD_IANA_OFFSET), HTONS (0xFFFE));
+
+  Dhcp6TestExpectNoUsableIaDiscarded (&Instance, SolicitTxCb, &CallbackContext, Advertise);
+}
+
+// Test Description:
+// An Advertise whose IA_NA holds no IA Address option has no addresses. It is
+// ignored and the Solicit continues (RFC 8415 Section 18.2.9).
+TEST_F (Dhcp6AdvertiseSelectTest, IaWithoutAddressDiscardedSolicitContinues) {
+  EFI_DHCP6_PACKET  *Advertise;
+
+  //
+  // Turn the IA Address into an unknown option inside the IA_NA.
+  //
+  Advertise = Dhcp6TestBuildAdvertise (10);
+  ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
+  WriteUnaligned16 ((UINT16 *)(Advertise->Dhcp6.Option + TEST_AD_IAADDR_OFFSET), HTONS (0xFFFE));
+
+  Dhcp6TestExpectNoUsableIaDiscarded (&Instance, SolicitTxCb, &CallbackContext, Advertise);
+}
+
+// Test Description:
+// An IA Address option with 23 octets of data is too short (RFC 8415 Section
+// 21.6) and is not used, which leaves the IA_NA without addresses. The
+// Advertise is ignored and the Solicit continues.
+TEST_F (Dhcp6AdvertiseSelectTest, IaAddressLen23DiscardedSolicitContinues) {
+  EFI_DHCP6_PACKET  *Advertise;
+
+  Advertise = Dhcp6TestBuildAdvertise (10);
+  ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
+  WriteUnaligned16 ((UINT16 *)(Advertise->Dhcp6.Option + TEST_AD_IAADDR_OFFSET + 2), HTONS (23));
+
+  Dhcp6TestExpectNoUsableIaDiscarded (&Instance, SolicitTxCb, &CallbackContext, Advertise);
+}
+
+// Test Description:
+// An IA_NA with T1 greater than T2 (both non-zero) is discarded (RFC 8415
+// Section 21.4), which leaves the Advertise without addresses. The Advertise
+// is ignored and the Solicit continues.
+TEST_F (Dhcp6AdvertiseSelectTest, IaT1GreaterThanT2DiscardedSolicitContinues) {
+  EFI_DHCP6_PACKET  *Advertise;
+
+  Advertise = Dhcp6TestBuildAdvertise (10);
+  ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
+  WriteUnaligned32 ((UINT32 *)(Advertise->Dhcp6.Option + TEST_AD_IANA_OFFSET + 8), HTONL (300));
+  WriteUnaligned32 ((UINT32 *)(Advertise->Dhcp6.Option + TEST_AD_IANA_OFFSET + 12), HTONL (200));
+
+  Dhcp6TestExpectNoUsableIaDiscarded (&Instance, SolicitTxCb, &CallbackContext, Advertise);
+}
+
+// Test Description:
+// When the timer selects a cached Advertise without a usable IA, it is
+// discarded, the Solicit is not freed and is retransmitted, and the next
+// valid advertisement is selected at once.
+TEST_F (Dhcp6AdvertiseSelectTest, TimerNoIaRetransmitsSolicit) {
+  Instance.AdSelect = Dhcp6TestBuildAdvertise (10);
+  ASSERT_NE (Instance.AdSelect, (EFI_DHCP6_PACKET *)NULL);
+  WriteUnaligned16 ((UINT16 *)(Instance.AdSelect->Dhcp6.Option + TEST_AD_IANA_OFFSET), HTONS (0xFFFE));
+  SolicitTxCb->TickTime = SolicitTxCb->RetryExp;
+
+  Dhcp6OnTimerTick (NULL, &Instance);
+
+  EXPECT_EQ (CallbackContext.SelectCount, (UINTN)1);
+  EXPECT_EQ (Instance.AdSelect, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Instance.AdPref, 0xFF);
+  EXPECT_EQ (Instance.IaCb.Ia->State, Dhcp6Selecting);
+  ASSERT_EQ (OnlyTxCb (), SolicitTxCb);
+  EXPECT_EQ (SolicitTxCb->RetryCnt, (UINT32)1);
+  EXPECT_EQ (SolicitTxCb->TickTime, (UINT32)0);
+  EXPECT_TRUE (SolicitTxCb->SolicitRetry);
+}
+
+// Test Description:
+// A Preference option with option-len 0 as the last option is treated as
+// absent (preference 0), so the advertisement is cached but not selected.
+TEST_F (Dhcp6AdvertiseSelectTest, PreferenceLenZeroTreatedAsAbsent) {
+  EFI_DHCP6_PACKET  *Advertise;
+
+  CallbackContext.RcvdStatus = EFI_NOT_READY;
+  Advertise                  = Dhcp6TestAppendRawOption (Dhcp6TestBuildAdvertise (10), Dhcp6OptPreference, 0, NULL);
+  ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, Advertise), EFI_NOT_READY);
+  FreePool (Advertise);
+
+  EXPECT_NE (Instance.AdSelect, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Instance.AdPref, 0);
+  EXPECT_EQ (CallbackContext.SelectCount, (UINTN)0);
+  EXPECT_EQ (Instance.IaCb.Ia->State, Dhcp6Selecting);
+  EXPECT_EQ (OnlyTxCb (), SolicitTxCb);
+}
+
+// Test Description:
+// A Preference option with option-len 2 whose first octet is 255 is treated
+// as absent, so it does not trigger immediate selection.
+TEST_F (Dhcp6AdvertiseSelectTest, PreferenceLenTwoTreatedAsAbsent) {
+  EFI_DHCP6_PACKET  *Advertise;
+  CONST UINT8       Data[2] = { 0xFF, 0xFF };
+
+  CallbackContext.RcvdStatus = EFI_NOT_READY;
+  Advertise                  = Dhcp6TestAppendRawOption (Dhcp6TestBuildAdvertise (10), Dhcp6OptPreference, 2, Data);
+  ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, Advertise), EFI_NOT_READY);
+  FreePool (Advertise);
+
+  EXPECT_NE (Instance.AdSelect, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Instance.AdPref, 0);
+  EXPECT_EQ (CallbackContext.SelectCount, (UINTN)0);
+  EXPECT_EQ (Instance.IaCb.Ia->State, Dhcp6Selecting);
+  EXPECT_EQ (OnlyTxCb (), SolicitTxCb);
+}
+
+// Test Description:
+// A valid Preference option of 255 selects the advertisement at once.
+TEST_F (Dhcp6AdvertiseSelectTest, PreferenceValid255SelectsAtOnce) {
+  EFI_DHCP6_PACKET  *Advertise;
+  CONST UINT8       Data[1] = { 0xFF };
+
+  CallbackContext.RcvdStatus = EFI_NOT_READY;
+  Advertise                  = Dhcp6TestAppendRawOption (Dhcp6TestBuildAdvertise (10), Dhcp6OptPreference, 1, Data);
+  ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, Advertise), EFI_SUCCESS);
+  FreePool (Advertise);
+
+  EXPECT_EQ (CallbackContext.SelectCount, (UINTN)1);
+  EXPECT_EQ (Instance.IaCb.Ia->State, Dhcp6Requesting);
+}
+
+// Test Description:
+// When the Dhcp6SelectAdvertise callback fails, the Solicit is not dequeued.
+// The timer keeps the existing handling: it counts the retry, keeps the
+// cached advertisement and does not retransmit the Solicit. EFI_NOT_READY
+// from the callback must not be mistaken for a discarded advertisement.
+TEST_F (Dhcp6AdvertiseSelectTest, TimerSelectCallbackErrorKeepsRetryHandling) {
+  CallbackContext.SelectStatus = EFI_NOT_READY;
+  Instance.AdSelect            = Dhcp6TestBuildAdvertise (10);
+  ASSERT_NE (Instance.AdSelect, (EFI_DHCP6_PACKET *)NULL);
+  SolicitTxCb->TickTime = SolicitTxCb->RetryExp;
+
+  Dhcp6OnTimerTick (NULL, &Instance);
+
+  EXPECT_EQ (CallbackContext.SelectCount, (UINTN)1);
+  EXPECT_NE (Instance.AdSelect, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Instance.IaCb.Ia->State, Dhcp6Selecting);
+  ASSERT_EQ (OnlyTxCb (), SolicitTxCb);
+  EXPECT_EQ (SolicitTxCb->RetryCnt, (UINT32)1);
+  EXPECT_EQ (SolicitTxCb->TickTime, SolicitTxCb->RetryExp + 1);
+  EXPECT_FALSE (SolicitTxCb->SolicitRetry);
+}
+
+// Test Description:
+// When the Dhcp6SendRequest callback returns EFI_NOT_READY after the Solicit
+// has been dequeued and freed, the session is cleaned up and the timer does
+// not use the freed Solicit control block.
+TEST_F (Dhcp6AdvertiseSelectTest, TimerSendRequestNotReadyEndsSession) {
+  CallbackContext.SendRequestStatus = EFI_NOT_READY;
+  Instance.AdSelect                 = Dhcp6TestBuildAdvertise (10);
+  ASSERT_NE (Instance.AdSelect, (EFI_DHCP6_PACKET *)NULL);
+  SolicitTxCb->TickTime = SolicitTxCb->RetryExp;
+
+  Dhcp6OnTimerTick (NULL, &Instance);
+
+  EXPECT_EQ (CallbackContext.SelectCount, (UINTN)1);
+  EXPECT_TRUE (IsListEmpty (&Instance.TxList));
+  EXPECT_EQ (Instance.AdSelect, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Instance.IaCb.Ia->State, Dhcp6Init);
+  EXPECT_EQ (Instance.UdpSts, EFI_DEVICE_ERROR);
+}
+
+// Test Description:
+// When the UDP transmit of the Request returns EFI_NOT_READY (transmit queue
+// full) after the Solicit has been dequeued and freed, the session is cleaned
+// up and the timer does not use the freed Solicit control block.
+TEST_F (Dhcp6AdvertiseSelectTest, TimerTransmitNotReadyEndsSession) {
+  mUdpIoSendStatus  = EFI_NOT_READY;
+  Instance.AdSelect = Dhcp6TestBuildAdvertise (10);
+  ASSERT_NE (Instance.AdSelect, (EFI_DHCP6_PACKET *)NULL);
+  SolicitTxCb->TickTime = SolicitTxCb->RetryExp;
+
+  Dhcp6OnTimerTick (NULL, &Instance);
+
+  EXPECT_EQ (CallbackContext.SelectCount, (UINTN)1);
+  EXPECT_TRUE (IsListEmpty (&Instance.TxList));
+  EXPECT_EQ (Instance.AdSelect, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Instance.IaCb.Ia->State, Dhcp6Init);
+  EXPECT_EQ (Instance.UdpSts, EFI_DEVICE_ERROR);
 }
