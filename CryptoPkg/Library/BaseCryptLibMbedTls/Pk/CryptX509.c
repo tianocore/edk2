@@ -253,6 +253,7 @@ X509StackFree (
   }
 
   mbedtls_x509_crt_free (X509Stack);
+  FreePool (X509Stack);
 }
 
 /**

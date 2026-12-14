@@ -171,6 +171,11 @@ AmdSevSnpInitialize (
     }
   }
 
+  // Quirk: The linux kernel accesses the zero page even if it is not in listed
+  // the memory map (in reserve_bios_regions()).  Accept it to avoid #VC being
+  // triggered.
+  MemEncryptSevSnpPreValidateSystemRam (0, 1);
+
   //
   // Retrieve the APIC IDs if the hypervisor supports it. These will be used
   // to always start APs using SNP AP Create.
