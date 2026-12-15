@@ -3976,6 +3976,10 @@ TABLE_ITEM  StructureTypeInfoTable[] = {
     0x7F,
     L" End-of-Table "
   },
+  {
+    0xFF80,
+    L" OEM defined "
+  },
 };
 
 /**
@@ -4198,9 +4202,9 @@ DisplaySystemEnclosureType (
   ShellPrintHiiDefaultEx (STRING_TOKEN (STR_SMBIOSVIEW_QUERYTABLE_SYSTEM_CHASSIS_TYPE), gShellDebug1HiiHandle);
   PRINT_INFO_OPTION (Type, Option);
   //
-  // query table and print info
+  // Bits 6:0 are the enclosure type; bit 7 is the chassis lock flag.
   //
-  PRINT_TABLE_ITEM (SystemEnclosureTypeTable, Type);
+  PRINT_TABLE_ITEM (SystemEnclosureTypeTable, Type & 0x7F);
 
   if (BIT (Type, 7) != 0) {
     ShellPrintHiiDefaultEx (STRING_TOKEN (STR_SMBIOSVIEW_QUERYTABLE_CHASSIS_LOCK_PRESENT), gShellDebug1HiiHandle);
