@@ -1906,7 +1906,7 @@ DisplayProcessorFamily (
       break;
 
     case 0x1D:
-      Print (L"AMD Althon Processor Family\n");
+      Print (L"AMD Athlon Processor Family\n");
       break;
 
     case 0x1E:
@@ -2022,7 +2022,7 @@ DisplayProcessorFamily (
       break;
 
     case 0x3A:
-      Print (L"AMD Althon II Dual-Core M Processor Family\n");
+      Print (L"AMD Athlon II Dual-Core M Processor Family\n");
       break;
 
     case 0x3B:
@@ -2366,7 +2366,7 @@ DisplayProcessorFamily (
       break;
 
     case 0xB1:
-      Print (L"Pentium III Processorwith Intel SpeedStep Technology\n");
+      Print (L"Pentium III Processor with Intel SpeedStep Technology\n");
       break;
 
     case 0xB2:
@@ -2386,11 +2386,11 @@ DisplayProcessorFamily (
       break;
 
     case 0xB6:
-      Print (L"AMD Althon XP Processor Family\n");
+      Print (L"AMD Athlon XP Processor Family\n");
       break;
 
     case 0xB7:
-      Print (L"AMD Althon MP Promcessor Family\n");
+      Print (L"AMD Athlon MP Processor Family\n");
       break;
 
     case 0xB8:
@@ -2398,7 +2398,7 @@ DisplayProcessorFamily (
       break;
 
     case 0xB9:
-      Print (L"Intel Penium M processor\n");
+      Print (L"Intel Pentium M processor\n");
       break;
 
     case 0xBA:
@@ -2578,7 +2578,7 @@ DisplayProcessorFamily (
       break;
 
     case 0xED:
-      Print (L"AMD Althon II Processor Family\n");
+      Print (L"AMD Athlon II Processor Family\n");
       break;
 
     case 0xEE:

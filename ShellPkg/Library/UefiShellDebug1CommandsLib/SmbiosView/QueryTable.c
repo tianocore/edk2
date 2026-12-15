@@ -3188,7 +3188,7 @@ TABLE_ITEM  PointingDeviceInterfaceTable[] = {
   },
   {
     0x08,
-    L" ADB(Apple Desktop Bus"
+    L" ADB(Apple Desktop Bus)"
   },
   {
     0xA0,
@@ -3196,7 +3196,7 @@ TABLE_ITEM  PointingDeviceInterfaceTable[] = {
   },
   {
     0xA1,
-    L" Bus mouse mirco-DIN"
+    L" Bus mouse micro-DIN"
   },
   {
     0xA2,
