@@ -1274,7 +1274,7 @@ SmbiosPrintStructure (
     case 41:
       ShellPrintDefaultEx (L"Reference Designation: %a\n", LibGetSmbiosString (Struct, Struct->Type41->ReferenceDesignation));
       ShellPrintDefaultEx ((((Struct->Type41->DeviceType) & 0x80) != 0) ? L"Device Enabled\n" : L"Device Disabled\n");
-      DisplayOnboardDeviceTypes ((Struct->Type41->DeviceType) & 0x7F, Option);
+      DisplayOnboardDeviceExtendedTypes ((Struct->Type41->DeviceType) & 0x7F, Option);
       ShellPrintDefaultEx (L"Device Type Instance: 0x%x\n", Struct->Type41->DeviceTypeInstance);
       ShellPrintDefaultEx (L"Segment Group Number: 0x%x\n", Struct->Type41->SegmentGroupNum);
       ShellPrintDefaultEx (L"Bus Number: 0x%x\n", Struct->Type41->BusNum);
@@ -1885,6 +1885,10 @@ DisplayProcessorFamily (
       Print (L"Intel Pentium 4 HT\n");
       break;
 
+    case 0x16:
+      Print (L"Intel Processor\n");
+      break;
+
     case 0x18:
       Print (L"AMD Duron\n");
       break;
@@ -2434,7 +2438,7 @@ DisplayProcessorFamily (
       break;
 
     case 0xC3:
-      ShellPrintHiiDefaultEx (STRING_TOKEN (STR_SMBIOSVIEW_PRINTINFO_INTEL_CORE2_EXTREME), gShellDebug1HiiHandle);
+      ShellPrintHiiDefaultEx (STRING_TOKEN (STR_SMBIOSVIEW_PRINTINFO_INTEL_CORE2_EXTREME_MOBILE), gShellDebug1HiiHandle);
       break;
 
     case 0xC4:
@@ -2515,6 +2519,10 @@ DisplayProcessorFamily (
 
     case 0xD8:
       ShellPrintHiiDefaultEx (STRING_TOKEN (STR_SMBIOSVIEW_PRINTINFO_INTEL_XEON_3_SERIES_QUAD_CORE), gShellDebug1HiiHandle);
+      break;
+
+    case 0xD9:
+      Print (L"VIA Nano Processor Family\n");
       break;
 
     case 0xDA:
@@ -3692,7 +3700,7 @@ DisplaySPSCharacteristics (
   // Bits 13:10 - DMTF Power Supply Type
   //
   ShellPrintHiiDefaultEx (STRING_TOKEN (STR_SMBIOSVIEW_PRINTINFO_TYPE), gShellDebug1HiiHandle);
-  Temp = (Characteristics & 0x1C00) >> 10;
+  Temp = (Characteristics & 0x3C00) >> 10;
   switch (Temp) {
     case 1:
       ShellPrintHiiDefaultEx (STRING_TOKEN (STR_SMBIOSVIEW_PRINTINFO_OTHER_SPACE), gShellDebug1HiiHandle);
