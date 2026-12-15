@@ -699,4 +699,14 @@ CloseNotification:
   Status       = gBS->CloseEvent (Event);
   mSmbiosEvent = NULL;
   ASSERT_EFI_ERROR (Status);
+
+  // Both callbacks run at TPL_CALLBACK, so ACPI can run after we return.
+  if ((mAcpiEvent != NULL) &&
+      ((mSmbiosState == SmbiosSucceeded) || (mSmbiosState == SmbiosFailed)))
+  {
+    Status = gBS->SignalEvent (mAcpiEvent);
+    if (EFI_ERROR (Status)) {
+      DEBUG ((DEBUG_ERROR, "Failed to signal ACPI notification. Status = %r\n", Status));
+    }
+  }
 }
