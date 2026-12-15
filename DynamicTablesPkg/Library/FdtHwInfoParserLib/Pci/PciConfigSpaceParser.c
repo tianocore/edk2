@@ -387,15 +387,14 @@ ParseIrqMap (
 
     PciInterruptMapInfo[Index].IntcInterrupt.Interrupt =
       FdtConvertToGsi (IntcNode, PciInterruptMapInfo[Index].IntcInterrupt.Interrupt);
- #else
+ #endif
+
     if (IrqMapEntry.ParentInterruptCells > 1) {
       PciInterruptMapInfo[Index].IntcInterrupt.Flags =
         FdtGetInterruptFlags (IrqMapEntry.ParentInterrupt, IrqMapEntry.ParentInterruptCells);
     } else {
       PciInterruptMapInfo[Index].IntcInterrupt.Flags = 0x0;
     }
-
- #endif
   } // for
 
   PciInfo->Mapping[PciMappingTableInterrupt].ObjectId =

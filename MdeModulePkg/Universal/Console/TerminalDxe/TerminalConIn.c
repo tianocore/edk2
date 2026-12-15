@@ -11,6 +11,29 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 #include "Terminal.h"
 
 /**
+  Signal WaitForKey and WaitForKeyEx if keys are queued in the EfiKey FIFO.
+
+  ConSplitter checks WaitForKey with CheckEvent() from its own TPL_NOTIFY
+  notify function, where TerminalConInWaitForKey() (also TPL_NOTIFY) cannot be
+  dispatched. Signaling the wait events directly while keys are queued avoids
+  waiting for the next timer interrupt (PcdTimerPeriod) on every key.
+
+  @param  TerminalDevice           Terminal driver private structure.
+
+**/
+STATIC
+VOID
+SignalWaitForKeyIfQueued (
+  IN  TERMINAL_DEV  *TerminalDevice
+  )
+{
+  if (!IsEfiKeyFiFoEmpty (TerminalDevice)) {
+    gBS->SignalEvent (TerminalDevice->SimpleInput.WaitForKey);
+    gBS->SignalEvent (TerminalDevice->SimpleInputEx.WaitForKeyEx);
+  }
+}
+
+/**
   Reads the next keystroke from the input device. The WaitForKey Event can
   be used to test for existence of a keystroke via WaitForEvent () call.
 
@@ -40,6 +63,8 @@ ReadKeyStrokeWorker (
   if (!EfiKeyFiFoRemoveOneKey (TerminalDevice, &KeyData->Key)) {
     return EFI_NOT_READY;
   }
+
+  SignalWaitForKeyIfQueued (TerminalDevice);
 
   return EFI_SUCCESS;
 }
@@ -634,6 +659,8 @@ TerminalConInTimerHandler (
   // according to different terminal type supported.
   //
   TranslateRawDataToEfiKey (TerminalDevice);
+
+  SignalWaitForKeyIfQueued (TerminalDevice);
 }
 
 /**
