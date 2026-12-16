@@ -7,7 +7,9 @@
 
 **/
 
+#include <PiDxe.h>
 #include <Library/DebugLib.h>
+#include <Protocol/PciRootBridgeIo.h>
 
 #include "HardwareInfoPciHostBridgeLib.h"
 
@@ -433,7 +435,9 @@ HardwareInfoPciHostBridgeGetFlags (
   }
 
   if (Attributes) {
-    *Attributes = HostBridge->Attributes;
+    // Prefer cacheable attributes for MMIO windows so that the hypervisor
+    // has ultimate control over the mapping attributes.
+    *Attributes = HostBridge->Attributes | EFI_PCI_ATTRIBUTE_MEMORY_CACHED;
   }
 
   if (DmaAbove4G) {
