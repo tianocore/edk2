@@ -303,6 +303,7 @@
     !else
     DisplayUpdateProgressLib|MdeModulePkg/Library/DisplayUpdateProgressLibText/DisplayUpdateProgressLibText.inf
     !endif
+  ProcessCapsuleSetupLib|MdeModulePkg/Library/BaseProcessCapsuleSetupLibNull/BaseProcessCapsuleSetupLibNull.inf
   # If there are no specific checks to do, null-library suffices
   CapsuleUpdatePolicyLib|FmpDevicePkg/Library/CapsuleUpdatePolicyLibNull/CapsuleUpdatePolicyLibNull.inf
   FmpAuthenticationLib|SecurityPkg/Library/FmpAuthenticationLibPkcs7/FmpAuthenticationLibPkcs7.inf

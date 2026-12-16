@@ -66,6 +66,38 @@ this change merges.
 
 #### edk2-stable202702: Changes without Removal
 
+##### Breaking Change: DxeCapsuleLibFmp/DxeCapsuleLib and DxeRuntimeCapsuleLib require ProcessCapsuleSetupLib for AARCH64
+
+- **Status**: Announced
+- **Tracking Issue**: [tinocore/edk2#13586](https://github.com/tianocore/edk2/issues/13586)
+- **Pull Request**: [tianocore/edk2#13587](https://github.com/tianocore/edk2/pull/13587)
+- **Type**: Source-Level (Non-removal) - Library class dependency addition
+
+**What changed**: `DxeCapsuleLibFmp/DxeCapsuleLib and DxeRuntimeCapsuleLib` now require `ProcessCapsuleSetupLib` for AARCH64
+
+**Why it changed**: To support processing capsule with multiple images
+with PSA-FWU ABIs in AARCH64. The new library classes provides a dedicated
+interface to perform before/after processing for capsule update.
+
+**What replaces it**: No existing interface is removed.
+BaseProcessCapsuleSetupLib provides a default implementation that doesn't
+do anything before/after processing capsule images.
+
+**Library dependency case**: One expected instance for preserving
+existing behavior: BaseProcessCapsuleSetupLib in AARCH64 only.
+AARCH64 platform supporting capsule processing can provide and select an
+appropriate library instance.
+
+**How to migrate**: All DSC configurations that include DxeCapsuleLibFmp/DxeCapsuleLib or
+DxeRuntimeCapsuleLib in AARCH64 must resolve the new library dependency.
+To preserve the existing behavior, add the following library classes mapping
+to the DSC configuration or an included DSC file:
+
+```
+[LibraryClasses.common]
+  ProcessCapsuleSetupLib|MdeModulePkg/Library/BaseProcessCapsuleSetupLibNull/BaseProcessCapsuleSetupLibNull.inf
+```
+
 ##### Breaking Change: DxeRuntimeCapsuleLib requires ProcessCapsuleRuntimeLib for AARCH64
 
 - **Status**: Announced

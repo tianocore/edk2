@@ -35,13 +35,14 @@
   DxeCapsuleReportLibNull.c
   DxeCapsuleRuntime.c
   DxeCapsuleSetup.h
-  DxeCapsuleSetupNull.c
 
 [Sources.Ia32, Sources.X64, Sources.EBC, Sources.RISCV64, Sources.LOONGARCH64]
   DxeCapsuleProcessRuntimeNull.c
+  DxeCapsuleSetupNull.c
 
 [Sources.AARCH64]
   Arm/DxeCapsuleProcessRuntime.c
+  Arm/DxeCapsuleSetup.c
 
 [Packages]
   MdePkg/MdePkg.dec
@@ -62,6 +63,7 @@
 
 [LibraryClasses.AARCH64]
   ProcessCapsuleRuntimeLib
+  ProcessCapsuleSetupLib
 
 [Protocols]
   gEsrtManagementProtocolGuid                   ## CONSUMES

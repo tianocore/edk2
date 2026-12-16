@@ -32,10 +32,15 @@
   DxeCapsuleProcessRuntimeNull.c
   DxeCapsuleProcessRuntime.h
   DxeCapsuleReportLib.c
-  DxeCapsuleSetupNull.c
   DxeCapsuleSetup.h
   CapsuleOnDisk.c
   CapsuleOnDisk.h
+
+[Sources.Ia32, Sources.X64, Sources.EBC, Sources.RISCV64, Sources.LOONGARCH64]
+  DxeCapsuleSetupNull.c
+
+[Sources.AARCH64]
+  Arm/DxeCapsuleSetup.c
 
 [Packages]
   MdePkg/MdePkg.dec
@@ -57,6 +62,9 @@
   FileHandleLib
   UefiBootManagerLib
   VariablePolicyHelperLib
+
+[LibraryClasses.AARCH64]
+  ProcessCapsuleSetupLib
 
 [Pcd]
   gEfiMdeModulePkgTokenSpaceGuid.PcdCapsuleMax                               ## CONSUMES
