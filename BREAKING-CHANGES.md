@@ -41,6 +41,26 @@ already supplies the mapping. A custom DSC that lacks it will fail to resolve th
   TableHelperLib|DynamicTablesPkg/Library/Common/TableHelperLib/TableHelperLib.inf
 ```
 
+##### Breaking Change: Configuration Manager ACPI table-list entries gain an OEM ID
+
+- **Status**: Announced
+- **Tracking Issue**: Pending
+- **Pull Request**: [tianocore/edk2#13504](https://github.com/tianocore/edk2/pull/13504)
+- **Type**: Source-Level (Non-removal) - Structure layout change
+
+`CM_STD_OBJ_ACPI_TABLE_INFO` gains a trailing six-byte `OemId` so platforms can override the OEM ID for
+individual ACPI tables. This increases the packed entry size from 30 to 36 bytes on AARCH64 and X64.
+
+**Breaking conditions**: A new Dynamic Table Manager rejects a list sized for the old layout with
+`EFI_BAD_BUFFER_SIZE`. An old manager reading a new list can read the second and later entries at the
+wrong offsets. For example, two entries now occupy 72 bytes instead of 60.
+
+**How to migrate**: Rebuild and deploy the Configuration Manager producer and all consumers of
+`EStdObjAcpiTableList` with the same `StandardNameSpaceObjects.h`. Update any code that serializes the
+list using a fixed entry size. Existing C aggregate initializers can omit the trailing field.
+For entries populated member by member, zero-initialize the entry or explicitly initialize `OemId`.
+Leave it zero to use the platform-wide `CM_STD_OBJ_CONFIGURATION_MANAGER_INFO.OemId`.
+
 ### edk2-stable202702: Behavioral Breaking Changes
 
 ##### Breaking Change: OEM fields in generated ACPI table headers

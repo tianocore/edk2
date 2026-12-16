@@ -2483,6 +2483,7 @@ STATIC CONST CM_OBJ_PARSER  StdObjAcpiTableInfoParser[] = {
   { "OemTableId",         8,                                      NULL,   PrintChars },
   { "OemRevision",        4,                                      "0x%x", NULL       },
   { "MinorRevision",      1,                                      "0x%x", NULL       },
+  { "OemId[6]",           6,                                      NULL,   PrintChars },
 };
 
 /** A parser for EStdObjSmbiosTableList.

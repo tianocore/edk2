@@ -135,6 +135,10 @@ typedef struct CmAStdObjAcpiTableInfo {
   /// e.g. This field can be used to specify the minor revision to be set
   /// for the FADT table.
   UINT8     MinorRevision;
+
+  /// Optional six-byte OEM ID for this table's ACPI header.
+  /// Leave empty to use CM_STD_OBJ_CONFIGURATION_MANAGER_INFO.OemId.
+  UINT8     OemId[6];
 } CM_STD_OBJ_ACPI_TABLE_INFO;
 
 /** A structure used to describe the SMBIOS table generators to be invoked.
