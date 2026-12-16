@@ -32,6 +32,8 @@
   DxeCapsuleProcessRuntimeNull.c
   DxeCapsuleProcessRuntime.h
   DxeCapsuleReportLib.c
+  DxeCapsuleSetupNull.c
+  DxeCapsuleSetup.h
   CapsuleOnDisk.c
   CapsuleOnDisk.h
 

@@ -35,6 +35,8 @@
   DxeCapsuleProcessRuntime.h
   DxeCapsuleReportLibNull.c
   DxeCapsuleRuntime.c
+  DxeCapsuleSetupNull.c
+  DxeCapsuleSetup.h
 
 [Packages]
   MdePkg/MdePkg.dec

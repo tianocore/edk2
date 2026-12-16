@@ -44,6 +44,7 @@
 #include <Protocol/DevicePath.h>
 
 #include "DxeCapsuleProcessRuntime.h"
+#include "DxeCapsuleSetup.h"
 
 EFI_SYSTEM_RESOURCE_TABLE  *mEsrtTable = NULL;
 
@@ -1378,10 +1379,10 @@ ProcessFmpCapsuleImage (
     return EFI_NOT_READY;
   }
 
-  //
-  // always return SUCCESS to indicate this capsule is processed.
-  // The status of SetImage is recorded in capsule result variable.
-  //
+  if (Abort) {
+    return EFI_ABORTED;
+  }
+
   return EFI_SUCCESS;
 }
 
@@ -1636,12 +1637,28 @@ ProcessThisCapsuleImage (
 {
   EFI_STATUS  Status;
 
+  Status = BeginProcessThisCapsule (CapsuleHeader);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
   if (!mDxeCapsuleLibIsExitBootService) {
     Status = ProcessThisCapsule (CapsuleHeader, CapFileName, ResetRequired);
   } else if (FeaturePcdGet (PcdSupportProcessCapsuleAtRuntime)) {
     Status = ProcessThisCapsuleAtRuntime (CapsuleHeader);
   } else {
     Status = EFI_OUT_OF_RESOURCES;
+  }
+
+  EndProcessThisCapsule (EFI_ERROR (Status), CapsuleHeader);
+
+  //
+  // Return SUCCESS to indicate this capsule is processed when they're
+  // aborted while processing capsule not in runtime.
+  // The status of SetImage is recorded in capsule result variable.
+  //
+  if (!mDxeCapsuleLibIsExitBootService && (Status == EFI_ABORTED)) {
+    Status = EFI_SUCCESS;
   }
 
   return Status;
