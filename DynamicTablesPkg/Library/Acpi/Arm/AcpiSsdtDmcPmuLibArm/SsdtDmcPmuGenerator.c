@@ -648,6 +648,8 @@ FreeSsdtDmcPmuTableRes (
 */
 #define SSDT_DMC_PMU_GENERATOR_REVISION  CREATE_REVISION (1, 0)
 
+#define SSDT_DMC_PMU_TABLE_ID_PREFIX  SIGNATURE_32 ('D', 'P', 'M', 'U')
+
 /** The interface for the Raw Table Generator.
 */
 STATIC
@@ -674,7 +676,9 @@ ACPI_TABLE_GENERATOR  SsdtDmcPmuGenerator = {
   // Build Table function. Extended version not needed.
   NULL,
   // Free Resource function. Extended version not needed.
-  NULL
+  NULL,
+  // Table ID prefix
+  SSDT_DMC_PMU_TABLE_ID_PREFIX
 };
 
 /** Register the Generator with the ACPI Table Factory.

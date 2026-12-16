@@ -67,8 +67,8 @@ AddAcpiHeader (
 
   @param [in]  CfgMgrProtocol  Supplies an omitted OEM ID or OEM revision.
                                May be NULL when both are set in AcpiTableInfo.
-  @param [in]  Generator       Supplies the signature for a generated OEM Table
-                               ID when AcpiTableInfo omits the signature.
+  @param [in]  Generator       Supplies an optional four-byte TableId prefix and
+                               the signature if AcpiTableInfo omits it.
                                May be NULL if the table ID or signature is set.
   @param [in]  AcpiTableInfo   Platform information for this table.
   @param [out] RootNode        On success, the root node of the SSDT.

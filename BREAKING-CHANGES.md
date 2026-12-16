@@ -41,7 +41,7 @@ already supplies the mapping. A custom DSC that lacks it will fail to resolve th
   TableHelperLib|DynamicTablesPkg/Library/Common/TableHelperLib/TableHelperLib.inf
 ```
 
-##### Breaking Change: Configuration Manager ACPI table-list entries gain an OEM ID
+##### Breaking Change: ACPI table-list entries and generator descriptors gain optional identifiers
 
 - **Status**: Announced
 - **Tracking Issue**: Pending
@@ -61,6 +61,14 @@ list using a fixed entry size. Existing C aggregate initializers can omit the tr
 For entries populated member by member, zero-initialize the entry or explicitly initialize `OemId`.
 Leave it zero to use the platform-wide `CM_STD_OBJ_CONFIGURATION_MANAGER_INFO.OemId`.
 
+`ACPI_TABLE_GENERATOR` gains a trailing `UINT32 TableId`. When the platform omits the OEM Table ID,
+the header helpers read this new member. With a descriptor built against the previous header, that
+read can reach beyond the old descriptor or into the next member of an enclosing structure.
+
+Rebuild generator providers and consumers together using the same `AcpiTableGenerator.h`.
+Existing aggregate initializers may omit `TableId`. Code that assigns fields individually must
+initialize it to zero to retain the OEM-derived prefix, or set it to a four-character signature.
+
 ### edk2-stable202702: Behavioral Breaking Changes
 
 ##### Breaking Change: OEM fields in generated ACPI table headers
@@ -73,6 +81,11 @@ Leave it zero to use the platform-wide `CM_STD_OBJ_CONFIGURATION_MANAGER_INFO.Oe
 The Arm SCMI, BMU and DMC PMU SSDTs now use the Configuration Manager's OEM ID and revision in place of
 the hardcoded `ARMLTD` and revision 1. A nonzero `OemTableId` or `OemRevision` in the platform's table
 entry takes precedence over the default for that field.
+
+Without a platform OEM Table ID, the SCMI, BMU and DMC PMU generators now use the eight bytes
+`SCMISSDT`, `BMU SSDT` and `DPMUSSDT`, respectively. Their previous identifiers were the
+space-padded strings `SCMI`, `BMU` and `DMC-`. To preserve those bytes, set the full eight-byte
+`OemTableId` (including the trailing spaces) in the platform table-list entry.
 
 **How to migrate**: If an OS table override or a validation tool matches these SSDTs by OEM fields,
 update the match to use the platform's values. To keep a specific OEM Table ID or revision, set

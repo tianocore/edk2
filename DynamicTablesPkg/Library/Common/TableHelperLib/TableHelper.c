@@ -94,6 +94,7 @@ GetCgfMgrInfo (
   @param [in]  CfgMgrProtocol  Configuration Manager for an omitted OEM ID
                                or OEM revision.
   @param [in]  AcpiTableInfo   Platform information for this table.
+  @param [in]  Generator       Optional generator supplying the TableId prefix.
   @param [in]  Signature       Signature used to construct a missing OEM Table ID.
   @param [out] AcpiHeader      Header whose OEM fields are to be populated.
 
@@ -106,6 +107,7 @@ EFI_STATUS
 SetAcpiOemInfo (
   IN  CONST EDKII_CONFIGURATION_MANAGER_PROTOCOL  *CfgMgrProtocol OPTIONAL,
   IN  CONST CM_STD_OBJ_ACPI_TABLE_INFO            *AcpiTableInfo,
+  IN  CONST ACPI_TABLE_GENERATOR                  *Generator OPTIONAL,
   IN        UINT32                                Signature,
   OUT       EFI_ACPI_DESCRIPTION_HEADER           *AcpiHeader
   )
@@ -114,7 +116,7 @@ SetAcpiOemInfo (
   CM_STD_OBJ_CONFIGURATION_MANAGER_INFO  *CfgMgrInfo;
   CONST UINT8                            *OemId;
   UINT32                                 OemRevision;
-  UINT32                                 OemIdPrefix;
+  UINT32                                 TableIdPrefix;
   UINT64                                 OemTableId;
 
   OemId       = AcpiTableInfo->OemId;
@@ -144,9 +146,14 @@ SetAcpiOemInfo (
       return EFI_INVALID_PARAMETER;
     }
 
-    SetMem (&OemIdPrefix, sizeof (OemIdPrefix), ' ');
-    CopyMem (&OemIdPrefix, OemId, AsciiStrnLenS ((CONST CHAR8 *)OemId, sizeof (OemIdPrefix)));
-    OemTableId = OemIdPrefix | LShiftU64 (Signature, 32);
+    if ((Generator != NULL) && (Generator->TableId != 0)) {
+      TableIdPrefix = Generator->TableId;
+    } else {
+      SetMem (&TableIdPrefix, sizeof (TableIdPrefix), ' ');
+      CopyMem (&TableIdPrefix, OemId, AsciiStrnLenS ((CONST CHAR8 *)OemId, sizeof (TableIdPrefix)));
+    }
+
+    OemTableId = TableIdPrefix | LShiftU64 (Signature, 32);
   }
 
   if (AcpiTableInfo->OemId[0] == 0) {
@@ -209,7 +216,13 @@ AddAcpiHeader (
     return EFI_INVALID_PARAMETER;
   }
 
-  Status = SetAcpiOemInfo (CfgMgrProtocol, AcpiTableInfo, Generator->AcpiTableSignature, AcpiHeader);
+  Status = SetAcpiOemInfo (
+             CfgMgrProtocol,
+             AcpiTableInfo,
+             Generator,
+             Generator->AcpiTableSignature,
+             AcpiHeader
+             );
   if (EFI_ERROR (Status)) {
     return Status;
   }
@@ -235,8 +248,8 @@ AddAcpiHeader (
 
   @param [in]  CfgMgrProtocol  Supplies an omitted OEM ID or OEM revision.
                                May be NULL when both are set in AcpiTableInfo.
-  @param [in]  Generator       Supplies the signature for a generated OEM Table
-                               ID when AcpiTableInfo omits the signature.
+  @param [in]  Generator       Supplies an optional four-byte TableId prefix and
+                               the signature if AcpiTableInfo omits it.
                                May be NULL if the table ID or signature is set.
   @param [in]  AcpiTableInfo   Platform information for this table.
   @param [out] RootNode        On success, the root node of the SSDT.
@@ -269,7 +282,7 @@ AddSsdtAcpiHeader (
     Signature = Generator->AcpiTableSignature;
   }
 
-  Status = SetAcpiOemInfo (CfgMgrProtocol, AcpiTableInfo, Signature, &Header);
+  Status = SetAcpiOemInfo (CfgMgrProtocol, AcpiTableInfo, Generator, Signature, &Header);
   if (EFI_ERROR (Status)) {
     return Status;
   }

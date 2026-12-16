@@ -1103,6 +1103,8 @@ FreeSsdtScmiTableResources (
   return EFI_SUCCESS;
 }
 
+#define SSDT_SCMI_TABLE_ID_PREFIX  SIGNATURE_32 ('S', 'C', 'M', 'I')
+
 /** SCMI SSDT table generator. */
 STATIC
 CONST
@@ -1128,7 +1130,9 @@ ACPI_TABLE_GENERATOR  SsdtScmiGenerator = {
   // Extended Build Table function
   NULL,
   // Extended Free Resource function
-  NULL
+  NULL,
+  // Table ID prefix
+  SSDT_SCMI_TABLE_ID_PREFIX
 };
 
 /**

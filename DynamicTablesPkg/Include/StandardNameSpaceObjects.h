@@ -116,9 +116,9 @@ typedef struct CmAStdObjAcpiTableInfo {
   /// This field could be constructed using the SIGNATURE_64() macro.
   ///   e.g. SIGNATURE_64 ('A','R','M','H','G','T','D','T')
   /// Note: If this field is not populated (has value of Zero), then the
-  /// Generators shall construct it from the first four bytes of the
-  /// effective OEM ID and the ACPI table signature. Pad a short OEM ID
-  /// prefix with spaces to four bytes before appending the signature.
+  /// generators append the ACPI table signature to their four-byte TableId
+  /// prefix. If that prefix is zero, use the first four bytes of the effective
+  /// OEM ID, padding a short OEM ID with spaces.
   UINT64    OemTableId;
 
   /// An OEM-supplied revision number. Larger numbers are assumed to be
