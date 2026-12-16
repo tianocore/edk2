@@ -310,6 +310,7 @@ TestVerifyEcDh (
   UINT8    Key2[66];
   UINTN    Key2Length;
   UINTN    CurveCount;
+  VOID     *Ec3;
   BOOLEAN  Status;
 
   for (CurveCount = 0; CurveCount < EC_CURVE_NUM_SUPPORTED; CurveCount++) {
@@ -358,6 +359,23 @@ TestVerifyEcDh (
 
     UT_ASSERT_EQUAL (Public1Length, Public2Length);
     UT_ASSERT_MEM_EQUAL (Public1, Public2, Public1Length);
+
+    //
+    // Set Public1 into a fresh context and verify it reads back unchanged.
+    //
+    Ec3 = EcNewByNid (EcCurveList[CurveCount]);
+    UT_ASSERT_NOT_NULL (Ec3);
+
+    Status = EcSetPubKey (Ec3, Public1, Public1Length);
+    UT_ASSERT_TRUE (Status);
+
+    Public2Length = sizeof (Public2);
+    Status        = EcGetPubKey (Ec3, Public2, &Public2Length);
+    UT_ASSERT_TRUE (Status);
+    UT_ASSERT_EQUAL (Public1Length, Public2Length);
+    UT_ASSERT_MEM_EQUAL (Public1, Public2, Public1Length);
+
+    EcFree (Ec3);
   }
 
   return UNIT_TEST_PASSED;
