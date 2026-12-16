@@ -29,7 +29,6 @@
 [Sources]
   CapsuleService.c
   CapsuleService.h
-  CapsuleSetup.c
 
 [Sources.Ia32, Sources.EBC, Sources.AARCH64, Sources.RISCV64, Sources.LOONGARCH64]
   SaveLongModeContext.c
@@ -40,10 +39,12 @@
 [Sources.Ia32, Sources.X64, Sources.EBC, Sources.RISCV64, Sources.LOONGARCH64]
   CapsuleReset.c
   CapsuleRuntime.c
+  CapsuleSetup.c
 
 [Sources.AARCH64]
   Arm/CapsuleReset.c
   Arm/CapsuleRuntime.c
+  Arm/CapsuleSetup.c
 
 [Sources.EBC]
   CapsuleCacheNull.c
@@ -75,6 +76,7 @@
 
 [LibraryClasses.AARCH64]
   ProcessCapsuleRuntimeLib
+  ProcessCapsuleSetupLib
 
 [Guids]
   ## SOMETIMES_PRODUCES   ## Variable:L"CapsuleUpdateData" # (Process across reset capsule image) for capsule updated data

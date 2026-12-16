@@ -601,6 +601,7 @@
 
 [LibraryClasses.AARCH64.DXE_RUNTIME_DRIVER]
   ProcessCapsuleRuntimeLib|MdeModulePkg/Library/BaseProcessCapsuleRuntimeLibNull/BaseProcessCapsuleRuntimeLibNull.inf
+  ProcessCapsuleSetupLib|MdeModulePkg/Library/BaseProcessCapsuleSetupLibNull/BaseProcessCapsuleSetupLibNull.inf
 
 ################################################################################
 #

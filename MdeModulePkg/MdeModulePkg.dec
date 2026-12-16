@@ -198,6 +198,10 @@
   #
   ProcessCapsuleRuntimeLib|Include/Library/ProcessCapsuleRuntimeLib.h
 
+  ##  @libraryclass   Provides interfaces for setting up capsule image update.
+  #
+  ProcessCapsuleSetupLib|Include/Library/ProcessCapsuleSetupLib.h
+
 [Guids]
   ## Include/Guid/ReservedMemoryReportingHob.h
   gEdkiiRmemRecordHobGuid        = { 0x089dcec6, 0x097b, 0x4dbf, { 0x8d, 0xb4, 0x68, 0x23, 0x61, 0xc8, 0x4a, 0x1e }}
