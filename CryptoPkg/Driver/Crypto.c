@@ -7357,6 +7357,35 @@ CryptoServiceEcGetCurveNid (
 }
 
 /**
+  Sets the public key component into the established EC context.
+  The Ec context should be correctly initialized by EcNewByNid. Any key previously
+  held by the context, including a generated private key, is discarded and
+  replaced by the public key only. The resulting context can be used for
+  EcDsaVerify().
+  For P-256, the PublicKeySize is 64. First 32-byte is X, Second 32-byte is Y.
+  For P-384, the PublicKeySize is 96. First 48-byte is X, Second 48-byte is Y.
+  For P-521, the PublicKeySize is 132. First 66-byte is X, Second 66-byte is Y.
+  X and Y are big-endian and zero-padded to the curve size.
+
+  @param[in, out]  EcContext      Pointer to EC context being set.
+  @param[in]       PublicKey      Pointer to the public key X,Y.
+  @param[in]       PublicKeySize  Size of PublicKey in bytes.
+
+  @retval  TRUE   EC public key was set successfully.
+  @retval  FALSE  Invalid EC context, size, or point not on the curve.
+**/
+BOOLEAN
+EFIAPI
+CryptoServiceEcSetPubKey (
+  IN OUT  VOID         *EcContext,
+  IN      CONST UINT8  *PublicKey,
+  IN      UINTN        PublicKeySize
+  )
+{
+  return CALL_BASECRYPTLIB (Ec.Services.SetPubKey, EcSetPubKey, (EcContext, PublicKey, PublicKeySize), FALSE);
+}
+
+/**
   Generates EC key and returns EC public key (X, Y), Please note, this function uses
   pseudo random number generator. The caller must make sure RandomSeed()
   function was properly called before.
@@ -8803,4 +8832,6 @@ const EDKII_CRYPTO_PROTOCOL  mEdkiiCrypto = {
   CryptoServiceHkdfSha512ExtractAndExpand,
   CryptoServiceHkdfSha512Extract,
   CryptoServiceHkdfSha512Expand,
+  /// Ec (Continued)
+  CryptoServiceEcSetPubKey,
 };
