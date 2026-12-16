@@ -120,7 +120,7 @@ AmdSevSnpGetApicIds (
 STATIC
 VOID
 AmdSevSnpInitialize (
-  VOID
+  IN EFI_HOB_PLATFORM_INFO  *PlatformInfoHob
   )
 {
   EFI_PEI_HOB_POINTERS         Hob;
@@ -175,6 +175,19 @@ AmdSevSnpInitialize (
   // the memory map (in reserve_bios_regions()).  Accept it to avoid #VC being
   // triggered.
   MemEncryptSevSnpPreValidateSystemRam (0, 1);
+
+  //
+  // Describe the memory hotplug window as unaccepted memory and tag it with
+  // EFI_RESOURCE_ATTRIBUTE_UNACCEPTED_HOT_PLUG
+  //
+  if (PlatformInfoHob->HotPlugMemoryEnd > PlatformInfoHob->HotPlugMemoryStart) {
+    BuildResourceDescriptorHob (
+      EFI_RESOURCE_MEMORY_UNACCEPTED,
+      EFI_RESOURCE_ATTRIBUTE_UNACCEPTED_HOT_PLUG,
+      PlatformInfoHob->HotPlugMemoryStart,
+      PlatformInfoHob->HotPlugMemoryEnd - PlatformInfoHob->HotPlugMemoryStart
+      );
+  }
 
   //
   // Retrieve the APIC IDs if the hypervisor supports it. These will be used
@@ -465,7 +478,7 @@ AmdSevInitialize (
   // is because the system RAM must be validated before it is made shared.
   // The AmdSevSnpInitialize() validates the system RAM.
   //
-  AmdSevSnpInitialize ();
+  AmdSevSnpInitialize (PlatformInfoHob);
 
   //
   // Set Memory Encryption Mask PCD
