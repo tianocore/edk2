@@ -98,14 +98,6 @@ SnpUndi32Reset (
   EFI_TPL     OldTpl;
   EFI_STATUS  Status;
 
-  //
-  // There is no support when ExtendedVerification is set to FALSE.
-  //
-  if (!ExtendedVerification) {
-    DEBUG ((DEBUG_WARN, "ExtendedVerification = %d is not implemented!\n", ExtendedVerification));
-    return EFI_INVALID_PARAMETER;
-  }
-
   if (This == NULL) {
     return EFI_INVALID_PARAMETER;
   }
@@ -127,6 +119,9 @@ SnpUndi32Reset (
       goto ON_EXIT;
   }
 
+  //
+  // ExtendedVerification only permits extra checks; UNDI offers none, so both values reset the same way.
+  //
   Status = PxeReset (Snp);
 
 ON_EXIT:
