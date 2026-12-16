@@ -599,8 +599,11 @@ MnpMatchPacket (
   @param[out]      PktAttr           Pointer to the buffer used to save the analysed
                                      packet attribute.
 
+  @retval TRUE   The packet was analysed.
+  @retval FALSE  The packet buffer is unavailable.
+
 **/
-VOID
+BOOLEAN
 MnpAnalysePacket (
   IN     MNP_SERVICE_DATA                  *MnpServiceData,
   IN     NET_BUF                           *Nbuf,
@@ -621,7 +624,10 @@ MnpAnalysePacket (
   // Get the packet buffer.
   //
   BufPtr = NetbufGetByte (Nbuf, 0, NULL);
-  ASSERT (BufPtr != NULL);
+  if (BufPtr == NULL) {
+    ASSERT (BufPtr != NULL);
+    return FALSE;
+  }
 
   //
   // Set the initial values.
@@ -667,7 +673,7 @@ MnpAnalysePacket (
           //
           // Skip the below code, there is no receiver of this packet.
           //
-          return;
+          return TRUE;
         }
       }
     } else {
@@ -685,6 +691,8 @@ MnpAnalysePacket (
   RxData->AddressLength = SnpMode->HwAddressSize;
   RxData->DataLength    = RxData->PacketLength - RxData->HeaderLength;
   RxData->ProtocolType  = NTOHS (*(UINT16 *)(BufPtr + 2 * SnpMode->HwAddressSize));
+
+  return TRUE;
 }
 
 /**
@@ -767,7 +775,9 @@ MnpEnqueuePacket (
   //
   // First, analyse the packet header.
   //
-  MnpAnalysePacket (MnpServiceData, Nbuf, &RxData, &GroupAddress, &PktAttr);
+  if (!MnpAnalysePacket (MnpServiceData, Nbuf, &RxData, &GroupAddress, &PktAttr)) {
+    return;
+  }
 
   if (RxData.PromiscuousFlag && (MnpServiceData->MnpDeviceData->PromiscuousCount == 0)) {
     //
@@ -873,7 +883,12 @@ MnpReceivePacket (
   Nbuf   = MnpDeviceData->RxNbufCache;
   BufLen = Nbuf->TotalSize;
   BufPtr = NetbufGetByte (Nbuf, 0, NULL);
-  ASSERT (BufPtr != NULL);
+  if (BufPtr == NULL) {
+    ASSERT (BufPtr != NULL);
+    MnpFreeNbuf (MnpDeviceData, Nbuf);
+    MnpDeviceData->RxNbufCache = NULL;
+    return EFI_DEVICE_ERROR;
+  }
 
   //
   // Receive packet through Snp.

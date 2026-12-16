@@ -341,7 +341,8 @@ IScsiSupported (
   @retval EFI_ALREADY_STARTED   This driver is already running on this device.
   @retval EFI_INVALID_PARAMETER Any input parameter is invalid.
   @retval EFI_NOT_FOUND         There is no sufficient information to establish
-                                the iScsi session.
+                                the iScsi session, or neither successful attempt
+                                appears in the configured attempt order.
   @retval EFI_OUT_OF_RESOURCES  Failed to allocate memory.
   @retval EFI_DEVICE_ERROR      Failed to get TCP connection device path.
   @retval EFI_ACCESS_DENIED     The protocol could not be removed from the Handle
@@ -866,7 +867,49 @@ IScsiStart (
       }
     }
 
+    if (Index == AttemptConfigOrderSize / sizeof (UINT8)) {
+      FreePool (AttemptConfigOrder);
+      IScsiSessionAbort (Private->Session);
+
+      Status = gBS->UninstallProtocolInterface (
+                      Private->ExtScsiPassThruHandle,
+                      &gEfiExtScsiPassThruProtocolGuid,
+                      &Private->IScsiExtScsiPassThru
+                      );
+      if (EFI_ERROR (Status)) {
+        goto ON_ERROR;
+      }
+
+      Private->ExtScsiPassThruHandle = NULL;
+      FreePool (Private->Session);
+      Private->Session = NULL;
+
+      //
+      // Restore the working MPIO instance displaced by this attempt.
+      //
+      if (ExistPrivate != NULL) {
+        Status = gBS->InstallProtocolInterface (
+                        &ExistPrivate->ExtScsiPassThruHandle,
+                        &gEfiExtScsiPassThruProtocolGuid,
+                        EFI_NATIVE_INTERFACE,
+                        &ExistPrivate->IScsiExtScsiPassThru
+                        );
+        if (EFI_ERROR (Status)) {
+          goto ON_ERROR;
+        }
+      }
+
+      Status = EFI_NOT_FOUND;
+      goto ON_ERROR;
+    }
+
     if (mPrivate->EnableMpio) {
+      if (ExistPrivate == NULL) {
+        ASSERT (ExistPrivate != NULL);
+        Status = EFI_NOT_FOUND;
+        goto ON_ERROR;
+      }
+
       //
       // Use the attempt in earlier order. Abort the later one in MPIO.
       //
