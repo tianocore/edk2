@@ -416,6 +416,12 @@ Ip6IsExtsValid (
       // Fall through
       //
       case IP6_DESTINATION:
+        if ((ExtHdrsLen - Offset < sizeof (IP6_EXT_HDR)) ||
+            ((UINT32)IP6_HDR_EXT_LEN (ExtHdrs[Offset + 1]) > ExtHdrsLen - Offset))
+        {
+          return FALSE;
+        }
+
         //
         // See https://www.rfc-editor.org/rfc/rfc2460#section-4.2 page 23
         //
@@ -480,6 +486,12 @@ Ip6IsExtsValid (
         break;
 
       case IP6_ROUTING:
+        if ((ExtHdrsLen - Offset < sizeof (IP6_ROUTING_HEADER)) ||
+            ((UINT32)IP6_HDR_EXT_LEN (ExtHdrs[Offset + 1]) > ExtHdrsLen - Offset))
+        {
+          return FALSE;
+        }
+
         NextHeader  = ExtHdrs + Offset;
         RoutingHead = (IP6_ROUTING_HEADER *)NextHeader;
 
@@ -523,6 +535,9 @@ Ip6IsExtsValid (
         break;
 
       case IP6_FRAGMENT:
+        if (ExtHdrsLen - Offset < sizeof (IP6_FRAGMENT_HEADER)) {
+          return FALSE;
+        }
 
         //
         // RFC2402, AH header should after fragment header.
@@ -578,6 +593,10 @@ Ip6IsExtsValid (
         break;
 
       case IP6_AH:
+        if (ExtHdrsLen - Offset < sizeof (IP6_EXT_HDR)) {
+          return FALSE;
+        }
+
         if (++CountA > 1) {
           return FALSE;
         }
@@ -589,7 +608,11 @@ Ip6IsExtsValid (
         // RFC2402, Payload length is specified in 32-bit words, minus "2".
         //
         OptionLen = ((UINT16)(*Option + 2) * 4);
-        Offset    = Offset + OptionLen;
+        if (OptionLen > ExtHdrsLen - Offset) {
+          return FALSE;
+        }
+
+        Offset = Offset + OptionLen;
         break;
 
       case IP6_NO_NEXT_HEADER:

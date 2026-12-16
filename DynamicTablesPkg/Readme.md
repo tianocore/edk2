@@ -80,6 +80,7 @@ The framework currently supports the following table generators:
 * BERT - Boot Error Record Table
 * ERST - Error Record Serialization Table
 * SDEI - Software Delegated Exceptions Interface Table
+* RAS2 - RAS2 Feature Table
 
 ## Dynamic AML
 
