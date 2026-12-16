@@ -12,7 +12,7 @@
   BASE_NAME                      = VarCheckHiiLibMmDependency
   FILE_GUID                      = DF61C3DC-B08C-44B7-B771-9E4BCBBE0811
   MODULE_TYPE                    = DXE_DRIVER
-  LIBRARY_CLASS                  = NULL
+  LIBRARY_CLASS                  = VarCheckHiiLibMmDependency
   CONSTRUCTOR                    = VarCheckHiiLibMmDependencyConstructor
 
 [Sources]
