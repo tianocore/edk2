@@ -29,6 +29,7 @@
 [Sources]
   CapsuleService.c
   CapsuleService.h
+  CapsuleRuntime.c
 
 [Sources.Ia32, Sources.EBC, Sources.AARCH64, Sources.RISCV64, Sources.LOONGARCH64]
   SaveLongModeContext.c
