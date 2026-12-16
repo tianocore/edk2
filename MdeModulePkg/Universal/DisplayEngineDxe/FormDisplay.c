@@ -4292,24 +4292,15 @@ InitializeDisplayEngine (
   ASSERT (gHiiHandle != NULL);
 
   //
-  // Install Form Display protocol
+  // Install Form Display and HII Popup protocols
   //
-  Status = gBS->InstallProtocolInterface (
+  Status = gBS->InstallMultipleProtocolInterfaces (
                   &mPrivateData.Handle,
                   &gEdkiiFormDisplayEngineProtocolGuid,
-                  EFI_NATIVE_INTERFACE,
-                  &mPrivateData.FromDisplayProt
-                  );
-  ASSERT_EFI_ERROR (Status);
-
-  //
-  // Install HII Popup Protocol.
-  //
-  Status = gBS->InstallProtocolInterface (
-                  &mPrivateData.Handle,
+                  &mPrivateData.FromDisplayProt,
                   &gEfiHiiPopupProtocolGuid,
-                  EFI_NATIVE_INTERFACE,
-                  &mPrivateData.HiiPopup
+                  &mPrivateData.HiiPopup,
+                  NULL
                   );
   ASSERT_EFI_ERROR (Status);
 
@@ -4362,6 +4353,18 @@ UnloadDisplayEngine (
   IN EFI_HANDLE  ImageHandle
   )
 {
+  if (mPrivateData.Handle != NULL) {
+    gBS->UninstallMultipleProtocolInterfaces (
+           mPrivateData.Handle,
+           &gEdkiiFormDisplayEngineProtocolGuid,
+           &mPrivateData.FromDisplayProt,
+           &gEfiHiiPopupProtocolGuid,
+           &mPrivateData.HiiPopup,
+           NULL
+           );
+    mPrivateData.Handle = NULL;
+  }
+
   HiiRemovePackages (gHiiHandle);
 
   FreeDisplayStrings ();
