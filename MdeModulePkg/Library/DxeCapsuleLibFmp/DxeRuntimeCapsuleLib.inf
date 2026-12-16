@@ -25,12 +25,14 @@
 #
 # The following information is for reference only and not required by the build tools.
 #
-#  VALID_ARCHITECTURES           = IA32 X64 EBC
+#  VALID_ARCHITECTURES           = IA32 X64 EBC AARCH64 RISCV64 LOONGARCH64
 #
 
 [Sources]
   DxeCapsuleLib.c
   DxeCapsuleProcessLibNull.c
+  DxeCapsuleProcessRuntimeNull.c
+  DxeCapsuleProcessRuntime.h
   DxeCapsuleReportLibNull.c
   DxeCapsuleRuntime.c
 
@@ -73,6 +75,9 @@
 
 [Pcd]
   gEfiMdeModulePkgTokenSpaceGuid.PcdCapsuleEmbeddedDriverSupport             ## CONSUMES
+
+[FeaturePcd]
+  gEfiMdeModulePkgTokenSpaceGuid.PcdSupportProcessCapsuleAtRuntime   ## CONSUMES
 
 [Depex]
   gEfiVariableWriteArchProtocolGuid
