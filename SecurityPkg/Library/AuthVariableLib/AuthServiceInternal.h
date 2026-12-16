@@ -19,6 +19,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 
 #pragma once
 
+#include <Uefi.h>
 #include <Library/AuthVariableLib.h>
 #include <Library/BaseLib.h>
 #include <Library/BaseMemoryLib.h>
