@@ -423,7 +423,7 @@ protected:
     return EFI_SUCCESS;
   }
 
-  CM_STD_OBJ_ACPI_TABLE_INFO mAcpiTableInfo;
+  CM_STD_OBJ_ACPI_TABLE_INFO mAcpiTableInfo = { };
   std::vector<CM_ARCH_COMMON_PROXIMITY_DOMAIN_INFO> mProximityDomainInfo;
   std::vector<CM_ARCH_COMMON_MEMORY_PROXIMITY_DOMAIN_ATTR_INFO> mMemProximityDomainAttrInfo;
   std::vector<CM_ARCH_COMMON_MEMORY_LAT_BW_INFO> mMemLatBwInfo;
