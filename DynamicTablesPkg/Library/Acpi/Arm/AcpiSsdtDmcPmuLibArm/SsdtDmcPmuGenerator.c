@@ -519,7 +519,7 @@ BuildSsdtDmcPmuTable (
       " Status = %r\n",
       Status
       ));
-    goto error_handler;
+    goto exit_handler;
   }
 
   Uid = 0;
@@ -540,7 +540,7 @@ BuildSsdtDmcPmuTable (
         Status
         ));
       ASSERT_EFI_ERROR (Status);
-      goto error_handler;
+      goto exit_handler;
     }
 
     if ((DevCount == 0) || (DmcPmuSockInfo[SockNum].NumDevices != DevCount)) {
@@ -549,7 +549,7 @@ BuildSsdtDmcPmuTable (
         "ERROR: SSDT-DMC: Invalid DMC device information.\n"
         ));
       ASSERT_EFI_ERROR (Status);
-      goto error_handler;
+      goto exit_handler;
     }
 
     Status = BuildDmcPmuSocket (
@@ -566,7 +566,7 @@ BuildSsdtDmcPmuTable (
         " Status = %r\n",
         Status
         ));
-      goto error_handler;
+      goto exit_handler;
     }
 
     Uid += DevCount;
@@ -584,12 +584,9 @@ BuildSsdtDmcPmuTable (
       " Status = %r\n",
       Status
       ));
-    goto error_handler;
   }
 
-  return EFI_SUCCESS;
-
-error_handler:
+exit_handler:
   if (RootNode != NULL) {
     Status1 = AmlDeleteTree (RootNode);
     if (EFI_ERROR (Status1)) {
@@ -599,6 +596,9 @@ error_handler:
         " Status = %r\n",
         Status1
         ));
+      if (!EFI_ERROR (Status)) {
+        Status = Status1;
+      }
     }
   }
 
