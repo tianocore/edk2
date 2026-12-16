@@ -47,7 +47,7 @@ NORETURN
 EFIAPI
 SecStartup (
   IN UINT32  SizeOfRam,
-  IN UINT32  TempRamBase,
+  IN UINTN   TempRamBase,
   IN VOID    *BootFirmwareVolume
   );
 
