@@ -1,7 +1,7 @@
 /** @file
   Table Helper
 
-  Copyright (c) 2017 - 2021, Arm Limited. All rights reserved.<BR>
+  Copyright (c) 2017 - 2026, Arm Limited. All rights reserved.<BR>
   Copyright (C) 2024 Advanced Micro Devices, Inc. All rights reserved.<BR>
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
@@ -89,6 +89,78 @@ GetCgfMgrInfo (
   return Status;
 }
 
+/** Populate the OEM fields of an ACPI header from the table information.
+
+  @param [in]  CfgMgrProtocol  Configuration Manager for an omitted OEM ID
+                               or OEM revision.
+  @param [in]  AcpiTableInfo   Platform information for this table.
+  @param [in]  Signature       Signature used to construct a missing OEM Table ID.
+  @param [out] AcpiHeader      Header whose OEM fields are to be populated.
+
+  @retval EFI_SUCCESS            The OEM fields were populated.
+  @retval EFI_INVALID_PARAMETER  A required fallback value is unavailable.
+  @return                        An error returned by GetCgfMgrInfo ().
+**/
+STATIC
+EFI_STATUS
+SetAcpiOemInfo (
+  IN  CONST EDKII_CONFIGURATION_MANAGER_PROTOCOL  *CfgMgrProtocol OPTIONAL,
+  IN  CONST CM_STD_OBJ_ACPI_TABLE_INFO            *AcpiTableInfo,
+  IN        UINT32                                Signature,
+  OUT       EFI_ACPI_DESCRIPTION_HEADER           *AcpiHeader
+  )
+{
+  EFI_STATUS                             Status;
+  CM_STD_OBJ_CONFIGURATION_MANAGER_INFO  *CfgMgrInfo;
+  CONST UINT8                            *OemId;
+  UINT32                                 OemRevision;
+  UINT32                                 OemIdPrefix;
+  UINT64                                 OemTableId;
+
+  OemId       = AcpiTableInfo->OemId;
+  OemRevision = AcpiTableInfo->OemRevision;
+  if ((OemId[0] == 0) || (OemRevision == 0)) {
+    if (CfgMgrProtocol == NULL) {
+      return EFI_INVALID_PARAMETER;
+    }
+
+    Status = GetCgfMgrInfo (CfgMgrProtocol, &CfgMgrInfo);
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+
+    if (OemId[0] == 0) {
+      OemId = CfgMgrInfo->OemId;
+    }
+
+    if (OemRevision == 0) {
+      OemRevision = CfgMgrInfo->Revision;
+    }
+  }
+
+  OemTableId = AcpiTableInfo->OemTableId;
+  if (OemTableId == 0) {
+    if (Signature == 0) {
+      return EFI_INVALID_PARAMETER;
+    }
+
+    SetMem (&OemIdPrefix, sizeof (OemIdPrefix), ' ');
+    CopyMem (&OemIdPrefix, OemId, AsciiStrnLenS ((CONST CHAR8 *)OemId, sizeof (OemIdPrefix)));
+    OemTableId = OemIdPrefix | LShiftU64 (Signature, 32);
+  }
+
+  if (AcpiTableInfo->OemId[0] == 0) {
+    CopyMem (AcpiHeader->OemId, OemId, sizeof (AcpiHeader->OemId));
+  } else {
+    SetMem (AcpiHeader->OemId, sizeof (AcpiHeader->OemId), ' ');
+    CopyMem (AcpiHeader->OemId, OemId, AsciiStrnLenS ((CONST CHAR8 *)OemId, sizeof (AcpiHeader->OemId)));
+  }
+
+  AcpiHeader->OemTableId  = OemTableId;
+  AcpiHeader->OemRevision = OemRevision;
+  return EFI_SUCCESS;
+}
+
 /** The AddAcpiHeader function updates the ACPI header structure pointed by
     the AcpiHeader. It utilizes the ACPI table Generator and the Configuration
     Manager protocol to obtain any information required for constructing the
@@ -119,8 +191,7 @@ AddAcpiHeader (
   IN      CONST UINT32                                        Length
   )
 {
-  EFI_STATUS                             Status;
-  CM_STD_OBJ_CONFIGURATION_MANAGER_INFO  *CfgMfrInfo;
+  EFI_STATUS  Status;
 
   ASSERT (CfgMgrProtocol != NULL);
   ASSERT (Generator != NULL);
@@ -138,14 +209,9 @@ AddAcpiHeader (
     return EFI_INVALID_PARAMETER;
   }
 
-  Status = GetCgfMgrInfo (CfgMgrProtocol, &CfgMfrInfo);
+  Status = SetAcpiOemInfo (CfgMgrProtocol, AcpiTableInfo, Generator->AcpiTableSignature, AcpiHeader);
   if (EFI_ERROR (Status)) {
-    DEBUG ((
-      DEBUG_ERROR,
-      "ERROR: Failed to get Configuration Manager info. Status = %r\n",
-      Status
-      ));
-    goto error_handler;
+    return Status;
   }
 
   // UINT32  Signature
@@ -157,127 +223,64 @@ AddAcpiHeader (
   // UINT8   Checksum
   AcpiHeader->Checksum = 0;
 
-  // UINT8   OemId[6]
-  CopyMem (AcpiHeader->OemId, CfgMfrInfo->OemId, sizeof (AcpiHeader->OemId));
-
-  // UINT64  OemTableId
-  if (AcpiTableInfo->OemTableId != 0) {
-    AcpiHeader->OemTableId = AcpiTableInfo->OemTableId;
-  } else {
-    AcpiHeader->OemTableId = SIGNATURE_32 (
-                               CfgMfrInfo->OemId[0],
-                               CfgMfrInfo->OemId[1],
-                               CfgMfrInfo->OemId[2],
-                               CfgMfrInfo->OemId[3]
-                               ) |
-                             LShiftU64 (
-                               (UINT64)Generator->AcpiTableSignature,
-                               32
-                               );
-  }
-
-  // UINT32  OemRevision
-  if (AcpiTableInfo->OemRevision != 0) {
-    AcpiHeader->OemRevision = AcpiTableInfo->OemRevision;
-  } else {
-    AcpiHeader->OemRevision = CfgMfrInfo->Revision;
-  }
-
   // UINT32  CreatorId
   AcpiHeader->CreatorId = Generator->CreatorId;
   // UINT32  CreatorRevision
   AcpiHeader->CreatorRevision = Generator->CreatorRevision;
 
-error_handler:
-  return Status;
+  return EFI_SUCCESS;
 }
 
-/** Build a RootNode containing SSDT ACPI header information using the AmlLib.
+/** Create an SSDT definition block with the OEM information for this table.
 
-  The function utilizes the ACPI table Generator and the Configuration
-  Manager protocol to obtain any information required for constructing the
-  header. It then creates a RootNode. The SSDT ACPI header is part of the
-  RootNode.
+  @param [in]  CfgMgrProtocol  Supplies an omitted OEM ID or OEM revision.
+                               May be NULL when both are set in AcpiTableInfo.
+  @param [in]  Generator       Supplies the signature for a generated OEM Table
+                               ID when AcpiTableInfo omits the signature.
+                               May be NULL if the table ID or signature is set.
+  @param [in]  AcpiTableInfo   Platform information for this table.
+  @param [out] RootNode        On success, the root node of the SSDT.
 
-  This is essentially a wrapper around AmlCodeGenDefinitionBlock ()
-  from the AmlLib.
-
-  @param [in]   CfgMgrProtocol Pointer to the Configuration Manager
-                               protocol interface.
-  @param [in]   Generator      Pointer to the ACPI table Generator.
-  @param [in]   AcpiTableInfo  Pointer to the ACPI table info structure.
-  @param [out]  RootNode       If success, contains the created RootNode.
-                               The SSDT ACPI header is part of the RootNode.
-
-  @retval EFI_SUCCESS           Success.
-  @retval EFI_INVALID_PARAMETER A parameter is invalid.
-  @retval EFI_NOT_FOUND         The required object information is not found.
-  @retval EFI_BAD_BUFFER_SIZE   The size returned by the Configuration
-                                Manager is less than the Object size for the
-                                requested object.
+  @retval EFI_SUCCESS            The SSDT root node was created.
+  @retval EFI_INVALID_PARAMETER  A required parameter or fallback is missing.
+  @retval EFI_OUT_OF_RESOURCES   The root node could not be allocated.
+  @return                        An error returned by GetCgfMgrInfo ().
 **/
 EFI_STATUS
 EFIAPI
 AddSsdtAcpiHeader (
-  IN      CONST EDKII_CONFIGURATION_MANAGER_PROTOCOL  *CONST  CfgMgrProtocol,
-  IN      CONST ACPI_TABLE_GENERATOR                  *CONST  Generator,
+  IN      CONST EDKII_CONFIGURATION_MANAGER_PROTOCOL  *CONST  CfgMgrProtocol OPTIONAL,
+  IN      CONST ACPI_TABLE_GENERATOR                  *CONST  Generator OPTIONAL,
   IN      CONST CM_STD_OBJ_ACPI_TABLE_INFO            *CONST  AcpiTableInfo,
   OUT       AML_ROOT_NODE_HANDLE                              *RootNode
   )
 {
-  EFI_STATUS                             Status;
-  UINT64                                 OemTableId;
-  UINT32                                 OemRevision;
-  CM_STD_OBJ_CONFIGURATION_MANAGER_INFO  *CfgMfrInfo;
+  EFI_STATUS                   Status;
+  EFI_ACPI_DESCRIPTION_HEADER  Header;
+  UINT32                       Signature;
 
-  ASSERT (CfgMgrProtocol != NULL);
-  ASSERT (Generator != NULL);
-  ASSERT (AcpiTableInfo != NULL);
-
-  if ((CfgMgrProtocol == NULL)  ||
-      (Generator == NULL)       ||
-      (AcpiTableInfo == NULL))
-  {
+  if ((AcpiTableInfo == NULL) || (RootNode == NULL)) {
     return EFI_INVALID_PARAMETER;
   }
 
-  Status = GetCgfMgrInfo (CfgMgrProtocol, &CfgMfrInfo);
+  *RootNode = NULL;
+  Signature = AcpiTableInfo->AcpiTableSignature;
+  if ((Signature == 0) && (Generator != NULL)) {
+    Signature = Generator->AcpiTableSignature;
+  }
+
+  Status = SetAcpiOemInfo (CfgMgrProtocol, AcpiTableInfo, Signature, &Header);
   if (EFI_ERROR (Status)) {
-    DEBUG ((
-      DEBUG_ERROR,
-      "ERROR: Failed to get Configuration Manager info. Status = %r\n",
-      Status
-      ));
     return Status;
   }
 
-  if (AcpiTableInfo->OemTableId != 0) {
-    OemTableId = AcpiTableInfo->OemTableId;
-  } else {
-    OemTableId = SIGNATURE_32 (
-                   CfgMfrInfo->OemId[0],
-                   CfgMfrInfo->OemId[1],
-                   CfgMfrInfo->OemId[2],
-                   CfgMfrInfo->OemId[3]
-                   ) |
-                 LShiftU64 ((UINT64)Generator->AcpiTableSignature, 32);
-  }
-
-  if (AcpiTableInfo->OemRevision != 0) {
-    OemRevision = AcpiTableInfo->OemRevision;
-  } else {
-    OemRevision = CfgMfrInfo->Revision;
-  }
-
-  Status = AmlCodeGenDefinitionBlock (
-             "SSDT",
-             (CONST CHAR8 *)&CfgMfrInfo->OemId,
-             (CONST CHAR8 *)&OemTableId,
-             OemRevision,
-             RootNode
-             );
-  ASSERT_EFI_ERROR (Status);
-  return Status;
+  return AmlCodeGenDefinitionBlock (
+           "SSDT",
+           (CONST CHAR8 *)Header.OemId,
+           (CONST CHAR8 *)&Header.OemTableId,
+           Header.OemRevision,
+           RootNode
+           );
 }
 
 /**

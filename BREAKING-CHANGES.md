@@ -78,6 +78,12 @@ entry takes precedence over the default for that field.
 update the match to use the platform's values. To keep a specific OEM Table ID or revision, set
 `OemTableId` or `OemRevision` in the corresponding table-list entry.
 
+The ACPI header helpers also support a per-table `OemId`. Both binary tables and SSDTs pad a short
+per-table OEM ID with spaces to six bytes. When constructing an OEM Table ID from
+the effective OEM ID and table signature, they now pad a short OEM ID prefix with spaces before
+appending the signature. For example, `ABC` and `SSDT` yield the eight bytes `ABC SSDT`.
+Update any matcher that relied on the earlier NUL or truncated ID, or supply an explicit `OemTableId`.
+
 ### edk2-stable202702: Build-System Breaking Changes
 
 None
