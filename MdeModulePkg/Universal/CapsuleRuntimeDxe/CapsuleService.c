@@ -136,6 +136,12 @@ UpdateCapsule (
   // Walk through all capsules, record whether there is a capsule needs reset
   // or initiate reset. And then process capsules which has no reset flag directly.
   //
+
+  Status = PrepareProcessCapsuleImages (CapsuleHeaderArray, CapsuleCount);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
   for (ArrayNumber = 0; ArrayNumber < CapsuleCount; ArrayNumber++) {
     CapsuleHeader = CapsuleHeaderArray[ArrayNumber];
     //
@@ -154,7 +160,7 @@ UpdateCapsule (
       }
 
       if (EFI_ERROR (Status)) {
-        return Status;
+        break;
       }
     } else {
       NeedReset = TRUE;
@@ -162,6 +168,15 @@ UpdateCapsule (
         InitiateReset = TRUE;
       }
     }
+  }
+
+  CleanupProcessCapsuleImages (
+    EFI_ERROR (Status),
+    EFI_ERROR (Status) ? CapsuleHeaderArray[ArrayNumber] : NULL
+    );
+
+  if (EFI_ERROR (Status)) {
+    return Status;
   }
 
   //
