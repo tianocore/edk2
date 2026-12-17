@@ -23,6 +23,7 @@
 #
 
 [Sources]
+  Alioth.c
   CloudHv.c
   Cmos.c
   Igvm.c

@@ -70,6 +70,9 @@ AcpiTimerLibConstructor (
     case OvmfPlatformCloudHv:
       mAcpiTimerIoAddr = CLOUDHV_ACPI_TIMER_IO_ADDRESS;
       return RETURN_SUCCESS;
+    case OvmfPlatformAlioth:
+      mAcpiTimerIoAddr = ALIOTH_ACPI_TIMER_IO_ADDRESS;
+      return RETURN_SUCCESS;
     default:
       DEBUG ((
         DEBUG_ERROR,

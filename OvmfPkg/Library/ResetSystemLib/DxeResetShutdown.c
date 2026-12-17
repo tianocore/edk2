@@ -42,6 +42,11 @@ DxeResetInit (
     case OvmfPlatformCloudHv:
       mAcpiHwReducedSleepCtl = CLOUDHV_ACPI_SHUTDOWN_IO_ADDRESS;
       break;
+    case OvmfPlatformAlioth:
+      mAcpiHwReducedSleepCtl = ALIOTH_ACPI_SHUTDOWN_IO_ADDRESS;
+      mAcpiResetIoAddr       = ALIOTH_ACPI_RESET_IO_ADDRESS;
+      mAcpiResetValue        = ALIOTH_ACPI_RESET_VALUE;
+      break;
     default:
       ASSERT (FALSE);
       CpuDeadLoop ();

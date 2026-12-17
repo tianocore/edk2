@@ -52,6 +52,7 @@ extern CONST PLATFORM_INIT_OPS  mQemuI440fxOps;
 extern CONST PLATFORM_INIT_OPS  mQemuQ35Ops;
 extern CONST PLATFORM_INIT_OPS  mCloudHvOps;
 extern CONST PLATFORM_INIT_OPS  mMicrovmOps;
+extern CONST PLATFORM_INIT_OPS  mAliothOps;
 
 EFI_STATUS
 PlatformScanE820 (

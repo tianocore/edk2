@@ -147,6 +147,14 @@ PlatformDetectPlatformId (
     case CLOUDHV_DEVICE_ID:
       PlatformInfoHob->PlatformId = OvmfPlatformCloudHv;
       break;
+    case ALIOTH_HOSTBRIDGE_DEVICE_ID:
+      if (PciRead16 (OVMF_HOSTBRIDGE_VID) == ALIOTH_HOSTBRIDGE_VENDOR_ID) {
+        PlatformInfoHob->PlatformId = OvmfPlatformAlioth;
+      } else {
+        PlatformInfoHob->PlatformId = OvmfPlatformUnknown;
+      }
+
+      break;
     default:
       PlatformInfoHob->PlatformId = OvmfPlatformUnknown;
       break;
@@ -179,6 +187,8 @@ PlatformGetInitOps (
       return &mMicrovmOps;
     case OvmfPlatformCloudHv:
       return &mCloudHvOps;
+    case OvmfPlatformAlioth:
+      return &mAliothOps;
     default:
       return NULL;
   }

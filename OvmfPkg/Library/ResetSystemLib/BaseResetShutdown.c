@@ -26,6 +26,13 @@ ResetCold (
   VOID
   )
 {
+  if ((PciRead16 (OVMF_HOSTBRIDGE_DID) == ALIOTH_HOSTBRIDGE_DEVICE_ID) &&
+      (PciRead16 (OVMF_HOSTBRIDGE_VID) == ALIOTH_HOSTBRIDGE_VENDOR_ID))
+  {
+    IoWrite8 (ALIOTH_ACPI_RESET_IO_ADDRESS, ALIOTH_ACPI_RESET_VALUE);
+    CpuDeadLoop ();
+  }
+
   InternalResetColdDefault ();
 }
 
@@ -38,6 +45,13 @@ ResetWarm (
   VOID
   )
 {
+  if ((PciRead16 (OVMF_HOSTBRIDGE_DID) == ALIOTH_HOSTBRIDGE_DEVICE_ID) &&
+      (PciRead16 (OVMF_HOSTBRIDGE_VID) == ALIOTH_HOSTBRIDGE_VENDOR_ID))
+  {
+    IoWrite8 (ALIOTH_ACPI_RESET_IO_ADDRESS, ALIOTH_ACPI_RESET_VALUE);
+    CpuDeadLoop ();
+  }
+
   InternalResetWarmDefault ();
 }
 
@@ -59,6 +73,13 @@ ResetShutdown (
 
   AcpiPmBaseAddress = 0;
   HostBridgeDevId   = PciRead16 (OVMF_HOSTBRIDGE_DID);
+  if ((HostBridgeDevId == ALIOTH_HOSTBRIDGE_DEVICE_ID) &&
+      (PciRead16 (OVMF_HOSTBRIDGE_VID) == ALIOTH_HOSTBRIDGE_VENDOR_ID))
+  {
+    IoWrite8 (ALIOTH_ACPI_SHUTDOWN_IO_ADDRESS, ALIOTH_ACPI_SHUTDOWN_VALUE);
+    CpuDeadLoop ();
+  }
+
   switch (HostBridgeDevId) {
     case INTEL_82441_DEVICE_ID:
       AcpiPmBaseAddress = PIIX4_PMBA_VALUE;
