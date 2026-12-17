@@ -968,6 +968,11 @@ class DscParser(MetaFileParser):
 
         self._Content = None
 
+        # The parser object is shared per DSC file and re-initialized for every
+        # build object, so the last _PostProcess result must survive re-initialization.
+        if not hasattr(self, "_PostProcessCache"):
+            self._PostProcessCache = None
+
     ## Parser starter
     def Start(self):
         Content = ''
@@ -1385,7 +1390,69 @@ class DscParser(MetaFileParser):
     def _ReplaceSectionHeaderMacro(self, Value):
         return Value
 
+    ## Parser attributes that are not outputs of _PostProcess
+    _PostProcessSkipAttrs = ("_Arch", "_RawTable", "MetaFile", "_Finished", "_GuidDict", "_PostProcessCache")
+
+    ## Expand the raw DSC table, reusing the last result when the inputs are unchanged
+    #
+    #  WorkspaceDatabase and DscBuildData reset _PostProcessed so the DSC is expanded
+    #  again in case macros changed. Most of the time nothing changed, so if the raw
+    #  table and every input dictionary still match the last expansion (either the
+    #  state it started from or the state it left), its result is restored instead.
+    #
     def _PostProcess(self):
+        """Expand the raw DSC table, or restore the last result if its inputs are unchanged."""
+        Key, Dicts = self._PostProcessInputs()
+        Cache = self._PostProcessCache
+        if Cache is not None and Cache["Key"] == Key:
+            Unchanged = True
+            for Current, Pre, Post in zip(Dicts, Cache["Pre"], Cache["Post"]):
+                if Current != Pre and Current != Post:
+                    Unchanged = False
+            if Unchanged:
+                self._RestorePostProcess(Dicts)
+                return
+        Pre = [dict(Item) for Item in Dicts]
+        self._PostProcessUncached()
+        Attrs = {}
+        for Name, Value in self.__dict__.items():
+            if Name not in self._PostProcessSkipAttrs:
+                Attrs[Name] = self._CopyContainer(Value)
+        self._PostProcessCache = {
+            "Key": Key,
+            "Pre": Pre,
+            "Post": [dict(Item) for Item in Dicts],
+            "Attrs": Attrs,
+            "Defines": dict(GlobalData.gPlatformDefines),
+        }
+
+    def _PostProcessInputs(self):
+        """Return the raw table key and the dictionaries that _PostProcess reads and updates."""
+        Disabled = tuple(Item[0] for Item in self._RawTable.CurrentContent if Item[-1] < 0)
+        Key = (id(self._RawTable), len(self._RawTable.CurrentContent), Disabled, repr(GlobalData.BuildOptionPcd))
+        Dicts = [GlobalData.gEdkGlobal, GlobalData.gCommandLineDefines, GlobalData.gGlobalDefines,
+                 GlobalData.gPlatformPcds, GlobalData.gPlatformOtherPcds, self._Symbols]
+        return Key, Dicts
+
+    def _RestorePostProcess(self, Dicts):
+        """Restore the state left by the last _PostProcessUncached call."""
+        Cache = self._PostProcessCache
+        for Current, Post in zip(Dicts, Cache["Post"]):
+            Current.clear()
+            Current.update(Post)
+        GlobalData.gPlatformDefines = dict(Cache["Defines"])
+        for Name, Value in Cache["Attrs"].items():
+            setattr(self, Name, self._CopyContainer(Value))
+
+    @staticmethod
+    def _CopyContainer(Value):
+        """Return an independent copy of dict, list and set values; other values are shared."""
+        if isinstance(Value, (dict, list, set)):
+            return copy.deepcopy(Value)
+        return Value
+
+    ## Expand macros, directives and !include files of the raw DSC table into self._Table
+    def _PostProcessUncached(self):
         Processer = {
             MODEL_META_DATA_SECTION_HEADER                  :   self.__ProcessSectionHeader,
             MODEL_META_DATA_SUBSECTION_HEADER               :   self.__ProcessSubsectionHeader,
