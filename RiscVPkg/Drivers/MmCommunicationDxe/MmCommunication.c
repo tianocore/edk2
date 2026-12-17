@@ -88,7 +88,7 @@ GetDtMmChannel (
   CONST UINT32  *Reg;
   UINT32        RegSize;
 
-  Status = FdtClient->FindCompatibleNode (FdtClient, "ami,rpmi-mpxy-mm-domain", &Node);
+  Status = FdtClient->FindCompatibleNode (FdtClient, "rpmi-mpxy-mm-domain", &Node);
   if (EFI_ERROR (Status)) {
     DEBUG (
       (

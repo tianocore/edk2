@@ -12,7 +12,7 @@
 [Defines]
   INF_VERSION                    = 0x0001001A
   BASE_NAME                      = StandaloneMmCoreEntryPoint
-  FILE_GUID                      = 6D1B60B2-5DD1-4523-8F0A-607DB4D6B0CE
+  FILE_GUID                      = D49165FA-C541-4829-85CC-686A73C5523D
   MODULE_TYPE                    = MM_CORE_STANDALONE
   VERSION_STRING                 = 1.0
   PI_SPECIFICATION_VERSION       = 0x00010032

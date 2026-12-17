@@ -3,8 +3,10 @@
   the protocol is for defining handler for mm communication request event
   according to cpu driver.
   The entry registration follows ArmPkg; its event parameters are RISC-V-specific.
-  Copyright (c) 2026, American Megatrends International LLC. All rights reserved.<BR>
+
+  Copyright (c) 2024, Arm Limited. All rights reserved.<BR>
   SPDX-License-Identifier: BSD-2-Clause-Patent
+  Copyright (c) 2026, American Megatrends International LLC. All rights reserved.<BR>
 
 **/
 

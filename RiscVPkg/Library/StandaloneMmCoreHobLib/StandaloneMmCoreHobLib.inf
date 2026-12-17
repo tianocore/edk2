@@ -13,7 +13,7 @@
 [Defines]
   INF_VERSION                    = 0x0001001A
   BASE_NAME                      = HobLib
-  FILE_GUID                      = CF56EF2C-68D8-4BD5-9A8B-8A7BFCFF751C
+  FILE_GUID                      = 9F4D2379-CA65-4996-8B91-0049130B1D38
   MODULE_TYPE                    = MM_CORE_STANDALONE
   VERSION_STRING                 = 1.0
   PI_SPECIFICATION_VERSION       = 0x00010032
@@ -22,8 +22,10 @@
 #
 #  VALID_ARCHITECTURES           = RISCV64
 #
+[Sources]
+  Common.c
+
 [Sources.RISCV64]
-  ../../../StandaloneMmPkg/Library/StandaloneMmCoreHobLib/Common.c
   RiscV64/StandaloneMmCoreHobLibInternal.c
   RiscV64/StandaloneMmCoreHobLib.c
 

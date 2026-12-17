@@ -13,7 +13,7 @@
 [Defines]
   INF_VERSION                    = 0x0001001A
   BASE_NAME                      = StandaloneMmCpu
-  FILE_GUID                      = 58F7A62B-6280-42A7-BC38-10535A64A92C
+  FILE_GUID                      = BF68C43D-2352-4799-919A-47B5DE048466
   MODULE_TYPE                    = MM_STANDALONE
   VERSION_STRING                 = 1.0
   PI_SPECIFICATION_VERSION       = 0x00010032

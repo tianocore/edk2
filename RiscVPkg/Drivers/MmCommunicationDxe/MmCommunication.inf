@@ -13,7 +13,7 @@
 [Defines]
   INF_VERSION                    = 0x0001001A
   BASE_NAME                      = RiscVMmCommunication
-  FILE_GUID                      = 09EE81D3-F15E-43F4-85B4-CB9873DA5D6B
+  FILE_GUID                      = 34567C3C-DA26-4CEF-92D5-11E582840767
   MODULE_TYPE                    = DXE_RUNTIME_DRIVER
   VERSION_STRING                 = 1.0
   ENTRY_POINT                    = MmCommunication2Initialize

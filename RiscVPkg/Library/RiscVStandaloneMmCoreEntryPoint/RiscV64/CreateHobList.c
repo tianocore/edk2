@@ -200,7 +200,6 @@ PopulateMmramRanges (
 /**
   Creates and initializes a new HOB list using boot information passed by privileged firmware.
 
-  @param[in, out] CpuDriverEntryPoint   Pointer to store the MM CPU driver entry point
   @param[in]      PayloadBootInfo       Boot information passed by privileged firmware
 
   @return Pointer to the created HOB list.

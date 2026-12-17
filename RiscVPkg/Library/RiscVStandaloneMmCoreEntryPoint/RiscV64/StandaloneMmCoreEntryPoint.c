@@ -22,71 +22,11 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 #include <Library/BaseLib.h>
 #include <Library/MemoryAllocationLib.h>
 #include <Library/BaseMemoryLib.h>
-#include <Library/SerialPortLib.h>
 #include <Library/PcdLib.h>
 
 #include <Library/MmRiscvMpxyLib.h>
 
 extern EFI_MM_SYSTEM_TABLE  gMmCoreMmst;
-
-/**
-  Retrieve and print boot information provided by privileged firmware.
-
-  This function extracts and logs the RISC-V SMM boot info structure passed by
-  the secure firmware. It prints memory layout, communication buffer, and CPU topology.
-
-  @param[in] PayloadInfoAddress  Address of the EFI_RISCV_SMM_PAYLOAD_INFO structure.
-
-  @retval EFI_RISCV_SMM_PAYLOAD_INFO*   Pointer to parsed boot information if valid.
-  @retval NULL                          If the input is NULL or NumCpus is not one.
-**/
-EFI_RISCV_SMM_PAYLOAD_INFO *
-GetAndPrintBootinformation (
-  IN VOID  *PayloadInfoAddress
-  )
-{
-  EFI_RISCV_SMM_PAYLOAD_INFO  *BootInfo;
-
-  SerialPortInitialize ();
-
-  BootInfo = (EFI_RISCV_SMM_PAYLOAD_INFO *)PayloadInfoAddress;
-
-  if (BootInfo == NULL) {
-    DEBUG ((DEBUG_ERROR, "GetAndPrintBootinformation: PayloadInfoAddress is NULL\n"));
-    return NULL;
-  }
-
-  // The boot ABI supplies one inline CPU record, not an array.
-  if (BootInfo->NumCpus != 1) {
-    DEBUG ((DEBUG_ERROR, "GetAndPrintBootinformation: Unsupported NumCpus %u\n", BootInfo->NumCpus));
-    return NULL;
-  }
-
-  DEBUG ((DEBUG_INFO, "=== SMM Boot Info ===\n"));
-  DEBUG ((DEBUG_INFO, "  NumMmMemRegions : 0x%x\n", BootInfo->NumMmMemRegions));
-  DEBUG ((DEBUG_INFO, "  MmMemBase       : 0x%lx\n", BootInfo->MmMemBase));
-  DEBUG ((DEBUG_INFO, "  MmMemLimit      : 0x%lx\n", BootInfo->MmMemLimit));
-  DEBUG ((DEBUG_INFO, "  MmImageBase     : 0x%lx\n", BootInfo->MmImageBase));
-  DEBUG ((DEBUG_INFO, "  MmStackBase     : 0x%lx\n", BootInfo->MmStackBase));
-  DEBUG ((DEBUG_INFO, "  MmHeapBase      : 0x%lx\n", BootInfo->MmHeapBase));
-  DEBUG ((DEBUG_INFO, "  MmNsCommBufBase : 0x%lx\n", BootInfo->MmNsCommBufBase));
-  DEBUG ((DEBUG_INFO, "  MmImageSize     : 0x%x\n", BootInfo->MmImageSize));
-  DEBUG ((DEBUG_INFO, "  MmPcpuStackSize : 0x%x\n", BootInfo->MmPcpuStackSize));
-  DEBUG ((DEBUG_INFO, "  MmHeapSize      : 0x%x\n", BootInfo->MmHeapSize));
-  DEBUG ((DEBUG_INFO, "  MmNsCommBufSize : 0x%x\n", BootInfo->MmNsCommBufSize));
-  DEBUG ((DEBUG_INFO, "  NumCpus         : 0x%x\n", BootInfo->NumCpus));
-
-  DEBUG ((
-    DEBUG_INFO,
-    "  CPU[%u] ProcessorId: 0x%lx, Package: %u, Core: %u\n",
-    0,
-    BootInfo->CpuInfo.ProcessorId,
-    BootInfo->CpuInfo.Package,
-    BootInfo->CpuInfo.Core
-    ));
-
-  return BootInfo;
-}
 
 /**
   Send a completion message to the host after MM handling completes.
@@ -145,8 +85,8 @@ SendMMComplete (
   @param[out] pReqFwdResp   Pointer to buffer where the forwarded response is stored.
 
   @retval EFI_SUCCESS           Message successfully retrieved and verified.
-  @retval EFI_ACCESS_DENIED     MPXY communication failed.
-  @retval EFI_COMPROMISED_DATA  Message contents failed verification.
+  @retval EFI_INVALID_PARAMETER Input parameter is NULL.
+  @retval EFI_NO_RESPONSE       No valid response received from the host.
 **/
 EFI_STATUS
 EFIAPI
@@ -266,11 +206,12 @@ CModuleEntryPoint (
   EDKII_PI_MM_CPU_DRIVER_ENTRYPOINT   CpuDriverEntryPoint;
   EDKII_PI_MM_CPU_DRIVER_EP_PROTOCOL  *PiMmCpuDriverEpProtocol;
 
-  BootInfo = GetAndPrintBootinformation (PayloadInfoAddress);
-  if (BootInfo == NULL) {
+  BootInfo = PayloadInfoAddress;
+  if ((BootInfo == NULL) || (BootInfo->NumCpus != 1)) {
     DEBUG ((DEBUG_ERROR, "CModuleEntryPoint: Invalid boot info\n"));
     CpuDeadLoop ();
   }
+
   if (CpuId != BootInfo->CpuInfo.ProcessorId) {
     DEBUG ((DEBUG_ERROR, "CModuleEntryPoint: Unexpected MM hart 0x%lx\n", CpuId));
     CpuDeadLoop ();
