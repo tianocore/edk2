@@ -40,4 +40,4 @@
   TimerLib
 
 [Pcd]
-  gUefiOvmfPkgTokenSpaceGuid.PcdOvmfHostBridgePciDevId ## CONSUMES
+  gUefiOvmfPkgTokenSpaceGuid.PcdOvmfPlatformId ## CONSUMES

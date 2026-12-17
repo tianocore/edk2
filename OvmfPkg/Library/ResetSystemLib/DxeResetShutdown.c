@@ -25,17 +25,17 @@ DxeResetInit (
   IN EFI_SYSTEM_TABLE  *SystemTable
   )
 {
-  UINT16  HostBridgeDevId;
+  UINT32  PlatformId;
 
-  HostBridgeDevId = PcdGet16 (PcdOvmfHostBridgePciDevId);
-  switch (HostBridgeDevId) {
-    case INTEL_82441_DEVICE_ID:
+  PlatformId = PcdGet32 (PcdOvmfPlatformId);
+  switch (PlatformId) {
+    case OvmfPlatformQemuI440fx:
       mAcpiPmBaseAddress = PIIX4_PMBA_VALUE;
       break;
-    case INTEL_Q35_MCH_DEVICE_ID:
+    case OvmfPlatformQemuQ35:
       mAcpiPmBaseAddress = ICH9_PMBASE_VALUE;
       break;
-    case CLOUDHV_DEVICE_ID:
+    case OvmfPlatformCloudHv:
       mAcpiHwReducedSleepCtl = CLOUDHV_ACPI_SHUTDOWN_IO_ADDRESS;
       break;
     default:

@@ -7,7 +7,7 @@
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
 
-#include <OvmfPlatforms.h> // CLOUDHV_DEVICE_ID
+#include <OvmfPlatforms.h> // OvmfPlatformCloudHv
 #include <ConfidentialComputingGuestAttr.h>
 
 #include <Library/AcpiPlatformLib.h>
@@ -32,10 +32,10 @@ InstallAcpiTables (
   )
 {
   EFI_STATUS  Status;
-  UINT16      HostBridgeDevId;
+  UINT32      PlatformId;
 
-  HostBridgeDevId = PcdGet16 (PcdOvmfHostBridgePciDevId);
-  if (HostBridgeDevId == CLOUDHV_DEVICE_ID) {
+  PlatformId = PcdGet32 (PcdOvmfPlatformId);
+  if (PlatformId == OvmfPlatformCloudHv) {
     if (CC_GUEST_IS_TDX (PcdGet64 (PcdConfidentialComputingGuestAttr))) {
       Status = InstallCloudHvTablesTdx (AcpiTable);
     } else if (PcdGet32 (PcdXenPvhStartOfDayStructPtr) != 0) {
