@@ -31,7 +31,42 @@ None
 
 ### edk2-stable202702: Build-System Breaking Changes
 
-None
+##### Breaking Change: DSC `!include` section state follows inline expansion
+
+- **Status**: Announced
+- **Tracking Issue**: TBD (no matching public tracking issue found)
+- **Pull Request**: [tianocore/edk2#13501](https://github.com/tianocore/edk2/pull/13501)
+- **Type**: Build-System (Non-removal) - DSC section semantics and BaseTools parser change
+
+**What changed**: BaseTools now parses a DSC `!include` as an inline insertion. [DSC Specification §2.2.5](https://github.com/tianocore-docs/edk2-DscSpecification/blob/main/2_dsc_overview/22_build_description_file_format.md#225-include-statement-processing)
+states that included content is read at the include's exact position and is functionally equivalent to copying and
+pasting it into the DSC. [Section 3.2](https://github.com/tianocore-docs/edk2-DscSpecification/blob/main/3_edk_ii_dsc_file_format/32_general_rules.md#32-general-rules)
+states that a section ends only at the next section definition or end-of-file. Therefore, a section header in included
+content continues to govern parent-file records after the include until another section header appears; the include
+boundary does not restore the prior section.
+
+**Why it changed**: This follows the specification's inline-expansion rule and fixes parser state that could remain
+stale when the including file resumes after an include.
+
+**What replaces it**: No DSC feature or syntax is removed, so no replacement syntax is needed. The active section after
+an include is now determined by the included content, as in an inline expansion.
+
+**How to migrate**: If parent-file records after an include are intended for a different section than the active
+section left by the included content, add an explicit section header before those records. For example:
+
+```text
+!include MinPlatformPkg/Include/Dsc/MinPlatformFeaturesPcd.dsc.inc
+
+[PcdsFeatureFlag.common]
+gEfiMdeModulePkgTokenSpaceGuid.PcdPciDegradeResourceForOptionRom|FALSE
+```
+
+**Breaking conditions**: Affects DSC files where an include changes the active section and the including file has
+following records that rely on the pre-include section before another section header. This PR reopens `[Defines]` and
+`[Components]` in the RISC-V QEMU DSC. Simics OpenBoardPkg also needs an explicit `[PcdsFeatureFlag.common]` reset;
+the reset passed controlled genmake validation, but a full platform build has not been verified.
+
+**Companion PR**: TBD (no public PR found for the required Simics section-reset change)
 
 ---
 
