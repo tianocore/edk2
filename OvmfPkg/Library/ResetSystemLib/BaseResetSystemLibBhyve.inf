@@ -26,6 +26,8 @@
 
 [Sources]
   BaseResetShutdownBhyve.c
+  ResetSystemCommon.c
+  ResetSystemInternal.h
   ResetSystemLib.c
 
 [Packages]

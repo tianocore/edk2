@@ -11,12 +11,16 @@
 #include <Library/BaseLib.h>        // CpuDeadLoop()
 #include <Library/DebugLib.h>       // ASSERT()
 #include <Library/IoLib.h>          // IoOr16()
-#include <Library/PcdLib.h>         // PcdGet16()
+#include <Library/PcdLib.h>         // PcdGet32()
 #include <Library/ResetSystemLib.h> // ResetShutdown()
 #include <OvmfPlatforms.h>          // PIIX4_PMBA_VALUE
 
+#include "ResetSystemInternal.h"
+
 STATIC UINT16  mAcpiPmBaseAddress;
 STATIC UINT16  mAcpiHwReducedSleepCtl;
+STATIC UINT16  mAcpiResetIoAddr;
+STATIC UINT8   mAcpiResetValue;
 
 EFI_STATUS
 EFIAPI
@@ -45,6 +49,40 @@ DxeResetInit (
   }
 
   return EFI_SUCCESS;
+}
+
+/**
+  Calling this function causes a system-wide reset.
+**/
+VOID
+EFIAPI
+ResetCold (
+  VOID
+  )
+{
+  if (mAcpiResetIoAddr != 0) {
+    IoWrite8 (mAcpiResetIoAddr, mAcpiResetValue);
+    CpuDeadLoop ();
+  }
+
+  InternalResetColdDefault ();
+}
+
+/**
+  Calling this function causes a system-wide initialization.
+**/
+VOID
+EFIAPI
+ResetWarm (
+  VOID
+  )
+{
+  if (mAcpiResetIoAddr != 0) {
+    IoWrite8 (mAcpiResetIoAddr, mAcpiResetValue);
+    CpuDeadLoop ();
+  }
+
+  InternalResetWarmDefault ();
 }
 
 /**

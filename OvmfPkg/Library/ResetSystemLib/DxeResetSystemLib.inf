@@ -25,7 +25,8 @@
 
 [Sources]
   DxeResetShutdown.c
-  ResetSystemLib.c
+  ResetSystemCommon.c
+  ResetSystemInternal.h
 
 [Packages]
   MdeModulePkg/MdeModulePkg.dec

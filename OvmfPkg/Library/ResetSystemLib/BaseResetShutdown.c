@@ -15,6 +15,32 @@
 #include <Library/ResetSystemLib.h> // ResetShutdown()
 #include <OvmfPlatforms.h>          // OVMF_HOSTBRIDGE_DID
 
+#include "ResetSystemInternal.h"
+
+/**
+  Calling this function causes a system-wide reset.
+**/
+VOID
+EFIAPI
+ResetCold (
+  VOID
+  )
+{
+  InternalResetColdDefault ();
+}
+
+/**
+  Calling this function causes a system-wide initialization.
+**/
+VOID
+EFIAPI
+ResetWarm (
+  VOID
+  )
+{
+  InternalResetWarmDefault ();
+}
+
 /**
   Calling this function causes the system to enter a power state equivalent
   to the ACPI G2/S5 or G3 states.
