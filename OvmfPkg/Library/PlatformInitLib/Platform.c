@@ -177,6 +177,8 @@ PlatformGetInitOps (
       return &mQemuI440fxOps;
     case OvmfPlatformQemuQ35:
       return &mQemuQ35Ops;
+    case OvmfPlatformCloudHv:
+      return &mCloudHvOps;
     default:
       return NULL;
   }
@@ -189,15 +191,8 @@ PlatformMemMapInitialization (
   )
 {
   CONST PLATFORM_INIT_OPS  *Ops;
-  UINT64                   PciIoBase;
-  UINT64                   PciIoSize;
-  UINT32                   PciBase;
-  UINT32                   PciSize;
   UINT32                   FlashBase;
   UINT32                   FlashSize;
-
-  PciIoBase = 0xC000;
-  PciIoSize = 0x4000;
 
   //
   // Video memory + Legacy BIOS region
@@ -231,36 +226,7 @@ PlatformMemMapInitialization (
     return;
   }
 
-  PlatformGetSystemMemorySizeBelow4gb (PlatformInfoHob);
-  PciBase = PlatformInfoHob->Uc32Base;
-  ASSERT (PlatformInfoHob->LowMemory <= PlatformInfoHob->Uc32Base);
-  PciSize = 0xFC000000 - PciBase;
-
-  PlatformAddIoMemoryBaseSizeHob (PciBase, PciSize);
-
-  PlatformInfoHob->PcdPciMmio32Base = PciBase;
-  PlatformInfoHob->PcdPciMmio32Size = PciSize;
-
-  PlatformAddIoMemoryBaseSizeHob (0xFEC00000, SIZE_4KB);      // io-apic
-  PlatformAddIoMemoryBaseSizeHob (0xFED00000, SIZE_4KB);      // hpet
-  PlatformAddIoMemoryBaseSizeHob (0xFED40000, SIZE_4KB * 16); // tpm
-  PlatformAddIoMemoryBaseSizeHob (PcdGet32 (PcdCpuLocalApicBaseAddress), SIZE_1MB);
-
-  //
-  // Add PCI IO Port space available for PCI resource allocations.
-  //
-  BuildResourceDescriptorHob (
-    EFI_RESOURCE_IO,
-    EFI_RESOURCE_ATTRIBUTE_PRESENT     |
-    EFI_RESOURCE_ATTRIBUTE_INITIALIZED,
-    PciIoBase,
-    PciIoSize
-    );
-
-  PlatformInfoHob->PcdPciIoBase = PciIoBase;
-  PlatformInfoHob->PcdPciIoSize = PciIoSize;
-
-  PlatformIgvmDataHobs ();
+  ASSERT (FALSE);
 }
 
 /**
@@ -304,11 +270,6 @@ PlatformMiscInitialization (
       Ops->MiscInit (PlatformInfoHob);
     }
 
-    return;
-  }
-
-  if (PlatformInfoHob->HostBridgeDevId == CLOUDHV_DEVICE_ID) {
-    DEBUG ((DEBUG_INFO, "%a: Cloud Hypervisor is done.\n", __func__));
     return;
   }
 

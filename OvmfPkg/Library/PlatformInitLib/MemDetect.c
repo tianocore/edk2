@@ -15,8 +15,6 @@ Module Name:
 //
 #include <IndustryStandard/E820.h>
 #include <IndustryStandard/Q35MchIch9.h>
-#include <IndustryStandard/CloudHv.h>
-#include <IndustryStandard/Xen/arch-x86/hvm/start_info.h>
 #include <PiPei.h>
 #include <Register/Intel/SmramSaveStateMap.h>
 
@@ -70,12 +68,6 @@ PlatformQemuUc32BaseInitialization (
     return;
   }
 
-  if (PlatformInfoHob->HostBridgeDevId == CLOUDHV_DEVICE_ID) {
-    PlatformInfoHob->Uc32Size = CLOUDHV_MMIO_HOLE_SIZE;
-    PlatformInfoHob->Uc32Base = CLOUDHV_MMIO_HOLE_ADDRESS;
-    return;
-  }
-
   ASSERT (FALSE);
 }
 
@@ -113,7 +105,6 @@ PlatformScanE820Tdx (
   Store first address not used by e820 RAM entries in
   PlatformInfoHob->FirstNonAddress
 **/
-STATIC
 VOID
 PlatformGetFirstNonAddressCB (
   IN     EFI_E820_ENTRY64       *E820Entry,
@@ -276,67 +267,6 @@ PlatformReservationConflictCB (
 }
 
 /**
-  Returns PVH memmap
-  @param Entries      Pointer to PVH memmap
-  @param Count        Number of entries
-  @return EFI_STATUS
-**/
-EFI_STATUS
-GetPvhMemmapEntries (
-  struct hvm_memmap_table_entry  **Entries,
-  UINT32                         *Count
-  )
-{
-  UINT32                 *PVHResetVectorData;
-  struct hvm_start_info  *pvh_start_info;
-
-  PVHResetVectorData = (VOID *)(UINTN)PcdGet32 (PcdXenPvhStartOfDayStructPtr);
-  if (PVHResetVectorData == 0) {
-    return EFI_NOT_FOUND;
-  }
-
-  pvh_start_info = (struct hvm_start_info *)(UINTN)PVHResetVectorData[0];
-
-  *Entries = (struct hvm_memmap_table_entry *)(UINTN)pvh_start_info->memmap_paddr;
-  *Count   = pvh_start_info->memmap_entries;
-
-  return EFI_SUCCESS;
-}
-
-STATIC
-EFI_STATUS
-PlatformScanE820Pvh (
-  IN      E820_SCAN_CALLBACK     Callback,
-  IN OUT  EFI_HOB_PLATFORM_INFO  *PlatformInfoHob
-  )
-{
-  struct hvm_memmap_table_entry  *Memmap;
-  UINT32                         MemmapEntriesCount;
-  struct hvm_memmap_table_entry  *Entry;
-  EFI_E820_ENTRY64               E820Entry;
-  EFI_STATUS                     Status;
-  UINT32                         Loop;
-
-  Status = GetPvhMemmapEntries (&Memmap, &MemmapEntriesCount);
-  if (EFI_ERROR (Status)) {
-    return Status;
-  }
-
-  for (Loop = 0; Loop < MemmapEntriesCount; Loop++) {
-    Entry = Memmap + Loop;
-
-    if (Entry->type == XEN_HVM_MEMMAP_TYPE_RAM) {
-      E820Entry.BaseAddr = Entry->addr;
-      E820Entry.Length   = Entry->size;
-      E820Entry.Type     = Entry->type;
-      Callback (&E820Entry, PlatformInfoHob);
-    }
-  }
-
-  return EFI_SUCCESS;
-}
-
-/**
   Iterate over the entries in QEMU's fw_cfg E820 RAM map, call the
   passed callback for each entry.
 
@@ -354,7 +284,6 @@ PlatformScanE820Pvh (
   @return                          Error codes from QemuFwCfgFindFile(). No RAM
                                    entry was processed.
 **/
-STATIC
 EFI_STATUS
 PlatformScanE820 (
   IN      E820_SCAN_CALLBACK     Callback,
@@ -375,10 +304,6 @@ PlatformScanE820 (
   Ops = PlatformGetInitOps (PlatformInfoHob);
   if ((Ops != NULL) && (Ops->ScanE820 != NULL)) {
     return Ops->ScanE820 (Callback, PlatformInfoHob);
-  }
-
-  if (PlatformInfoHob->HostBridgeDevId == CLOUDHV_DEVICE_ID) {
-    return PlatformScanE820Pvh (Callback, PlatformInfoHob);
   }
 
   if (TdIsEnabled ()) {
@@ -433,9 +358,9 @@ PlatformGetSystemMemorySizeBelow4gb (
   PlatformInfoHob->LowMemory = (UINT32)(((UINTN)((Cmos0x35 << 8) + Cmos0x34) << 16) + SIZE_16MB);
 }
 
-STATIC
 UINT64
 PlatformGetSystemMemorySizeAbove4gb (
+  VOID
   )
 {
   UINT32  Size;
@@ -1021,18 +946,6 @@ PlatformAddressWidthInitialization (
   if (PlatformInfoHob->HostBridgeDevId == 0xffff /* microvm */) {
     PlatformAddressWidthFromCpuid (PlatformInfoHob, FALSE);
     return;
-  } else if (PlatformInfoHob->HostBridgeDevId == CLOUDHV_DEVICE_ID) {
-    PlatformInfoHob->FirstNonAddress = BASE_4GB;
-    Status                           = PlatformScanE820 (PlatformGetFirstNonAddressCB, PlatformInfoHob);
-    if (EFI_ERROR (Status)) {
-      PlatformInfoHob->FirstNonAddress = BASE_4GB + PlatformGetSystemMemorySizeAbove4gb ();
-    }
-
-    PlatformInfoHob->PcdPciMmio64Base = PlatformInfoHob->FirstNonAddress;
-    PlatformAddressWidthFromCpuid (PlatformInfoHob, FALSE);
-    PlatformInfoHob->PcdPciMmio64Size = PlatformInfoHob->FirstNonAddress - PlatformInfoHob->PcdPciMmio64Base;
-
-    return;
   }
 
   //
@@ -1286,7 +1199,7 @@ PlatformQemuInitializeRam (
   // rounding is needed, so LowMemory and Uc32Base will be identical.
   //
   Ops     = PlatformGetInitOps (PlatformInfoHob);
-  UseMtrr = (Ops != NULL) ? Ops->UseMtrr : (PlatformInfoHob->HostBridgeDevId != CLOUDHV_DEVICE_ID);
+  UseMtrr = (Ops != NULL) ? Ops->UseMtrr : TRUE;
   if (IsMtrrSupported () && UseMtrr) {
     MtrrGetAllMtrrs (&MtrrSettings);
 

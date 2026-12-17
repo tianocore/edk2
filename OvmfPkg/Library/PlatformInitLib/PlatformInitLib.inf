@@ -23,6 +23,7 @@
 #
 
 [Sources]
+  CloudHv.c
   Cmos.c
   Igvm.c
   MemDetect.c

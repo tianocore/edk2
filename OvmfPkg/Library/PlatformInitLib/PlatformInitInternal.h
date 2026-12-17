@@ -49,3 +49,28 @@ PlatformGetInitOps (
 
 extern CONST PLATFORM_INIT_OPS  mQemuI440fxOps;
 extern CONST PLATFORM_INIT_OPS  mQemuQ35Ops;
+extern CONST PLATFORM_INIT_OPS  mCloudHvOps;
+
+EFI_STATUS
+PlatformScanE820 (
+  IN     E820_SCAN_CALLBACK     Callback,
+  IN OUT EFI_HOB_PLATFORM_INFO  *PlatformInfoHob
+  );
+
+VOID
+PlatformGetFirstNonAddressCB (
+  IN     EFI_E820_ENTRY64       *E820Entry,
+  IN OUT EFI_HOB_PLATFORM_INFO  *PlatformInfoHob
+  );
+
+UINT64
+PlatformGetSystemMemorySizeAbove4gb (
+  VOID
+  );
+
+VOID
+EFIAPI
+PlatformAddressWidthFromCpuid (
+  IN OUT EFI_HOB_PLATFORM_INFO  *PlatformInfoHob,
+  IN     BOOLEAN                QemuQuirk
+  );
