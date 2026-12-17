@@ -19,8 +19,6 @@
 #define RTMR_COUNT            4
 #define TD_EXTEND_BUFFER_LEN  (64 + 48)
 
-UINT8  mExtendBuffer[TD_EXTEND_BUFFER_LEN];
-
 /**
   This function extends one of the RTMR measurement register
   in TDCS with the provided extension data in memory.
@@ -45,6 +43,7 @@ TdExtendRtmr (
 {
   EFI_STATUS  Status;
   UINT64      TdCallStatus;
+  UINT8       ExtendBufferRaw[TD_EXTEND_BUFFER_LEN];
   UINT8       *ExtendBuffer;
 
   Status = EFI_SUCCESS;
@@ -60,7 +59,7 @@ TdExtendRtmr (
   // TD.RTMR.EXTEND requires 64B-aligned guest physical address of
   // 48B-extension data. We use ALIGN_POINTER(Pointer, 64) to get
   // the 64B-aligned guest physical address.
-  ExtendBuffer = ALIGN_POINTER (mExtendBuffer, 64);
+  ExtendBuffer = ALIGN_POINTER (ExtendBufferRaw, 64);
   ASSERT (((UINTN)ExtendBuffer & 0x3f) == 0);
 
   ZeroMem (ExtendBuffer, SHA384_DIGEST_SIZE);
