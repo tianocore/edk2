@@ -1,0 +1,24 @@
+## @file
+# RISC-V platform declarations used by the Standalone MM port.
+# Copyright (c) 2026, American Megatrends International LLC.
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  DEC_SPECIFICATION = 0x0001001A
+  PACKAGE_NAME      = RiscVPkg
+  PACKAGE_GUID      = 317F5C22-6D78-41DB-BBED-01B1DDCDA1C4
+  PACKAGE_VERSION   = 1.0
+
+[Includes]
+  Include
+
+[LibraryClasses]
+  MmRiscvMpxyLib|Include/Library/MmRiscvMpxyLib.h
+
+[Guids]
+  gMmHestGetErrorSourceInfoGuid = { 0x7d602951, 0x678e, 0x4cc4, { 0x98, 0xd9, 0xe3, 0x76, 0x04, 0xf6, 0x93, 0x0d } }
+
+[Protocols]
+  gEdkiiPiMmCpuDriverEpProtocolGuid = { 0x71375231, 0x33ff, 0x400e, { 0xa9, 0x23, 0x06, 0x9f, 0xbb, 0xa8, 0x02, 0x94 } }
+  gRiscVPlatformInfoProtocolGuid = { 0xc5a6e0fb, 0xcccb, 0x47ad, { 0xbd, 0x88, 0x5d, 0x33, 0x3d, 0x2b, 0x9b, 0xce } }

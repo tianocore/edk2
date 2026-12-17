@@ -1,0 +1,36 @@
+## @file
+# Instance of HOB Library for the RISC-V Standalone MM Core.
+#
+# Owns gHobList and initializes it in HobConstructor before MM Core entry.
+# Reuses the common Standalone MM HOB traversal implementation.
+#
+# Copyright (c) 2007 - 2014, Intel Corporation. All rights reserved.<BR>
+# Copyright (c) 2016 - 2024, Arm Limited. All rights reserved.<BR>
+# Copyright (c) 2026, American Megatrends International LLC. All rights reserved.<BR>
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION                    = 0x0001001A
+  BASE_NAME                      = HobLib
+  FILE_GUID                      = CF56EF2C-68D8-4BD5-9A8B-8A7BFCFF751C
+  MODULE_TYPE                    = MM_CORE_STANDALONE
+  VERSION_STRING                 = 1.0
+  PI_SPECIFICATION_VERSION       = 0x00010032
+  LIBRARY_CLASS                  = HobLib|MM_CORE_STANDALONE
+
+#
+#  VALID_ARCHITECTURES           = RISCV64
+#
+[Sources.RISCV64]
+  ../../../StandaloneMmPkg/Library/StandaloneMmCoreHobLib/Common.c
+  RiscV64/StandaloneMmCoreHobLibInternal.c
+  RiscV64/StandaloneMmCoreHobLib.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  StandaloneMmPkg/StandaloneMmPkg.dec
+
+[LibraryClasses]
+  BaseMemoryLib
+  DebugLib
