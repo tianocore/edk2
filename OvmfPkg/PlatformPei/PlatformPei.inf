@@ -46,7 +46,6 @@
 
 [Guids]
   gEfiMemoryTypeInformationGuid
-  gFdtHobGuid
   gUefiOvmfPkgPlatformInfoGuid
   gGhcbApicIdsGuid
   gTcg800155PlatformIdEventHobGuid              ## SOMETIMES_PRODUCES

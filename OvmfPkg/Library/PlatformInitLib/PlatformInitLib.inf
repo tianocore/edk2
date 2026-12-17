@@ -27,6 +27,7 @@
   Cmos.c
   Igvm.c
   MemDetect.c
+  Microvm.c
   Platform.c
   PlatformInitInternal.h
   Qemu.c
@@ -47,6 +48,7 @@
 
 [LibraryClasses]
   BaseLib
+  BaseMemoryLib
   DebugLib
   IoLib
   HobLib
@@ -65,6 +67,7 @@
   gEfiSmmSmramMemoryGuid
   gEfiAcpiVariableGuid
   gEfiIgvmDataHobGuid
+  gFdtHobGuid
 
 [Pcd]
   gEfiMdePkgTokenSpaceGuid.PcdPciExpressBaseAddress

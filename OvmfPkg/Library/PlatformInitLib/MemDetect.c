@@ -64,10 +64,6 @@ PlatformQemuUc32BaseInitialization (
     return;
   }
 
-  if (PlatformInfoHob->HostBridgeDevId == 0xffff /* microvm */) {
-    return;
-  }
-
   ASSERT (FALSE);
 }
 
@@ -943,11 +939,6 @@ PlatformAddressWidthInitialization (
     return;
   }
 
-  if (PlatformInfoHob->HostBridgeDevId == 0xffff /* microvm */) {
-    PlatformAddressWidthFromCpuid (PlatformInfoHob, FALSE);
-    return;
-  }
-
   //
   // First scan host-provided hardware information to assess if the address
   // space is already known. If so, guest must use those values.
@@ -1199,7 +1190,7 @@ PlatformQemuInitializeRam (
   // rounding is needed, so LowMemory and Uc32Base will be identical.
   //
   Ops     = PlatformGetInitOps (PlatformInfoHob);
-  UseMtrr = (Ops != NULL) ? Ops->UseMtrr : TRUE;
+  UseMtrr = (Ops != NULL) && Ops->UseMtrr;
   if (IsMtrrSupported () && UseMtrr) {
     MtrrGetAllMtrrs (&MtrrSettings);
 

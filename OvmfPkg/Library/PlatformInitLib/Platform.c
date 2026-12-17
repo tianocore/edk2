@@ -20,10 +20,7 @@
 #include <Library/DebugLib.h>
 #include <Library/HobLib.h>
 #include <Library/IoLib.h>
-#include <IndustryStandard/I440FxPiix4.h>
-#include <IndustryStandard/Microvm.h>
 #include <IndustryStandard/Pci22.h>
-#include <IndustryStandard/Q35MchIch9.h>
 #include <IndustryStandard/QemuCpuHotplug.h>
 #include <Library/MemoryAllocationLib.h>
 #include <Library/QemuFwCfgLib.h>
@@ -177,6 +174,8 @@ PlatformGetInitOps (
       return &mQemuI440fxOps;
     case OvmfPlatformQemuQ35:
       return &mQemuQ35Ops;
+    case OvmfPlatformQemuMicrovm:
+      return &mMicrovmOps;
     case OvmfPlatformCloudHv:
       return &mCloudHvOps;
     default:
@@ -216,13 +215,6 @@ PlatformMemMapInitialization (
   if ((Ops != NULL) && (Ops->MemMapInit != NULL)) {
     Ops->MemMapInit (PlatformInfoHob);
     PlatformIgvmDataHobs ();
-    return;
-  }
-
-  if (PlatformInfoHob->HostBridgeDevId == 0xffff /* microvm */) {
-    PlatformAddIoMemoryBaseSizeHob (MICROVM_GED_MMIO_BASE, SIZE_4KB);
-    PlatformAddIoMemoryBaseSizeHob (0xFEC00000, SIZE_4KB); /* ioapic #1 */
-    PlatformAddIoMemoryBaseSizeHob (0xFEC10000, SIZE_4KB); /* ioapic #2 */
     return;
   }
 

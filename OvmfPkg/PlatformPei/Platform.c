@@ -31,11 +31,8 @@
 #include <Library/QemuFwCfgSimpleParserLib.h>
 #include <Library/ResourcePublicationLib.h>
 #include <Ppi/MasterBootMode.h>
-#include <IndustryStandard/I440FxPiix4.h>
-#include <IndustryStandard/Microvm.h>
 #include <IndustryStandard/Pci22.h>
 #include <IndustryStandard/Q35MchIch9.h>
-#include <IndustryStandard/QemuCpuHotplug.h>
 #include <Library/MemEncryptSevLib.h>
 #include <OvmfPlatforms.h>
 #include <Library/TdxHelperLib.h>
@@ -60,19 +57,19 @@ MemMapInitialization (
 
   PlatformMemMapInitialization (PlatformInfoHob);
 
-  if (PlatformInfoHob->HostBridgeDevId == 0xffff /* microvm */) {
-    return;
+  if (PlatformInfoHob->PcdPciMmio32Size != 0) {
+    PcdStatus = PcdSet64S (PcdPciMmio32Base, PlatformInfoHob->PcdPciMmio32Base);
+    ASSERT_RETURN_ERROR (PcdStatus);
+    PcdStatus = PcdSet64S (PcdPciMmio32Size, PlatformInfoHob->PcdPciMmio32Size);
+    ASSERT_RETURN_ERROR (PcdStatus);
   }
 
-  PcdStatus = PcdSet64S (PcdPciMmio32Base, PlatformInfoHob->PcdPciMmio32Base);
-  ASSERT_RETURN_ERROR (PcdStatus);
-  PcdStatus = PcdSet64S (PcdPciMmio32Size, PlatformInfoHob->PcdPciMmio32Size);
-  ASSERT_RETURN_ERROR (PcdStatus);
-
-  PcdStatus = PcdSet64S (PcdPciIoBase, PlatformInfoHob->PcdPciIoBase);
-  ASSERT_RETURN_ERROR (PcdStatus);
-  PcdStatus = PcdSet64S (PcdPciIoSize, PlatformInfoHob->PcdPciIoSize);
-  ASSERT_RETURN_ERROR (PcdStatus);
+  if (PlatformInfoHob->PcdPciIoSize != 0) {
+    PcdStatus = PcdSet64S (PcdPciIoBase, PlatformInfoHob->PcdPciIoBase);
+    ASSERT_RETURN_ERROR (PcdStatus);
+    PcdStatus = PcdSet64S (PcdPciIoSize, PlatformInfoHob->PcdPciIoSize);
+    ASSERT_RETURN_ERROR (PcdStatus);
+  }
 }
 
 STATIC
@@ -88,99 +85,6 @@ NoexecDxeInitialization (
     Status = PcdSetBoolS (PcdSetNxForStack, PlatformInfoHob->PcdSetNxForStack);
     ASSERT_RETURN_ERROR (Status);
   }
-}
-
-static const UINT8  EmptyFdt[] = {
-  0xd0, 0x0d, 0xfe, 0xed, 0x00, 0x00, 0x00, 0x48,
-  0x00, 0x00, 0x00, 0x38, 0x00, 0x00, 0x00, 0x48,
-  0x00, 0x00, 0x00, 0x28, 0x00, 0x00, 0x00, 0x11,
-  0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10,
-  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-  0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00,
-  0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x09,
-};
-
-VOID
-MicrovmInitialization (
-  VOID
-  )
-{
-  FIRMWARE_CONFIG_ITEM  FdtItem;
-  UINTN                 FdtSize;
-  UINTN                 FdtPages;
-  EFI_STATUS            Status;
-  UINT64                *FdtHobData;
-  VOID                  *NewBase;
-
-  Status = QemuFwCfgFindFile ("etc/fdt", &FdtItem, &FdtSize);
-  if (EFI_ERROR (Status)) {
-    DEBUG ((DEBUG_INFO, "%a: no etc/fdt found in fw_cfg, using dummy\n", __func__));
-    FdtItem = 0;
-    FdtSize = sizeof (EmptyFdt);
-  }
-
-  FdtPages = EFI_SIZE_TO_PAGES (FdtSize);
-  NewBase  = AllocatePages (FdtPages);
-  if (NewBase == NULL) {
-    DEBUG ((DEBUG_INFO, "%a: AllocatePages failed\n", __func__));
-    return;
-  }
-
-  if (FdtItem) {
-    QemuFwCfgSelectItem (FdtItem);
-    QemuFwCfgReadBytes (FdtSize, NewBase);
-  } else {
-    CopyMem (NewBase, EmptyFdt, FdtSize);
-  }
-
-  FdtHobData = BuildGuidHob (&gFdtHobGuid, sizeof (*FdtHobData));
-  if (FdtHobData == NULL) {
-    DEBUG ((DEBUG_INFO, "%a: BuildGuidHob failed\n", __func__));
-    return;
-  }
-
-  DEBUG ((
-    DEBUG_INFO,
-    "%a: fdt at 0x%x (size %d)\n",
-    __func__,
-    NewBase,
-    FdtSize
-    ));
-  *FdtHobData = (UINTN)NewBase;
-}
-
-VOID
-MiscInitializationForMicrovm (
-  IN EFI_HOB_PLATFORM_INFO  *PlatformInfoHob
-  )
-{
-  RETURN_STATUS  PcdStatus;
-
-  ASSERT (PlatformInfoHob->HostBridgeDevId == 0xffff);
-
-  DEBUG ((DEBUG_INFO, "%a: microvm\n", __func__));
-  //
-  // Disable A20 Mask
-  //
-  IoOr8 (0x92, BIT1);
-
-  //
-  // Build the CPU HOB with guest RAM size dependent address width and 16-bits
-  // of IO space. (Side note: unlike other HOBs, the CPU HOB is needed during
-  // S3 resume as well, so we build it unconditionally.)
-  //
-  BuildCpuHob (PlatformInfoHob->PhysMemAddressWidth, 16);
-
-  MicrovmInitialization ();
-  PcdStatus = PcdSet16S (
-                PcdOvmfHostBridgePciDevId,
-                MICROVM_PSEUDO_DEVICE_ID
-                );
-  ASSERT_RETURN_ERROR (PcdStatus);
-  PcdStatus = PcdSet32S (PcdOvmfPlatformId, PlatformInfoHob->PlatformId);
-  ASSERT_RETURN_ERROR (PcdStatus);
 }
 
 VOID
@@ -318,12 +222,8 @@ CompleteInitialization (
 
   InstallClearCacheCallback ();
   AmdSevInitialize (PlatformInfoHob);
-  if (PlatformInfoHob->HostBridgeDevId == 0xffff) {
-    MiscInitializationForMicrovm (PlatformInfoHob);
-  } else {
-    MiscInitialization (PlatformInfoHob);
-    PlatformIdInitialization (PeiServices);
-  }
+  MiscInitialization (PlatformInfoHob);
+  PlatformIdInitialization (PeiServices);
 
   IntelTdxInitialize ();
   InstallFeatureControlCallback (PlatformInfoHob);
