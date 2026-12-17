@@ -1,4 +1,5 @@
 /** @file
+  Installs the Standalone MM configuration and CPU entry point protocols.
 
   Copyright (c) 2008 - 2009, Apple Inc. All rights reserved.<BR>
   Copyright (c) 2016 HP Development Company, L.P.
@@ -39,21 +40,21 @@ EFI_MM_SYSTEM_TABLE  *gMmCpuSystemTable = NULL;
 //
 STATIC EFI_HANDLE  mMmCpuHandle = NULL;
 
-/** Entry point for the Standalone MM CPU driver.
+/**
+  Install the MM configuration and CPU entry point protocols.
 
-  @param  [in]  ImageHandle   Unused. Not actual image handle.
-  @param  [in]  SystemTable   Pointer to MM System table.
+  @param[in] ImageHandle  Handle of the driver image. Unused.
+  @param[in] SystemTable  MM system table supplied by the MM core.
 
-  @retval  EFI_SUCCESS            The function completed successfully.
-  @retval  EFI_INVALID_PARAMETER  Invalid parameter.
-  @retval  EFI_OUT_OF_RESOURCES   Out of resources.
-  @retval  EFI_NOT_FOUND          Failed to find the HOB for the CPU
-                                  driver endpoint descriptor.
+  @retval EFI_SUCCESS            Both protocols were installed.
+  @retval EFI_INVALID_PARAMETER  SystemTable is NULL.
+  @retval Others                 An MM protocol installation failed.
 **/
 EFI_STATUS
+EFIAPI
 StandaloneMmCpuInitialize (
-  IN EFI_HANDLE           ImageHandle,   // not actual imagehandle
-  IN EFI_MM_SYSTEM_TABLE  *SystemTable   // not actual systemtable
+  IN EFI_HANDLE           ImageHandle,
+  IN EFI_MM_SYSTEM_TABLE  *SystemTable
   )
 {
   EFI_STATUS  Status;
@@ -67,11 +68,11 @@ StandaloneMmCpuInitialize (
 
   // publish the MM config protocol so the MM core can register its entry point
   Status = gMmCpuSystemTable->MmInstallProtocolInterface (
-                    &mMmCpuHandle,
-                    &gEfiMmConfigurationProtocolGuid,
-                    EFI_NATIVE_INTERFACE,
-                    &mMmConfig
-                    );
+                                &mMmCpuHandle,
+                                &gEfiMmConfigurationProtocolGuid,
+                                EFI_NATIVE_INTERFACE,
+                                &mMmConfig
+                                );
   if (EFI_ERROR (Status)) {
     return Status;
   }
@@ -80,13 +81,17 @@ StandaloneMmCpuInitialize (
   // the entry point driver to be invoked upon receipt of an event in
   // DelegatedEventLoop.
   Status = gMmCpuSystemTable->MmInstallProtocolInterface (
-                    &mMmCpuHandle,
-                    &gEdkiiPiMmCpuDriverEpProtocolGuid,
-                    EFI_NATIVE_INTERFACE,
-                    &mPiMmCpuDriverEpProtocol
-                    );
+                                &mMmCpuHandle,
+                                &gEdkiiPiMmCpuDriverEpProtocolGuid,
+                                EFI_NATIVE_INTERFACE,
+                                &mPiMmCpuDriverEpProtocol
+                                );
   if (EFI_ERROR (Status)) {
-    gMmCpuSystemTable->MmUninstallProtocolInterface (mMmCpuHandle, &gEfiMmConfigurationProtocolGuid, &mMmConfig);
+    gMmCpuSystemTable->MmUninstallProtocolInterface (
+                         mMmCpuHandle,
+                         &gEfiMmConfigurationProtocolGuid,
+                         &mMmConfig
+                         );
     return Status;
   }
 

@@ -196,14 +196,15 @@ MmCommunicationCommon (
   EFI_MM_COMMUNICATE_HEADER_V3  *CommunicateHeaderV3;
   RPMI_MM_COMMUNICATE_REQUEST   CommunicateArgs;
   RPMI_MM_COMMUNICATE_RESPONSE  CommunicateResp;
-  UINT8                        MpxyResponse[MPXY_SHMEM_SIZE];
-  EFI_STATUS                   Status;
-  UINTN                        BufferSize;
-  UINTN                        CallerCapacity;
-  UINTN                        HeaderSize;
-  UINTN                        *MessageSize;
-  UINTN                        MmRespLen;
-  BOOLEAN                      IsV3;
+  UINT8                         MpxyResponse[MPXY_SHMEM_SIZE];
+  EFI_STATUS                    Status;
+  UINTN                         BufferSize;
+  UINTN                         ReturnBufferSize;
+  UINTN                         CallerCapacity;
+  UINTN                         HeaderSize;
+  UINTN                         *MessageSize;
+  UINTN                         MmRespLen;
+  BOOLEAN                       IsV3;
 
   if ((CommBufferVirtual == NULL) || (CommBufferPhysical == NULL)) {
     return EFI_INVALID_PARAMETER;
@@ -221,7 +222,7 @@ MmCommunicationCommon (
   }
 
   CommunicateHeader = CommBufferVirtual;
-  IsV3 = CompareGuid (&CommunicateHeader->HeaderGuid, &gEfiMmCommunicateHeaderV3Guid);
+  IsV3              = CompareGuid (&CommunicateHeader->HeaderGuid, &gEfiMmCommunicateHeaderV3Guid);
   if (IsV3) {
     HeaderSize = sizeof (EFI_MM_COMMUNICATE_HEADER_V3);
     if ((CommSize != NULL) && (*CommSize < HeaderSize)) {
@@ -258,22 +259,22 @@ MmCommunicationCommon (
 
   // The local MM backend reserves page zero for the shared Core status.
   // RPMI offsets describe the actual payload and the available output window.
-  CommunicateArgs.IpDataOffset = EFI_PAGE_SIZE;
-  CommunicateArgs.IpDataSize   = (UINT32)BufferSize;
-  CommunicateArgs.OpDataOffset = EFI_PAGE_SIZE;
-  CommunicateArgs.OpDataSize   = (UINT32)mNsCommBuffMemRegion.Length;
-  MmRespLen                              = 0;
+  CommunicateArgs.IpDataOffset            = EFI_PAGE_SIZE;
+  CommunicateArgs.IpDataSize              = (UINT32)BufferSize;
+  CommunicateArgs.OpDataOffset            = EFI_PAGE_SIZE;
+  CommunicateArgs.OpDataSize              = (UINT32)mNsCommBuffMemRegion.Length;
+  MmRespLen                               = 0;
   mCommunicationStatus->ReturnStatus      = EFI_NOT_READY;
   mCommunicationStatus->ReturnBufferSize  = 0;
   mCommunicationStatus->IsCommBufferValid = TRUE;
-  Status = SbiMpxySendMessage (
-             mMmMpxyChannelId,
-             RPMI_MM_COMMUNICATE,
-             &CommunicateArgs,
-             sizeof (CommunicateArgs),
-             MpxyResponse,
-             &MmRespLen
-             );
+  Status                                  = SbiMpxySendMessage (
+                                              mMmMpxyChannelId,
+                                              RPMI_MM_COMMUNICATE,
+                                              &CommunicateArgs,
+                                              sizeof (CommunicateArgs),
+                                              MpxyResponse,
+                                              &MmRespLen
+                                              );
 
   mCommunicationStatus->IsCommBufferValid = FALSE;
   if (EFI_ERROR (Status)) {
@@ -285,9 +286,10 @@ MmCommunicationCommon (
   }
 
   CopyMem (&CommunicateResp, MpxyResponse, sizeof (CommunicateResp));
+  ReturnBufferSize = mCommunicationStatus->ReturnBufferSize;
   if ((CommunicateResp.Status != RPMI_STATUS_SUCCESS) ||
-      (CommunicateResp.RetDataSize > CommunicateArgs.OpDataSize) ||
-      (CommunicateResp.RetDataSize != mCommunicationStatus->ReturnBufferSize))
+      (ReturnBufferSize > CommunicateArgs.OpDataSize) ||
+      (CommunicateResp.RetDataSize != ReturnBufferSize))
   {
     return EFI_DEVICE_ERROR;
   }
@@ -310,6 +312,26 @@ MmCommunicationCommon (
       return EFI_DEVICE_ERROR;
   }
 
+  if (ReturnBufferSize > CallerCapacity) {
+    if (CommSize != NULL) {
+      *CommSize = ReturnBufferSize;
+    }
+
+    return EFI_BAD_BUFFER_SIZE;
+  }
+
+  if (ReturnBufferSize == 0) {
+    if (CommSize != NULL) {
+      *CommSize = 0;
+    }
+
+    return EFI_SUCCESS;
+  }
+
+  if (ReturnBufferSize < HeaderSize) {
+    return EFI_COMPROMISED_DATA;
+  }
+
   CommunicateHeader = (VOID *)(UINTN)mNsCommBuffMemRegion.VirtualBase;
   if (IsV3 != CompareGuid (&CommunicateHeader->HeaderGuid, &gEfiMmCommunicateHeaderV3Guid)) {
     return EFI_COMPROMISED_DATA;
@@ -317,27 +339,23 @@ MmCommunicationCommon (
 
   if (IsV3) {
     CommunicateHeaderV3 = (VOID *)CommunicateHeader;
-    BufferSize          = CommunicateHeaderV3->BufferSize;
-    if ((BufferSize < HeaderSize) ||
-        (CommunicateHeaderV3->MessageSize > BufferSize - HeaderSize))
+    if ((CommunicateHeaderV3->BufferSize < ReturnBufferSize) ||
+        (CommunicateHeaderV3->BufferSize > CallerCapacity) ||
+        (CommunicateHeaderV3->MessageSize > CommunicateHeaderV3->BufferSize - HeaderSize))
     {
       return EFI_COMPROMISED_DATA;
     }
-  } else {
-    if (CommunicateHeader->MessageLength > MAX_UINTN - HeaderSize) {
-      return EFI_COMPROMISED_DATA;
-    }
-
-    BufferSize = HeaderSize + CommunicateHeader->MessageLength;
+  } else if (CommunicateHeader->MessageLength > CallerCapacity - HeaderSize) {
+    return EFI_COMPROMISED_DATA;
   }
 
-  if ((BufferSize > mNsCommBuffMemRegion.Length) || (BufferSize > CallerCapacity)) {
-    return EFI_BAD_BUFFER_SIZE;
+  CopyMem (CommBufferVirtual, CommunicateHeader, ReturnBufferSize);
+  if (!IsV3 || (ReturnBufferSize != BufferSize)) {
+    *MessageSize = ReturnBufferSize - HeaderSize;
   }
 
-  CopyMem (CommBufferVirtual, CommunicateHeader, BufferSize);
   if (CommSize != NULL) {
-    *CommSize = BufferSize;
+    *CommSize = ReturnBufferSize;
   }
 
   return EFI_SUCCESS;
@@ -347,9 +365,9 @@ EFI_STATUS
 EFIAPI
 MmCommunication2Communicate (
   IN CONST EFI_MM_COMMUNICATION2_PROTOCOL  *This,
-  IN OUT VOID                             *CommBufferPhysical,
-  IN OUT VOID                             *CommBufferVirtual,
-  IN OUT UINTN                            *CommSize OPTIONAL
+  IN OUT VOID                              *CommBufferPhysical,
+  IN OUT VOID                              *CommBufferVirtual,
+  IN OUT UINTN                             *CommSize OPTIONAL
   )
 {
   return MmCommunicationCommon (CommBufferPhysical, CommBufferVirtual, CommSize);
@@ -359,8 +377,8 @@ EFI_STATUS
 EFIAPI
 MmCommunication3Communicate (
   IN CONST EFI_MM_COMMUNICATION3_PROTOCOL  *This,
-  IN OUT VOID                             *CommBufferPhysical,
-  IN OUT VOID                             *CommBufferVirtual
+  IN OUT VOID                              *CommBufferPhysical,
+  IN OUT VOID                              *CommBufferVirtual
   )
 {
   return MmCommunicationCommon (CommBufferPhysical, CommBufferVirtual, NULL);
@@ -417,8 +435,8 @@ GetMmCompatibility (
   EFI_STATUS                       Status;
   UINT32                           MmVersion;
   UINT32                           Attributes[3];
-  RPMI_MM_GET_ATTRIBUTES_RESPONSE  MmVersionArgs = {0};
-  UINTN                            MmRespLen = 0;
+  RPMI_MM_GET_ATTRIBUTES_RESPONSE  MmVersionArgs = { 0 };
+  UINTN                            MmRespLen     = 0;
   UINT64                           MmShmemAddr;
   UINT8                            MpxyResponse[MPXY_SHMEM_SIZE];
 
@@ -518,9 +536,9 @@ GetMmCompatibility (
 
   mMmCommonBuffer = (MM_COMM_BUFFER *)MmShmemAddr;
 
-  mMmCommonBuffer->NumberOfPages           = EFI_SIZE_TO_PAGES (mNsCommBuffMemRegion.Length);
-  mMmCommonBuffer->PhysicalStart           = mNsCommBuffMemRegion.VirtualBase;
-  mMmCommonBuffer->Status                  = MmShmemAddr + sizeof (MM_COMM_BUFFER);
+  mMmCommonBuffer->NumberOfPages          = EFI_SIZE_TO_PAGES (mNsCommBuffMemRegion.Length);
+  mMmCommonBuffer->PhysicalStart          = mNsCommBuffMemRegion.VirtualBase;
+  mMmCommonBuffer->Status                 = MmShmemAddr + sizeof (MM_COMM_BUFFER);
   mCommunicationStatus                    = (MM_COMM_BUFFER_STATUS *)mMmCommonBuffer->Status;
   mCommunicationStatus->IsCommBufferValid = 0;
 
@@ -593,7 +611,7 @@ MmCommunication2Initialize (
   BOOLEAN                          AddedMemorySpace;
 
   AddedMemorySpace = FALSE;
-  Status = InitializeMmChannel ();
+  Status           = InitializeMmChannel ();
   if (EFI_ERROR (Status)) {
     return Status;
   }
@@ -618,7 +636,7 @@ MmCommunication2Initialize (
   // RISC-V's FDT reservation may already be in RAM GCD.
   CommBase   = mNsCommBuffMemRegion.PhysicalBase - EFI_PAGE_SIZE;
   CommLength = mNsCommBuffMemRegion.Length + EFI_PAGE_SIZE;
-  Status = gDS->GetMemorySpaceDescriptor (CommBase, &GcdDescriptor);
+  Status     = gDS->GetMemorySpaceDescriptor (CommBase, &GcdDescriptor);
   if (EFI_ERROR (Status) || (GcdDescriptor.GcdMemoryType == EfiGcdMemoryTypeNonExistent)) {
     Status = gDS->AddMemorySpace (EfiGcdMemoryTypeReserved, CommBase, CommLength, COMM_BUFFER_ATTRS);
     if (EFI_ERROR (Status)) {

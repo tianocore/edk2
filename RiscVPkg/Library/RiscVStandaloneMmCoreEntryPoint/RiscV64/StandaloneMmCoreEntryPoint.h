@@ -9,8 +9,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 
 **/
 
-#ifndef RISCV_STANDALONE_MM_CORE_ENTRY_POINT_H_
-#define RISCV_STANDALONE_MM_CORE_ENTRY_POINT_H_
+#pragma once
 
 #include <Uefi.h>
 #include <Library/PeCoffLib.h>
@@ -22,33 +21,43 @@ typedef struct {
   UINT32    Package;
   UINT32    Core;
   UINT32    Flags;
-} EFI_RISCV_SMM_CPU_INFO;
+} RISCV_SMM_CPU_INFO;
 
 typedef struct {
-  UINT64                    MmMemBase;
-  UINT64                    MmMemLimit;
-  UINT64                    MmImageBase;
-  UINT64                    MmStackBase; // Exclusive top of the downward-growing stack.
-  UINT64                    MmHeapBase;
-  UINT64                    MmNsCommBufBase;
-  UINT64                    MmImageSize;
-  UINT64                    MmPcpuStackSize;
-  UINT64                    MmHeapSize;
-  UINT64                    MmNsCommBufSize;
-  UINT32                    NumMmMemRegions;
-  UINT32                    NumCpus;
-  UINT32                    MpxyChannelId;
-  EFI_RISCV_SMM_CPU_INFO    CpuInfo;
-} EFI_RISCV_SMM_PAYLOAD_INFO;
+  UINT64                MmMemBase;
+  UINT64                MmMemLimit;
+  UINT64                MmImageBase;
+  UINT64                MmStackBase;     // Exclusive top of the downward-growing stack.
+  UINT64                MmHeapBase;
+  UINT64                MmNsCommBufBase;
+  UINT64                MmImageSize;
+  UINT64                MmPcpuStackSize;
+  UINT64                MmHeapSize;
+  UINT64                MmNsCommBufSize;
+  UINT32                NumMmMemRegions;
+  UINT32                NumCpus;
+  UINT32                MpxyChannelId;
+  RISCV_SMM_CPU_INFO    CpuInfo;
+} RISCV_SMM_PAYLOAD_INFO;
 
 #define BOOT_INFO_STACK_BASE_OFFSET  24   // Used in assembly
 #define CPU_INFO_FLAG_PRIMARY_CPU    0x00000001
-STATIC_ASSERT (BOOT_INFO_STACK_BASE_OFFSET == OFFSET_OF (EFI_RISCV_SMM_PAYLOAD_INFO, MmStackBase));
+STATIC_ASSERT (
+  BOOT_INFO_STACK_BASE_OFFSET == OFFSET_OF (RISCV_SMM_PAYLOAD_INFO, MmStackBase),
+  "Boot information stack offset must match the assembly entry point"
+  );
 
+/**
+  Build the Standalone MM HOB list from firmware boot information.
+
+  @param[in] PayloadBootInfo  Boot information supplied by privileged firmware.
+
+  @return The HOB list, or NULL if validation or HOB allocation fails.
+**/
 VOID *
 EFIAPI
 CreateHobListFromBootInfo (
-  IN       EFI_RISCV_SMM_PAYLOAD_INFO  *PayloadBootInfo
+  IN RISCV_SMM_PAYLOAD_INFO  *PayloadBootInfo
   );
 
 /**
@@ -67,13 +76,12 @@ CModuleEntryPoint (
 
 /**
 
-  @param  HobStart  Pointer to the beginning of the HOB List passed in from the PEI Phase.
+  Invoke the Standalone MM core entry point.
 
+  @param[in] HobStart  HOB list built from the firmware boot information.
 **/
 VOID
 EFIAPI
 ProcessModuleEntryPointList (
   IN VOID  *HobStart
   );
-
-#endif

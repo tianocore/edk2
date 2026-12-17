@@ -39,6 +39,7 @@
   BaseLib
   DebugLib
   HobLib
+  MemoryAllocationLib
   StackCheckLib
 
 [LibraryClasses.RISCV64]

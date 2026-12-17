@@ -22,7 +22,6 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 #include <Library/HobLib.h>
 #include <Library/BaseLib.h>
 #include <Library/BaseMemoryLib.h>
-#include <Library/SerialPortLib.h>
 #include <Guid/MmCommBuffer.h>
 
 extern EFI_HOB_HANDOFF_INFO_TABLE *
@@ -34,9 +33,7 @@ HobConstructor (
   );
 
 /**
-  Build communication buffer HOB.
-
-  @return  EFI_STATUS
+  Describe the non-secure MM communication buffer in a GUID HOB.
 
       +------------------------+
       |     Status             |
@@ -51,31 +48,18 @@ Page 0|    CommBuffer Struct   |
 Page 1|                        |
       +------------------------+
 
-  Steal one page from allocated MMCommBuffer and use it
-  for MM_COMM_BUFFER
-*/
+  The first page holds the buffer descriptor and communication status.
 
-/**
-  Build a communication buffer HOB for use by the MM environment.
+  @param[in] PayloadBootInfo  Boot information describing the shared buffer.
 
-  This function creates a GUIDed HOB that specifies the location and size of the
-  communication buffer shared between the MM environment and the Normal world.
-  Additionally, it initializes a buffer status structure to indicate readiness
-  for communication.
-
-  @param[in]  PayloadBootInfo  Pointer to the EFI_RISCV_SMM_PAYLOAD_INFO structure
-                               containing the base address and size of the non-secure
-                               communication buffer.
-
-  @retval EFI_SUCCESS           The HOB was created successfully.
-  @retval EFI_INVALID_PARAMETER The base address or size of the communication buffer
-                                 in PayloadBootInfo is zero.
-  @retval EFI_OUT_OF_RESOURCES  Failed to allocate memory for the HOB or buffer status.
+  @retval EFI_SUCCESS            The HOB was created.
+  @retval EFI_INVALID_PARAMETER  The buffer is missing or too small.
+  @retval EFI_OUT_OF_RESOURCES   The HOB could not be allocated.
 **/
 STATIC
 EFI_STATUS
 MmBuildCommBufferHob (
-  IN       EFI_RISCV_SMM_PAYLOAD_INFO  *PayloadBootInfo
+  IN RISCV_SMM_PAYLOAD_INFO  *PayloadBootInfo
   )
 {
   MM_COMM_BUFFER  *MmCommBuffer;
@@ -112,12 +96,12 @@ MmBuildCommBufferHob (
 STATIC
 VOID
 PopulateMpInformation (
-  IN OUT MP_INFORMATION_HOB_DATA     *MpInformationHobData,
-  IN     EFI_RISCV_SMM_PAYLOAD_INFO  *PayloadBootInfo
+  OUT MP_INFORMATION_HOB_DATA  *MpInformationHobData,
+  IN  RISCV_SMM_PAYLOAD_INFO   *PayloadBootInfo
   )
 {
   EFI_PROCESSOR_INFORMATION  *ProcInfoBuffer;
-  EFI_RISCV_SMM_CPU_INFO     *CpuInfo;
+  RISCV_SMM_CPU_INFO         *CpuInfo;
   UINT32                     Index;
   UINT32                     Flags;
 
@@ -133,7 +117,7 @@ PopulateMpInformation (
     ProcInfoBuffer[Index].Location.Thread  = 0;
 
     Flags = PROCESSOR_ENABLED_BIT | PROCESSOR_HEALTH_STATUS_BIT;
-    if (CpuInfo[Index].Flags & CPU_INFO_FLAG_PRIMARY_CPU) {
+    if ((CpuInfo[Index].Flags & CPU_INFO_FLAG_PRIMARY_CPU) != 0) {
       Flags |= PROCESSOR_AS_BSP_BIT;
     }
 
@@ -154,9 +138,9 @@ PopulateMpInformation (
 STATIC
 EFI_STATUS
 PopulateMmramRanges (
-  IN OUT EFI_MMRAM_DESCRIPTOR        *MmramRanges,
-  IN     EFI_RISCV_SMM_PAYLOAD_INFO  *PayloadBootInfo,
-  IN     EFI_HOB_HANDOFF_INFO_TABLE  *HobStart
+  OUT EFI_MMRAM_DESCRIPTOR        *MmramRanges,
+  IN  RISCV_SMM_PAYLOAD_INFO      *PayloadBootInfo,
+  IN  EFI_HOB_HANDOFF_INFO_TABLE  *HobStart
   )
 {
   if (PayloadBootInfo->NumMmMemRegions != 5) {
@@ -176,7 +160,7 @@ PopulateMmramRanges (
   MmramRanges[1].RegionState   = EFI_CACHEABLE | EFI_ALLOCATED;
 
   // CPU stacks
-  MmramRanges[2].PhysicalSize  = PayloadBootInfo->MmPcpuStackSize * PayloadBootInfo->NumCpus;
+  MmramRanges[2].PhysicalSize = PayloadBootInfo->MmPcpuStackSize * PayloadBootInfo->NumCpus;
   // BootInfo supplies the exclusive stack top, not the first byte of a stack.
   MmramRanges[2].PhysicalStart = PayloadBootInfo->MmStackBase - MmramRanges[2].PhysicalSize;
   MmramRanges[2].CpuStart      = MmramRanges[2].PhysicalStart;
@@ -198,16 +182,16 @@ PopulateMmramRanges (
 }
 
 /**
-  Creates and initializes a new HOB list using boot information passed by privileged firmware.
+  Build the Standalone MM HOB list from firmware boot information.
 
-  @param[in]      PayloadBootInfo       Boot information passed by privileged firmware
+  @param[in] PayloadBootInfo  Boot information supplied by privileged firmware.
 
-  @return Pointer to the created HOB list.
+  @return The HOB list, or NULL if validation or HOB allocation fails.
 **/
 VOID *
 EFIAPI
 CreateHobListFromBootInfo (
-  IN       EFI_RISCV_SMM_PAYLOAD_INFO  *PayloadBootInfo
+  IN RISCV_SMM_PAYLOAD_INFO  *PayloadBootInfo
   )
 {
   EFI_HOB_HANDOFF_INFO_TABLE      *HobStart;
@@ -219,7 +203,8 @@ CreateHobListFromBootInfo (
 
   // The transport currently supplies one inline CPU record. Validate the
   // RISC-V BootInfo before applying the Arm-derived HOB/core lifecycle.
-  if ((PayloadBootInfo == NULL) || (PayloadBootInfo->NumCpus != 1) ||
+  if ((PayloadBootInfo == NULL) ||
+      (PayloadBootInfo->NumCpus != 1) ||
       (PayloadBootInfo->NumMmMemRegions != 5) ||
       (PayloadBootInfo->MmMemBase >= PayloadBootInfo->MmMemLimit) ||
       (PayloadBootInfo->MmMemLimit > MAX_UINTN) ||

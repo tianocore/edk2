@@ -9,8 +9,7 @@
 
 **/
 
-#ifndef MM_CPU_DRIVER_H_
-#define MM_CPU_DRIVER_H_
+#pragma once
 
 #include <Protocol/MmCommunication2.h>
 #include <Protocol/MmConfiguration.h>
@@ -32,7 +31,7 @@ extern EFI_MM_CONFIGURATION_PROTOCOL  mMmConfig;
 
   @param  [in] EventId            The event Id.
   @param  [in] CpuNumber          The CPU number.
-  @param  [in] NsCommBufferAddr   Address of the NS common buffer. Optional
+  @param  [in] NsCommBufferAddr   Unused. The MM core uses the buffer HOB.
 
   @retval   EFI_SUCCESS             Success.
   @retval   EFI_INVALID_PARAMETER   A parameter was invalid.
@@ -45,7 +44,5 @@ EFIAPI
 PiMmStandaloneMmCpuDriverEntry (
   IN UINTN  EventId,
   IN UINTN  CpuNumber,
-  IN UINTN  NsCommBufferAddr // Optional parameter
+  IN UINTN  NsCommBufferAddr
   );
-
-#endif /* MM_CPU_DRIVER_H_ */

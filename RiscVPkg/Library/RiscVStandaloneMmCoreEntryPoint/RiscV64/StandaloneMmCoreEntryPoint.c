@@ -37,8 +37,9 @@ extern EFI_MM_SYSTEM_TABLE  gMmCoreMmst;
   @param[in] ChannelId           MPXY communication channel.
   @param[in] EventCompleteArgs   Pointer to the completion response structure.
 
-  @retval EFI_SUCCESS            Completion message successfully sent.
-  @retval EFI_ACCESS_DENIED      Communication failed.
+  @retval EFI_SUCCESS       The host acknowledged the completion.
+  @retval EFI_DEVICE_ERROR  The acknowledgement was invalid or unsuccessful.
+  @retval Others            The MPXY transport returned an error.
 **/
 EFI_STATUS
 EFIAPI
@@ -95,9 +96,9 @@ RetrieveReqFwdMessage (
   OUT RPMI_MM_REQFWD_RETRIEVE_RESPONSE  *pReqFwdResp
   )
 {
-  EFI_STATUS                        Status;
-  UINTN                             SmmRespLen;
-  RPMI_MM_REQFWD_RETRIEVE_REQUEST   ReqFwdCmd = {0};
+  EFI_STATUS                       Status;
+  UINTN                            SmmRespLen;
+  RPMI_MM_REQFWD_RETRIEVE_REQUEST  ReqFwdCmd = { 0 };
 
   if (pReqFwdResp == NULL) {
     return EFI_INVALID_PARAMETER;
@@ -133,24 +134,25 @@ RetrieveReqFwdMessage (
 /**
   Delegated MM event loop for processing forwarded messages.
 
-  @param[in] CpuNumber            Logical MM CPU index handling the request.
-  @param[in] ChannelId            MPXY communication channel.
-  @param[in] CompletionMessage    Pointer to completion message structure.
-  @param[in] CpuDriverEntryPoint  Function pointer to invoke MM service handler.
+  @param[in]     CpuNumber            Logical MM CPU index.
+  @param[in]     ChannelId            MPXY communication channel.
+  @param[in,out] CompletionMessage    Initial and subsequent completion data.
+  @param[in]     CpuDriverEntryPoint  CPU driver entry point for MM requests.
+  @param[in]     CommunicationStatus  Shared status updated by the MM core.
 **/
 STATIC
 VOID
 DelegatedEventLoop (
   IN UINTN                              CpuNumber,
   IN UINTN                              ChannelId,
-  IN RPMI_MM_COMMUNICATE_RESPONSE       *CompletionMessage,
+  IN OUT RPMI_MM_COMMUNICATE_RESPONSE   *CompletionMessage,
   IN EDKII_PI_MM_CPU_DRIVER_ENTRYPOINT  CpuDriverEntryPoint,
-  IN MM_COMM_BUFFER_STATUS             *CommunicationStatus
+  IN MM_COMM_BUFFER_STATUS              *CommunicationStatus
   )
 {
-  EFI_STATUS                         Status;
-  RPMI_MM_REQFWD_RETRIEVE_RESPONSE    ForwardedMsg;
-  UINTN                              ReturnBufferSize;
+  EFI_STATUS                        Status;
+  RPMI_MM_REQFWD_RETRIEVE_RESPONSE  ForwardedMsg;
+  UINTN                             ReturnBufferSize;
 
   Status = SendMMComplete (ChannelId, CompletionMessage);
   if (EFI_ERROR (Status)) {
@@ -199,7 +201,7 @@ CModuleEntryPoint (
   IN VOID    *PayloadInfoAddress
   )
 {
-  EFI_RISCV_SMM_PAYLOAD_INFO          *BootInfo;
+  RISCV_SMM_PAYLOAD_INFO              *BootInfo;
   VOID                                *HobStart;
   EFI_STATUS                          Status;
   RPMI_MM_COMMUNICATE_RESPONSE        *CompletionMessage;

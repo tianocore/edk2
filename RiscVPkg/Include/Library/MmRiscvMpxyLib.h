@@ -8,18 +8,35 @@
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
 
-#ifndef MM_RISCV_MPXY_LIB_H_
-#define MM_RISCV_MPXY_LIB_H_
+#pragma once
 
 #include <Uefi.h>
 
+/**
+  Allocate and register MPXY shared memory for the MM domain.
+
+  @retval EFI_SUCCESS           Shared memory is ready for use.
+  @retval EFI_BAD_BUFFER_SIZE   The required shared memory size is invalid.
+  @retval EFI_OUT_OF_RESOURCES  Shared memory could not be allocated.
+  @retval Others                An SBI operation failed.
+**/
 EFI_STATUS
 EFIAPI
 MmMpxyInitialize (
   VOID
   );
 
-/** Verify the RPMI protocol/version and service group of an MM-owned channel. **/
+/**
+  Verify the RPMI protocol and service group of an MM channel.
+
+  @param[in] ChannelId       MPXY channel owned by this MM domain.
+  @param[in] ServiceGroupId  Expected RPMI service group.
+
+  @retval EFI_SUCCESS      The channel supports the requested service group.
+  @retval EFI_NOT_READY    MPXY shared memory is not initialized.
+  @retval EFI_UNSUPPORTED  The channel attributes are incompatible.
+  @retval Others           An SBI operation failed.
+**/
 EFI_STATUS
 EFIAPI
 MmMpxyCheckRpmiChannel (
@@ -36,16 +53,20 @@ MmMpxyCheckRpmiChannel (
   @param[in]     MessageSize     Request size in bytes.
   @param[out]    Response        Response buffer.
   @param[in,out] ResponseSize    Buffer capacity on entry, actual size on return.
+
+  @retval EFI_SUCCESS            The response was copied to the caller.
+  @retval EFI_INVALID_PARAMETER  A required buffer or size pointer is NULL.
+  @retval EFI_NOT_READY          MPXY shared memory is not initialized.
+  @retval EFI_BAD_BUFFER_SIZE    The request or response does not fit.
+  @retval Others                 An SBI operation failed.
 **/
 EFI_STATUS
 EFIAPI
 MmMpxySendMessage (
-  IN UINTN      ChannelId,
-  IN UINTN      MessageId,
-  IN CONST VOID *Message OPTIONAL,
-  IN UINTN      MessageSize,
-  OUT VOID      *Response,
-  IN OUT UINTN  *ResponseSize
+  IN UINTN       ChannelId,
+  IN UINTN       MessageId,
+  IN CONST VOID  *Message OPTIONAL,
+  IN UINTN       MessageSize,
+  OUT VOID       *Response,
+  IN OUT UINTN   *ResponseSize
   );
-
-#endif

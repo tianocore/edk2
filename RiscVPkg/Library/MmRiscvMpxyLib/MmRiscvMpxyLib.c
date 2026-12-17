@@ -17,6 +17,14 @@
 STATIC VOID   *mMmShmem;
 STATIC UINTN  mMmShmemSize;
 
+/**
+  Allocate and register MPXY shared memory for the MM domain.
+
+  @retval EFI_SUCCESS           Shared memory is ready for use.
+  @retval EFI_BAD_BUFFER_SIZE   The required shared memory size is invalid.
+  @retval EFI_OUT_OF_RESOURCES  Shared memory could not be allocated.
+  @retval Others                An SBI operation failed.
+**/
 EFI_STATUS
 EFIAPI
 MmMpxyInitialize (
@@ -73,6 +81,17 @@ MmMpxyInitialize (
   return EFI_SUCCESS;
 }
 
+/**
+  Verify the RPMI protocol and service group of an MM channel.
+
+  @param[in] ChannelId       MPXY channel owned by this MM domain.
+  @param[in] ServiceGroupId  Expected RPMI service group.
+
+  @retval EFI_SUCCESS      The channel supports the requested service group.
+  @retval EFI_NOT_READY    MPXY shared memory is not initialized.
+  @retval EFI_UNSUPPORTED  The channel attributes are incompatible.
+  @retval Others           An SBI operation failed.
+**/
 EFI_STATUS
 EFIAPI
 MmMpxyCheckRpmiChannel (
@@ -87,7 +106,14 @@ MmMpxyCheckRpmiChannel (
     return EFI_NOT_READY;
   }
 
-  Ret = SbiCall (SBI_EXT_MPXY, SBI_EXT_MPXY_READ_ATTRS, 3, ChannelId, (UINTN)0, (UINTN)3);
+  Ret = SbiCall (
+          SBI_EXT_MPXY,
+          SBI_EXT_MPXY_READ_ATTRS,
+          3,
+          ChannelId,
+          (UINTN)0,
+          (UINTN)3
+          );
   if (Ret.Error != SBI_SUCCESS) {
     return TranslateError (Ret.Error);
   }
@@ -113,13 +139,31 @@ MmMpxyCheckRpmiChannel (
     return TranslateError (Ret.Error);
   }
 
-  if ((Attributes[0] != ServiceGroupId) || (RPMI_VERSION_MAJOR (Attributes[1]) != 1)) {
+  if ((Attributes[0] != ServiceGroupId) ||
+      (RPMI_VERSION_MAJOR (Attributes[1]) != 1))
+  {
     return EFI_UNSUPPORTED;
   }
 
   return EFI_SUCCESS;
 }
 
+/**
+  Send a request through the MM domain's MPXY shared memory.
+
+  @param[in]     ChannelId       MPXY channel owned by this MM domain.
+  @param[in]     MessageId       Service-specific message identifier.
+  @param[in]     Message         Request data, optional when MessageSize is zero.
+  @param[in]     MessageSize     Request size in bytes.
+  @param[out]    Response        Response buffer.
+  @param[in,out] ResponseSize    Buffer capacity on entry, actual size on return.
+
+  @retval EFI_SUCCESS            The response was copied to the caller.
+  @retval EFI_INVALID_PARAMETER  A required buffer or size pointer is NULL.
+  @retval EFI_NOT_READY          MPXY shared memory is not initialized.
+  @retval EFI_BAD_BUFFER_SIZE    The request or response does not fit.
+  @retval Others                 An SBI operation failed.
+**/
 EFI_STATUS
 EFIAPI
 MmMpxySendMessage (
@@ -134,7 +178,8 @@ MmMpxySendMessage (
   SBI_RET  Ret;
   UINTN    Capacity;
 
-  if ((Response == NULL) || (ResponseSize == NULL) ||
+  if ((Response == NULL) ||
+      (ResponseSize == NULL) ||
       ((MessageSize != 0) && (Message == NULL)))
   {
     return EFI_INVALID_PARAMETER;

@@ -17,8 +17,8 @@
 #include <Library/DebugLib.h>
 #include <Library/PeCoffExtraActionLib.h>
 
-#define GCC_ELF_SUFFIX        ".dll"
-#define GCC_ELF_SUFFIX_LENGTH (sizeof (GCC_ELF_SUFFIX) - 1)
+#define GCC_ELF_SUFFIX         ".dll"
+#define GCC_ELF_SUFFIX_LENGTH  (sizeof (GCC_ELF_SUFFIX) - 1)
 
 /**
   Reports a GDB add-symbol-file command for a relocated PE/COFF image.
@@ -94,16 +94,16 @@ PeCoffLoaderRelocateImageExtraAction (
 {
   ASSERT (ImageContext != NULL);
 
-#ifdef __GNUC__
+ #ifdef __GNUC__
   ReportGdbAddSymbolFile (ImageContext);
-#else
+ #else
   DEBUG ((
     DEBUG_LOAD | DEBUG_INFO,
     "Loading driver at 0x%p EntryPoint=0x%p\n",
     (VOID *)(UINTN)ImageContext->ImageAddress,
     (VOID *)(UINTN)ImageContext->EntryPoint
     ));
-#endif
+ #endif
 }
 
 /**
@@ -121,10 +121,10 @@ PeCoffLoaderUnloadImageExtraAction (
 
   ASSERT (ImageContext != NULL);
 
-#ifdef __GNUC__
+ #ifdef __GNUC__
   TextAddress = (UINTN)ImageContext->ImageAddress + ImageContext->SizeOfHeaders;
   DEBUG ((DEBUG_LOAD | DEBUG_INFO, "remove-symbol-file -a 0x%p\n", (VOID *)TextAddress));
-#else
+ #else
   DEBUG ((DEBUG_LOAD | DEBUG_INFO, "Unloading driver at 0x%p\n", (VOID *)(UINTN)ImageContext->ImageAddress));
-#endif
+ #endif
 }

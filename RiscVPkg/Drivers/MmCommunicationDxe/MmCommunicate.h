@@ -9,8 +9,7 @@
 
 **/
 
-#ifndef MM_COMMUNICATE_H_
-#define MM_COMMUNICATE_H_
+#pragma once
 
 #include <IndustryStandard/RiscVRpmiMm.h>
 
@@ -38,5 +37,3 @@ typedef struct {
   EFI_VIRTUAL_ADDRESS     VirtualBase;
   UINT64                  Length;
 } RISCV_SMM_MEM_REGION_DESCRIPTOR;
-
-#endif /* MM_COMMUNICATE_H_ */
