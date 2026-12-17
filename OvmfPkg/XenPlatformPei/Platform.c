@@ -263,6 +263,11 @@ MiscInitialization (
 
   PcdStatus = PcdSet32S (PcdOvmfPlatformId, OvmfPlatformXen);
   ASSERT_RETURN_ERROR (PcdStatus);
+  PcdStatus = PcdSetBoolS (
+                PcdOvmfPciExpressEnabled,
+                (BOOLEAN)(mHostBridgeDevId == INTEL_Q35_MCH_DEVICE_ID)
+                );
+  ASSERT_RETURN_ERROR (PcdStatus);
 
   //
   // Determine platform type and save Host Bridge DID to PCD

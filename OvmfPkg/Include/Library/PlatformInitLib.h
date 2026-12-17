@@ -73,6 +73,7 @@ typedef struct {
 
   BOOLEAN                  IgvmScanned;
   UINT32                   PlatformId;
+  BOOLEAN                  HasPciExpress;
 } EFI_HOB_PLATFORM_INFO;
 #pragma pack()
 

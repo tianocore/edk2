@@ -343,6 +343,7 @@ QemuQ35GetCpuHpBase (
 CONST PLATFORM_INIT_OPS  mQemuI440fxOps = {
   .Name             = "QEMU i440fx",
   .UseMtrr          = TRUE,
+  .HasPciExpress    = FALSE,
   .ScanE820         = NULL,
   .AddressWidthInit = NULL,
   .Uc32BaseInit     = QemuUc32BaseInit,
@@ -354,6 +355,7 @@ CONST PLATFORM_INIT_OPS  mQemuI440fxOps = {
 CONST PLATFORM_INIT_OPS  mQemuQ35Ops = {
   .Name             = "QEMU Q35",
   .UseMtrr          = TRUE,
+  .HasPciExpress    = TRUE,
   .ScanE820         = NULL,
   .AddressWidthInit = NULL,
   .Uc32BaseInit     = QemuUc32BaseInit,

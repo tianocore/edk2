@@ -33,6 +33,7 @@ UINTN
 typedef struct {
   CONST CHAR8                      *Name;
   BOOLEAN                          UseMtrr;
+  BOOLEAN                          HasPciExpress;
   PLATFORM_SCAN_E820_FUNC          ScanE820;
   PLATFORM_INIT_FUNC               AddressWidthInit;
   PLATFORM_INIT_FUNC               Uc32BaseInit;

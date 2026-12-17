@@ -175,6 +175,7 @@ CloudHvMiscInit (
 CONST PLATFORM_INIT_OPS  mCloudHvOps = {
   .Name             = "Cloud Hypervisor",
   .UseMtrr          = FALSE,
+  .HasPciExpress    = FALSE,
   .ScanE820         = CloudHvScanE820,
   .AddressWidthInit = CloudHvAddressWidthInit,
   .Uc32BaseInit     = CloudHvUc32BaseInit,

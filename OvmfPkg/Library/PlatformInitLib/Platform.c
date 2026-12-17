@@ -152,7 +152,8 @@ PlatformDetectPlatformId (
       break;
   }
 
-  Ops = PlatformGetInitOps (PlatformInfoHob);
+  Ops                            = PlatformGetInitOps (PlatformInfoHob);
+  PlatformInfoHob->HasPciExpress = (Ops != NULL) && Ops->HasPciExpress;
   DEBUG ((
     DEBUG_INFO,
     "%a: HostBridgeDevId=0x%04x PlatformId=%u (%a)\n",

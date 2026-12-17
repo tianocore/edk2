@@ -414,6 +414,10 @@
   ## OVMF_PLATFORM_ID identifying the detected VMM / board platform.
   #  See OvmfPkg/Include/OvmfPlatforms.h for enum values.
   gUefiOvmfPkgTokenSpaceGuid.PcdOvmfPlatformId|0|UINT32|0x82
+
+  ## TRUE if the platform provides a PCIe MMCONFIG (ECAM) window at
+  #  PcdPciExpressBaseAddress.
+  gUefiOvmfPkgTokenSpaceGuid.PcdOvmfPciExpressEnabled|FALSE|BOOLEAN|0x83
   gUefiOvmfPkgTokenSpaceGuid.PcdQemuSmbiosValidated|FALSE|BOOLEAN|0x21
 
   ## The IO port aperture shared by all PCI root bridges.

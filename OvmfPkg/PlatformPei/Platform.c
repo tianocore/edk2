@@ -100,6 +100,8 @@ MiscInitialization (
   ASSERT_RETURN_ERROR (PcdStatus);
   PcdStatus = PcdSet32S (PcdOvmfPlatformId, PlatformInfoHob->PlatformId);
   ASSERT_RETURN_ERROR (PcdStatus);
+  PcdStatus = PcdSetBoolS (PcdOvmfPciExpressEnabled, PlatformInfoHob->HasPciExpress);
+  ASSERT_RETURN_ERROR (PcdStatus);
 }
 
 VOID

@@ -334,6 +334,8 @@ TdxDxeEntryPoint (
   ASSERT_RETURN_ERROR (PcdStatus);
   PcdStatus = PcdSet32S (PcdOvmfPlatformId, PlatformInfo->PlatformId);
   ASSERT_RETURN_ERROR (PcdStatus);
+  PcdStatus = PcdSetBoolS (PcdOvmfPciExpressEnabled, PlatformInfo->HasPciExpress);
+  ASSERT_RETURN_ERROR (PcdStatus);
 
  #ifdef TDX_PEI_LESS_BOOT
   //

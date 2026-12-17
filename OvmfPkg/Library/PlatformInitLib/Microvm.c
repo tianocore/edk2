@@ -125,6 +125,7 @@ MicrovmMiscInit (
 CONST PLATFORM_INIT_OPS  mMicrovmOps = {
   .Name             = "QEMU microvm",
   .UseMtrr          = TRUE,
+  .HasPciExpress    = FALSE,
   .ScanE820         = NULL,
   .AddressWidthInit = MicrovmAddressWidthInit,
   .Uc32BaseInit     = NULL,
