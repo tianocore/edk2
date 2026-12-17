@@ -14,7 +14,6 @@ Module Name:
 // The package level header files this module uses
 //
 #include <IndustryStandard/E820.h>
-#include <IndustryStandard/I440FxPiix4.h>
 #include <IndustryStandard/Q35MchIch9.h>
 #include <IndustryStandard/CloudHv.h>
 #include <IndustryStandard/Xen/arch-x86/hvm/start_info.h>
@@ -43,6 +42,8 @@ Module Name:
 
 #include <Library/PlatformInitLib.h>
 
+#include "PlatformInitInternal.h"
+
 #include <Guid/AcpiS3Context.h>
 #include <Guid/SmramMemoryReserve.h>
 
@@ -54,6 +55,17 @@ PlatformQemuUc32BaseInitialization (
   IN OUT EFI_HOB_PLATFORM_INFO  *PlatformInfoHob
   )
 {
+  CONST PLATFORM_INIT_OPS  *Ops;
+
+  Ops = PlatformGetInitOps (PlatformInfoHob);
+  if (Ops != NULL) {
+    if (Ops->Uc32BaseInit != NULL) {
+      Ops->Uc32BaseInit (PlatformInfoHob);
+    }
+
+    return;
+  }
+
   if (PlatformInfoHob->HostBridgeDevId == 0xffff /* microvm */) {
     return;
   }
@@ -64,42 +76,7 @@ PlatformQemuUc32BaseInitialization (
     return;
   }
 
-  ASSERT (
-    PlatformInfoHob->HostBridgeDevId == INTEL_Q35_MCH_DEVICE_ID ||
-    PlatformInfoHob->HostBridgeDevId == INTEL_82441_DEVICE_ID
-    );
-
-  PlatformGetSystemMemorySizeBelow4gb (PlatformInfoHob);
-
-  if (PlatformInfoHob->HostBridgeDevId == INTEL_Q35_MCH_DEVICE_ID) {
-    ASSERT (PcdGet64 (PcdPciExpressBaseAddress) <= MAX_UINT32);
-    ASSERT (PcdGet64 (PcdPciExpressBaseAddress) >= PlatformInfoHob->LowMemory);
-  }
-
-  //
-  // Start with the [LowerMemorySize, 4GB) range. Make sure one
-  // variable MTRR suffices by truncating the size to a whole power of two,
-  // while keeping the end affixed to 4GB. This will round the base up.
-  //
-  PlatformInfoHob->Uc32Size = GetPowerOfTwo32 ((UINT32)(SIZE_4GB - PlatformInfoHob->LowMemory));
-  PlatformInfoHob->Uc32Base = (UINT32)(SIZE_4GB - PlatformInfoHob->Uc32Size);
-  //
-  // Assuming that LowerMemorySize is at least 1 byte, Uc32Size is at most 2GB.
-  // Therefore Uc32Base is at least 2GB.
-  //
-  ASSERT (PlatformInfoHob->Uc32Base >= BASE_2GB);
-
-  if (PlatformInfoHob->Uc32Base != PlatformInfoHob->LowMemory) {
-    DEBUG ((
-      DEBUG_VERBOSE,
-      "%a: rounded UC32 base from 0x%x up to 0x%x, for "
-      "an UC32 size of 0x%x\n",
-      __func__,
-      PlatformInfoHob->LowMemory,
-      PlatformInfoHob->Uc32Base,
-      PlatformInfoHob->Uc32Size
-      ));
-  }
+  ASSERT (FALSE);
 }
 
 STATIC
@@ -384,14 +361,20 @@ PlatformScanE820 (
   IN OUT  EFI_HOB_PLATFORM_INFO  *PlatformInfoHob
   )
 {
-  EFI_STATUS            Status;
-  FIRMWARE_CONFIG_ITEM  FwCfgItem;
-  UINTN                 FwCfgSize;
-  EFI_E820_ENTRY64      E820Entry;
-  UINTN                 Processed;
+  CONST PLATFORM_INIT_OPS  *Ops;
+  EFI_STATUS               Status;
+  FIRMWARE_CONFIG_ITEM     FwCfgItem;
+  UINTN                    FwCfgSize;
+  EFI_E820_ENTRY64         E820Entry;
+  UINTN                    Processed;
 
   if (PlatformIgvmMemoryMapCheck ()) {
     return PlatformIgvmScanE820 (Callback, PlatformInfoHob);
+  }
+
+  Ops = PlatformGetInitOps (PlatformInfoHob);
+  if ((Ops != NULL) && (Ops->ScanE820 != NULL)) {
+    return Ops->ScanE820 (Callback, PlatformInfoHob);
   }
 
   if (PlatformInfoHob->HostBridgeDevId == CLOUDHV_DEVICE_ID) {
@@ -1025,8 +1008,15 @@ PlatformAddressWidthInitialization (
   IN OUT EFI_HOB_PLATFORM_INFO  *PlatformInfoHob
   )
 {
-  UINT8       PhysMemAddressWidth;
-  EFI_STATUS  Status;
+  CONST PLATFORM_INIT_OPS  *Ops;
+  UINT8                    PhysMemAddressWidth;
+  EFI_STATUS               Status;
+
+  Ops = PlatformGetInitOps (PlatformInfoHob);
+  if ((Ops != NULL) && (Ops->AddressWidthInit != NULL)) {
+    Ops->AddressWidthInit (PlatformInfoHob);
+    return;
+  }
 
   if (PlatformInfoHob->HostBridgeDevId == 0xffff /* microvm */) {
     PlatformAddressWidthFromCpuid (PlatformInfoHob, FALSE);
@@ -1211,9 +1201,11 @@ PlatformQemuInitializeRam (
   IN EFI_HOB_PLATFORM_INFO  *PlatformInfoHob
   )
 {
-  UINT64         UpperMemorySize;
-  MTRR_SETTINGS  MtrrSettings;
-  EFI_STATUS     Status;
+  CONST PLATFORM_INIT_OPS  *Ops;
+  BOOLEAN                  UseMtrr;
+  UINT64                   UpperMemorySize;
+  MTRR_SETTINGS            MtrrSettings;
+  EFI_STATUS               Status;
 
   DEBUG ((DEBUG_INFO, "%a called\n", __func__));
 
@@ -1293,7 +1285,9 @@ PlatformQemuInitializeRam (
   // gigabyte-alignment being used LowMemory will be 2 or 3 GB and no
   // rounding is needed, so LowMemory and Uc32Base will be identical.
   //
-  if (IsMtrrSupported () && (PlatformInfoHob->HostBridgeDevId != CLOUDHV_DEVICE_ID)) {
+  Ops     = PlatformGetInitOps (PlatformInfoHob);
+  UseMtrr = (Ops != NULL) ? Ops->UseMtrr : (PlatformInfoHob->HostBridgeDevId != CLOUDHV_DEVICE_ID);
+  if (IsMtrrSupported () && UseMtrr) {
     MtrrGetAllMtrrs (&MtrrSettings);
 
     //

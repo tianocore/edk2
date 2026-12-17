@@ -27,6 +27,8 @@
   Igvm.c
   MemDetect.c
   Platform.c
+  PlatformInitInternal.h
+  Qemu.c
 
 [Sources.IA32]
   IntelTdxNull.c
