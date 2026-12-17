@@ -44,6 +44,11 @@ GetPvhMemmapEntries (
   }
 
   pvh_start_info = (struct hvm_start_info *)(UINTN)PVHResetVectorData[0];
+  if ((pvh_start_info == NULL) ||
+      (pvh_start_info->magic != XEN_HVM_START_MAGIC_VALUE))
+  {
+    return EFI_NOT_FOUND;
+  }
 
   *Entries = (struct hvm_memmap_table_entry *)(UINTN)pvh_start_info->memmap_paddr;
   *Count   = pvh_start_info->memmap_entries;
