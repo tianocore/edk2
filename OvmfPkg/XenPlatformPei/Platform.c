@@ -261,6 +261,9 @@ MiscInitialization (
   //
   BuildCpuHob (mPhysMemAddressWidth, 16);
 
+  PcdStatus = PcdSet32S (PcdOvmfPlatformId, OvmfPlatformXen);
+  ASSERT_RETURN_ERROR (PcdStatus);
+
   //
   // Determine platform type and save Host Bridge DID to PCD
   //

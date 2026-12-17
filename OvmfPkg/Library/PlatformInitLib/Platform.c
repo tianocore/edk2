@@ -128,6 +128,32 @@ PlatformAddMemoryRangeHob (
 
 VOID
 EFIAPI
+PlatformDetectPlatformId (
+  IN OUT EFI_HOB_PLATFORM_INFO  *PlatformInfoHob
+  )
+{
+  PlatformInfoHob->HostBridgeDevId = PciRead16 (OVMF_HOSTBRIDGE_DID);
+  switch (PlatformInfoHob->HostBridgeDevId) {
+    case INTEL_82441_DEVICE_ID:
+      PlatformInfoHob->PlatformId = OvmfPlatformQemuI440fx;
+      break;
+    case INTEL_Q35_MCH_DEVICE_ID:
+      PlatformInfoHob->PlatformId = OvmfPlatformQemuQ35;
+      break;
+    case 0xffff:
+      PlatformInfoHob->PlatformId = OvmfPlatformQemuMicrovm;
+      break;
+    case CLOUDHV_DEVICE_ID:
+      PlatformInfoHob->PlatformId = OvmfPlatformCloudHv;
+      break;
+    default:
+      PlatformInfoHob->PlatformId = OvmfPlatformUnknown;
+      break;
+  }
+}
+
+VOID
+EFIAPI
 PlatformMemMapInitialization (
   IN OUT EFI_HOB_PLATFORM_INFO  *PlatformInfoHob
   )

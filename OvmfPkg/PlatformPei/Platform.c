@@ -179,6 +179,8 @@ MiscInitializationForMicrovm (
                 MICROVM_PSEUDO_DEVICE_ID
                 );
   ASSERT_RETURN_ERROR (PcdStatus);
+  PcdStatus = PcdSet32S (PcdOvmfPlatformId, PlatformInfoHob->PlatformId);
+  ASSERT_RETURN_ERROR (PcdStatus);
 }
 
 VOID
@@ -191,6 +193,8 @@ MiscInitialization (
   PlatformMiscInitialization (PlatformInfoHob);
 
   PcdStatus = PcdSet16S (PcdOvmfHostBridgePciDevId, PlatformInfoHob->HostBridgeDevId);
+  ASSERT_RETURN_ERROR (PcdStatus);
+  PcdStatus = PcdSet32S (PcdOvmfPlatformId, PlatformInfoHob->PlatformId);
   ASSERT_RETURN_ERROR (PcdStatus);
 }
 
@@ -388,9 +392,9 @@ InitializePlatform (
   BootModeInitialization (PlatformInfoHob);
 
   //
-  // Query Host Bridge DID
+  // Query Host Bridge DID and detect platform ID
   //
-  PlatformInfoHob->HostBridgeDevId = PciRead16 (OVMF_HOSTBRIDGE_DID);
+  PlatformDetectPlatformId (PlatformInfoHob);
   AddressWidthInitialization (PlatformInfoHob);
 
   MaxCpuCountInitialization (PlatformInfoHob);

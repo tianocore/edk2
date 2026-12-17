@@ -17,6 +17,16 @@
 #include <IndustryStandard/Microvm.h>
 #include <IndustryStandard/CloudHv.h>
 
+typedef enum {
+  OvmfPlatformUnknown     = 0,
+  OvmfPlatformQemuI440fx  = 1,
+  OvmfPlatformQemuQ35     = 2,
+  OvmfPlatformQemuMicrovm = 3,
+  OvmfPlatformCloudHv     = 4,
+  OvmfPlatformXen         = 5,
+  OvmfPlatformBhyve       = 6,
+} OVMF_PLATFORM_ID;
+
 //
 // OVMF Host Bridge DID Address
 //
