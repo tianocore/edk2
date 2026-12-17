@@ -1379,24 +1379,10 @@ PciAcpiInitialization (
       PciWrite8 (PCI_LIB_ADDRESS (0, 0x1f, 0, 0x6a), PciHostIrqs[2]); // G
       PciWrite8 (PCI_LIB_ADDRESS (0, 0x1f, 0, 0x6b), PciHostIrqs[3]); // H
       break;
-    case MICROVM_PSEUDO_DEVICE_ID:
-    case CLOUDHV_DEVICE_ID:
-      return;
     default:
-      if (XenDetected ()) {
-        //
-        // There is no PCI bus in this case.
-        //
-        return;
-      }
-
-      DEBUG ((
-        DEBUG_ERROR,
-        "%a: Unknown Host Bridge Device ID: 0x%04x\n",
-        __func__,
-        mHostBridgeDevId
-        ));
-      ASSERT (FALSE);
+      //
+      // Only PIIX4 and ICH9 require legacy PCI IRQ routing and SCI_EN setup.
+      //
       return;
   }
 
