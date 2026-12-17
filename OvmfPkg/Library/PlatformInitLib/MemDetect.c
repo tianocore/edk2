@@ -1319,12 +1319,14 @@ PlatformQemuInitializeRam (
     // Set the memory range from the start of the 32-bit PCI MMIO
     // aperture to 4GB as uncacheable.
     //
-    Status = MtrrSetMemoryAttribute (
-               PlatformInfoHob->Uc32Base,
-               SIZE_4GB - PlatformInfoHob->Uc32Base,
-               CacheUncacheable
-               );
-    ASSERT_EFI_ERROR (Status);
+    if (PlatformInfoHob->Uc32Base != 0) {
+      Status = MtrrSetMemoryAttribute (
+                 PlatformInfoHob->Uc32Base,
+                 SIZE_4GB - PlatformInfoHob->Uc32Base,
+                 CacheUncacheable
+                 );
+      ASSERT_EFI_ERROR (Status);
+    }
   }
 }
 
