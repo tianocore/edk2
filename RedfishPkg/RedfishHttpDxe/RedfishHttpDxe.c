@@ -377,8 +377,6 @@ RedfishCreateRedfishService (
       DEBUG ((DEBUG_ERROR, "%a: cannot get authentication information: %r\n", __func__, Status));
       goto ON_RELEASE;
     } else if (AuthMethod != AuthMethodNone) {
-      DEBUG ((REDFISH_HTTP_CACHE_DEBUG, "%a: Auth method: 0x%x username: %a password: %a\n", __func__, AuthMethod, Username, Password));
-
       //
       // Perform base64 encoding (RFC 7617)
       //
@@ -419,8 +417,6 @@ RedfishCreateRedfishService (
         if (EFI_ERROR (Status)) {
           DEBUG ((DEBUG_ERROR, "%a: Base64Encode failure: %r\n", __func__, Status));
         }
-
-        DEBUG ((REDFISH_HTTP_CACHE_DEBUG, "%a: Basic authorization: %a\n", __func__, EncodedAuthString));
       } else {
         DEBUG ((DEBUG_ERROR, "%a: Base64Encode failure: %r\n", __func__, Status));
         goto ON_RELEASE;
