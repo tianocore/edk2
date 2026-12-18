@@ -1303,7 +1303,7 @@
 
   ## The maximum size of a single non-HwErr type variable.
   # @Prompt Maximum variable size.
-  gEfiMdeModulePkgTokenSpaceGuid.PcdMaxVariableSize|0x400|UINT32|0x30000003
+  gEfiMdeModulePkgTokenSpaceGuid.PcdMaxVariableSize|0x10000|UINT32|0x30000003
 
   ## The maximum size of a single authenticated variable.
   # The value is 0 as default for compatibility that maximum authenticated variable size is specified by PcdMaxVariableSize.
