@@ -27,6 +27,8 @@
 
 [Sources]
   DxeResetShutdownXen.c
+  ResetSystemCommon.c
+  ResetSystemInternal.h
   ResetSystemLib.c
 
 [Packages]

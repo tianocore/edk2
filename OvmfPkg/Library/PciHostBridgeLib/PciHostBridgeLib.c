@@ -8,7 +8,6 @@
 
 **/
 #include <IndustryStandard/Pci.h>                     // PCI_MAX_BUS
-#include <IndustryStandard/Q35MchIch9.h>              // INTEL_Q35_MCH_DEVIC...
 #include <Library/BaseMemoryLib.h>                    // ZeroMem()
 #include <Library/PcdLib.h>                           // PcdGet64()
 #include <Library/PciHostBridgeLib.h>                 // PCI_ROOT_BRIDGE_APE...
@@ -85,7 +84,7 @@ PciHostBridgeGetRootBridges (
            Attributes,
            AllocationAttributes,
            FALSE,
-           PcdGet16 (PcdOvmfHostBridgePciDevId) != INTEL_Q35_MCH_DEVICE_ID,
+           !PcdGetBool (PcdOvmfPciExpressEnabled),
            0,
            PCI_MAX_BUS,
            &Io,

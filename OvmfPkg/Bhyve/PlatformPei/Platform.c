@@ -384,6 +384,13 @@ MiscInitialization (
 
   PcdStatus = PcdSet16S (PcdOvmfHostBridgePciDevId, mHostBridgeDevId);
   ASSERT_RETURN_ERROR (PcdStatus);
+  PcdStatus = PcdSet32S (PcdOvmfPlatformId, OvmfPlatformBhyve);
+  ASSERT_RETURN_ERROR (PcdStatus);
+  PcdStatus = PcdSetBoolS (
+                PcdOvmfPciExpressEnabled,
+                (BOOLEAN)(mHostBridgeDevId == INTEL_Q35_MCH_DEVICE_ID)
+                );
+  ASSERT_RETURN_ERROR (PcdStatus);
 
   //
   // If the appropriate IOspace enable bit is set, assume the ACPI PMBA

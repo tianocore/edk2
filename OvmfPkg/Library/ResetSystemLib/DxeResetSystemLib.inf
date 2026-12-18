@@ -25,7 +25,8 @@
 
 [Sources]
   DxeResetShutdown.c
-  ResetSystemLib.c
+  ResetSystemCommon.c
+  ResetSystemInternal.h
 
 [Packages]
   MdeModulePkg/MdeModulePkg.dec
@@ -40,4 +41,4 @@
   TimerLib
 
 [Pcd]
-  gUefiOvmfPkgTokenSpaceGuid.PcdOvmfHostBridgePciDevId ## CONSUMES
+  gUefiOvmfPkgTokenSpaceGuid.PcdOvmfPlatformId ## CONSUMES

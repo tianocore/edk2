@@ -10,7 +10,6 @@
 
 **/
 
-#include <IndustryStandard/Q35MchIch9.h>
 #include <Library/BaseLib.h>
 #include <Library/BaseMemoryLib.h>
 #include <Library/DebugLib.h>
@@ -245,7 +244,7 @@ AmdSevDxeEntryPoint (
   // through the GCD map. Check for the MMCONFIG area and clear the C-bit for
   // the range.
   //
-  if (PcdGet16 (PcdOvmfHostBridgePciDevId) == INTEL_Q35_MCH_DEVICE_ID) {
+  if (PcdGetBool (PcdOvmfPciExpressEnabled)) {
     Status = MemEncryptSevClearMmioPageEncMask (
                0,
                FixedPcdGet64 (PcdPciExpressBaseAddress),
