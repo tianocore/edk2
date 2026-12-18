@@ -48,6 +48,8 @@ TestPkcs7Attached (
     UT_ASSERT_TRUE (FALSE);
   }
 
+  FreePool (AttachedData);
+
   return UNIT_TEST_PASSED;
 }// TestPkcs7Attached()
 
@@ -129,6 +131,8 @@ TestVerifyPkcs7ContentData (
   if (CompareMem (AttachedData, &AttachedContents, sizeof (AttachedContents)) != 0) {
     UT_ASSERT_TRUE (FALSE);
   }
+
+  FreePool (AttachedData);
 
   return UNIT_TEST_PASSED;
 }// TestVerifyPkcs7ContentData()
