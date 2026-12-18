@@ -432,6 +432,14 @@ TestVerifyRsaCertPkcs1SignVerify (
   UT_ASSERT_TRUE (Status);
 
   //
+  // Invalid parameters must be rejected.
+  //
+  Status = RsaGetPublicKeyFromX509 (NULL, sizeof (TestCert), &RsaPubKey);
+  UT_ASSERT_FALSE (Status);
+  Status = RsaGetPublicKeyFromX509 (TestCert, sizeof (TestCert), NULL);
+  UT_ASSERT_FALSE (Status);
+
+  //
   // Retrieve RSA public key from X509 Certificate.
   //
   RsaPubKey = NULL;

@@ -1,5 +1,5 @@
 /** @file
-  Industry Standard Definitions of SMBIOS Table Specification v3.8.0.
+  Industry Standard Definitions of SMBIOS Table Specification v3.10.0.
 
 Copyright (c) Microsoft Corporation. All rights reserved.<BR>
 Copyright (c) 2024-2025, NVIDIA CORPORATION & AFFILIATES. All rights reserved.<BR>
@@ -2102,6 +2102,10 @@ typedef struct {
   //
   // Add for smbios 2.6
   //
+  // Attributes (SMBIOS 3.10.0): Bits 4:0 Physical/Package Rank (0 = unknown),
+  // Bit 5 disabled because an error has occurred, Bit 6 unmapped to prevent
+  // non-standard configuration, Bit 7 reserved.
+  //
   UINT8                                      Attributes;
   //
   // Add for smbios 2.7
@@ -2790,7 +2794,9 @@ typedef enum {
   OnBoardDeviceExtendedTypeWWAN           = 0x0D,
   OnBoardDeviceExtendedTypeeMMC           = 0x0E,
   OnBoardDeviceExtendedTypeNvme           = 0x0F,
-  OnBoardDeviceExtendedTypeUfc            = 0x10
+  OnBoardDeviceExtendedTypeUfc            = 0x10,
+  OnBoardDeviceExtendedTypeInfiniband     = 0x11,
+  OnBoardDeviceExtendedTypeGpu            = 0x12
 } ONBOARD_DEVICE_EXTENDED_INFO_TYPE;
 
 ///
@@ -3118,7 +3124,7 @@ typedef enum {
 typedef enum {
   FirmwareIdFormatTypeFreeForm     = 0x00,
   FirmwareIdFormatTypeUuid         = 0x01,
-  FirmwareIdFormatTypeReserved     = 0x04,  /// 0x04 - 0x7F are reserved
+  FirmwareIdFormatTypeReserved     = 0x02,  /// 0x02 - 0x7F are reserved
   InventoryFirmwareIdFormatTypeOem = 0x80   /// 0x80 - 0xFF are BIOS Vendor/OEM-specific
 } FIRMWARE_INVENTORY_FIRMWARE_ID_FORMAT_TYPE;
 

@@ -1905,7 +1905,10 @@ HttpTcpReceiveHeader (
   CHAR8              *Buffer;
   NET_FRAGMENT       Fragment;
 
-  ASSERT (HttpInstance != NULL);
+  if (HttpInstance == NULL) {
+    ASSERT (HttpInstance != NULL);
+    return EFI_INVALID_PARAMETER;
+  }
 
   EndofHeader   = HttpInstance->EndofHeader;
   HttpHeaders   = HttpInstance->HttpHeaders;
@@ -1917,10 +1920,22 @@ HttpTcpReceiveHeader (
   Fragment.Len  = 0;
   Fragment.Bulk = NULL;
 
+  if ((EndofHeader == NULL) || (HttpHeaders == NULL)) {
+    ASSERT (EndofHeader != NULL);
+    ASSERT (HttpHeaders != NULL);
+    return EFI_INVALID_PARAMETER;
+  }
+
   if (HttpInstance->LocalAddressIsIPv6) {
-    ASSERT (Tcp6 != NULL);
+    if (Tcp6 == NULL) {
+      ASSERT (Tcp6 != NULL);
+      return EFI_INVALID_PARAMETER;
+    }
   } else {
-    ASSERT (Tcp4 != NULL);
+    if (Tcp4 == NULL) {
+      ASSERT (Tcp4 != NULL);
+      return EFI_INVALID_PARAMETER;
+    }
   }
 
   if (!HttpInstance->UseHttps) {
@@ -1932,7 +1947,12 @@ HttpTcpReceiveHeader (
 
   if (!HttpInstance->LocalAddressIsIPv6) {
     if (!HttpInstance->UseHttps) {
-      Rx4Token                                                 = &HttpInstance->Rx4Token;
+      Rx4Token = &HttpInstance->Rx4Token;
+      if (Rx4Token->Packet.RxData == NULL) {
+        ASSERT (Rx4Token->Packet.RxData != NULL);
+        return EFI_DEVICE_ERROR;
+      }
+
       Rx4Token->Packet.RxData->FragmentTable[0].FragmentBuffer = AllocateZeroPool (DEF_BUF_LEN);
       if (Rx4Token->Packet.RxData->FragmentTable[0].FragmentBuffer == NULL) {
         Status = EFI_OUT_OF_RESOURCES;
@@ -1964,6 +1984,7 @@ HttpTcpReceiveHeader (
           //
           Tcp4->Cancel (HttpInstance->Tcp4, &Rx4Token->CompletionToken);
           gBS->CloseEvent (Rx4Token->CompletionToken.Event);
+          Rx4Token->CompletionToken.Event  = NULL;
           Rx4Token->CompletionToken.Status = EFI_TIMEOUT;
         }
 
@@ -1993,6 +2014,11 @@ HttpTcpReceiveHeader (
       *BufferSize = *SizeofHeaders + Fragment.Len;
       Buffer      = AllocatePool (*BufferSize + 1);
       if (Buffer == NULL) {
+        if (HttpInstance->UseHttps && (Fragment.Bulk != NULL)) {
+          FreePool (Fragment.Bulk);
+          Fragment.Bulk = NULL;
+        }
+
         Status = EFI_OUT_OF_RESOURCES;
         return Status;
       }
@@ -2032,7 +2058,12 @@ HttpTcpReceiveHeader (
     }
   } else {
     if (!HttpInstance->UseHttps) {
-      Rx6Token                                                 = &HttpInstance->Rx6Token;
+      Rx6Token = &HttpInstance->Rx6Token;
+      if (Rx6Token->Packet.RxData == NULL) {
+        ASSERT (Rx6Token->Packet.RxData != NULL);
+        return EFI_DEVICE_ERROR;
+      }
+
       Rx6Token->Packet.RxData->FragmentTable[0].FragmentBuffer = AllocateZeroPool (DEF_BUF_LEN);
       if (Rx6Token->Packet.RxData->FragmentTable[0].FragmentBuffer == NULL) {
         Status = EFI_OUT_OF_RESOURCES;
@@ -2064,6 +2095,7 @@ HttpTcpReceiveHeader (
           //
           Tcp6->Cancel (HttpInstance->Tcp6, &Rx6Token->CompletionToken);
           gBS->CloseEvent (Rx6Token->CompletionToken.Event);
+          Rx6Token->CompletionToken.Event  = NULL;
           Rx6Token->CompletionToken.Status = EFI_TIMEOUT;
         }
 
@@ -2093,6 +2125,11 @@ HttpTcpReceiveHeader (
       *BufferSize = *SizeofHeaders + Fragment.Len;
       Buffer      = AllocatePool (*BufferSize + 1);
       if (Buffer == NULL) {
+        if (HttpInstance->UseHttps && (Fragment.Bulk != NULL)) {
+          FreePool (Fragment.Bulk);
+          Fragment.Bulk = NULL;
+        }
+
         Status = EFI_OUT_OF_RESOURCES;
         return Status;
       }
@@ -2243,7 +2280,9 @@ HttpTcpTokenCleanup (
       Rx6Token->CompletionToken.Event = NULL;
     }
 
-    if (Rx6Token->Packet.RxData->FragmentTable[0].FragmentBuffer != NULL) {
+    if ((Rx6Token->Packet.RxData != NULL) &&
+        (Rx6Token->Packet.RxData->FragmentTable[0].FragmentBuffer != NULL))
+    {
       FreePool (Rx6Token->Packet.RxData->FragmentTable[0].FragmentBuffer);
       Rx6Token->Packet.RxData->FragmentTable[0].FragmentBuffer = NULL;
     }
@@ -2264,7 +2303,9 @@ HttpTcpTokenCleanup (
       Rx4Token->CompletionToken.Event = NULL;
     }
 
-    if (Rx4Token->Packet.RxData->FragmentTable[0].FragmentBuffer != NULL) {
+    if ((Rx4Token->Packet.RxData != NULL) &&
+        (Rx4Token->Packet.RxData->FragmentTable[0].FragmentBuffer != NULL))
+    {
       FreePool (Rx4Token->Packet.RxData->FragmentTable[0].FragmentBuffer);
       Rx4Token->Packet.RxData->FragmentTable[0].FragmentBuffer = NULL;
     }
