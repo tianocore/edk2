@@ -1,6 +1,6 @@
 ## @file
 # Module entry point library for Standalone MM core.
-# The MM lifecycle follows ArmPkg; BootInfo and delegated SBI events are RISC-V.
+# Platform boot handoff and RPMI request forwarding on RISC-V.
 #
 # Copyright (c) 2025 Rivos Inc.
 # Copyright (c) 2026, American Megatrends International LLC.
@@ -32,23 +32,22 @@
   MdePkg/MdePkg.dec
   MdeModulePkg/MdeModulePkg.dec
   StandaloneMmPkg/StandaloneMmPkg.dec
-  EmbeddedPkg/EmbeddedPkg.dec
   RiscVPkg/RiscVPkg.dec
 
 [LibraryClasses]
   BaseLib
+  BaseMemoryLib
   DebugLib
-  HobLib
-  MemoryAllocationLib
   StackCheckLib
 
 [LibraryClasses.RISCV64]
-  RiscVSbiLib
   MmRiscvMpxyLib
+
 [Guids]
   gMpInformationHobGuid
   gEfiMmPeiMmramMemoryReserveGuid
   gMmCommBufferHobGuid
+  gEfiMmCommunicateHeaderV3Guid
 
 [Protocols.RISCV64]
   gEdkiiPiMmCpuDriverEpProtocolGuid

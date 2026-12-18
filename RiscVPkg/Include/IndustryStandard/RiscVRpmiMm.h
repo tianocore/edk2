@@ -1,10 +1,8 @@
 /** @file
-  RPMI MM payloads carried by SBI MPXY.
+  RPMI Management Mode and Request Forward services over SBI MPXY.
 
-  An MPXY channel identifies the RPMI service group, and MessageId identifies
-  the service. Buffers contain payloads only, not a second RPMI message header.
-  Request forwarding is an AMI local-domain extension in the vendor range;
-  upstream Request-Forward group 0xD carries RPMI-framed messages instead.
+  MPXY identifies the outer service by channel and message ID. Only the
+  forwarded request and its acknowledgement contain an RPMI message header.
 
   Copyright (c) 2026, American Megatrends International LLC.
   SPDX-License-Identifier: BSD-2-Clause-Patent
@@ -14,19 +12,38 @@
 
 #include <Base.h>
 
-#define RPMI_MPXY_PROTOCOL_ID            0
-#define RPMI_MM_SERVICE_GROUP_ID         0x000B
-#define RPMI_MM_REQFWD_SERVICE_GROUP_ID  0x8000
-#define RPMI_SERVICE_GROUP_ATTRIBUTE     0x80000000U
+#define RPMI_MPXY_PROTOCOL_ID         0
+#define RPMI_MM_SERVICE_GROUP_ID      0x000B
+#define RPMI_REQFWD_SERVICE_GROUP_ID  0x000D
+#define RPMI_SERVICE_GROUP_ATTRIBUTE  0x80000000U
 #define RPMI_VERSION_MAJOR(Version)  ((Version) >> 16)
 
-#define RPMI_MM_GET_ATTRIBUTES   2
-#define RPMI_MM_COMMUNICATE      3
-#define RPMI_MM_REQFWD_RETRIEVE  2
-#define RPMI_MM_REQFWD_COMPLETE  3
+#define RPMI_MM_VERSION_1_0     0x00010000U
+#define RPMI_MM_GET_ATTRIBUTES  0x02
+#define RPMI_MM_COMMUNICATE     0x03
 
-#define RPMI_STATUS_SUCCESS  0
-#define RPMI_STATUS_FAILED   (-1)
+#define RPMI_REQFWD_RETRIEVE_CURRENT_MESSAGE  0x02
+#define RPMI_REQFWD_COMPLETE_CURRENT_MESSAGE  0x03
+
+#define RPMI_MESSAGE_NORMAL_REQUEST   0x00
+#define RPMI_MESSAGE_ACKNOWLEDGEMENT  0x02
+#define RPMI_MESSAGE_TRANSPORT_FLAG   BIT3
+
+#define RPMI_STATUS_SUCCESS            0
+#define RPMI_STATUS_FAILED             (-1)
+#define RPMI_STATUS_NOT_SUPPORTED      (-2)
+#define RPMI_STATUS_INVALID_PARAMETER  (-3)
+#define RPMI_STATUS_DENIED             (-4)
+#define RPMI_STATUS_INVALID_ADDRESS    (-5)
+#define RPMI_STATUS_NO_DATA            (-14)
+
+typedef struct {
+  UINT16    ServiceGroupId;
+  UINT8     ServiceId;
+  UINT8     Flags;
+  UINT16    DataLength;
+  UINT16    Token;
+} RPMI_MESSAGE_HEADER;
 
 typedef struct {
   UINT32    IpDataOffset;
@@ -50,22 +67,38 @@ typedef struct {
 
 typedef struct {
   UINT32    StartIndex;
-} RPMI_MM_REQFWD_RETRIEVE_REQUEST;
+} RPMI_REQFWD_RETRIEVE_REQUEST;
 
+///
+/// GET_ATTRIBUTES ends after Header. COMMUNICATE also carries Request.
+///
 typedef struct {
   INT32                          Status;
   UINT32                         Remaining;
   UINT32                         Returned;
+  RPMI_MESSAGE_HEADER            Header;
   RPMI_MM_COMMUNICATE_REQUEST    Request;
 } RPMI_MM_REQFWD_RETRIEVE_RESPONSE;
 
 typedef struct {
-  INT32    Status;
-} RPMI_MM_REQFWD_COMPLETE_RESPONSE;
+  RPMI_MESSAGE_HEADER    Header;
+  union {
+    INT32                              Status;
+    RPMI_MM_GET_ATTRIBUTES_RESPONSE    Attributes;
+    RPMI_MM_COMMUNICATE_RESPONSE       Communicate;
+  } Data;
+} RPMI_MM_REQFWD_COMPLETE_REQUEST;
 
+typedef struct {
+  INT32     Status;
+  UINT32    NumMessages;
+} RPMI_REQFWD_COMPLETE_RESPONSE;
+
+STATIC_ASSERT (sizeof (RPMI_MESSAGE_HEADER) == 8, "RPMI message header size");
 STATIC_ASSERT (sizeof (RPMI_MM_GET_ATTRIBUTES_RESPONSE) == 20, "RPMI MM attributes payload size");
 STATIC_ASSERT (sizeof (RPMI_MM_COMMUNICATE_REQUEST) == 16, "RPMI MM request payload size");
 STATIC_ASSERT (sizeof (RPMI_MM_COMMUNICATE_RESPONSE) == 8, "RPMI MM response payload size");
-STATIC_ASSERT (sizeof (RPMI_MM_REQFWD_RETRIEVE_REQUEST) == 4, "Local ReqFwd request payload size");
-STATIC_ASSERT (sizeof (RPMI_MM_REQFWD_RETRIEVE_RESPONSE) == 28, "Local ReqFwd response payload size");
-STATIC_ASSERT (sizeof (RPMI_MM_REQFWD_COMPLETE_RESPONSE) == 4, "Local ReqFwd acknowledgement payload size");
+STATIC_ASSERT (sizeof (RPMI_REQFWD_RETRIEVE_REQUEST) == 4, "RPMI retrieve request size");
+STATIC_ASSERT (sizeof (RPMI_MM_REQFWD_RETRIEVE_RESPONSE) == 36, "RPMI MM maximum retrieve response size");
+STATIC_ASSERT (sizeof (RPMI_MM_REQFWD_COMPLETE_REQUEST) == 28, "RPMI MM maximum completion size");
+STATIC_ASSERT (sizeof (RPMI_REQFWD_COMPLETE_RESPONSE) == 8, "RPMI completion response size");

@@ -31,8 +31,6 @@
 
 [Packages]
   MdePkg/MdePkg.dec
-  MdeModulePkg/MdeModulePkg.dec
-  EmbeddedPkg/EmbeddedPkg.dec
   RiscVPkg/RiscVPkg.dec
 
 [LibraryClasses]
@@ -42,6 +40,7 @@
   DxeServicesTableLib
   DxeRiscvMpxyLib
   MemoryAllocationLib
+  RiscVSbiLib
   UefiDriverEntryPoint
   UefiBootServicesTableLib
   UefiRuntimeServicesTableLib
@@ -49,7 +48,6 @@
 [Protocols]
   gEfiMmCommunication2ProtocolGuid              ## PRODUCES
   gEfiMmCommunication3ProtocolGuid              ## PRODUCES
-  gFdtClientProtocolGuid                        ## CONSUMES
 
 [Guids]
   gEfiMmCommunicateHeaderV3Guid
@@ -58,5 +56,4 @@
   gEfiEventReadyToBootGuid
 
 [Depex]
-  gEfiCpuArchProtocolGuid AND
-  gFdtClientProtocolGuid
+  gEfiCpuArchProtocolGuid

@@ -1,5 +1,5 @@
 /** @file
-  Entry point to the Standalone MM Foundation on RISCV platforms
+  Entry point and RPMI request forwarding for the RISC-V Standalone MM Foundation.
 
 Copyright (c) 2025, Rivos Inc<BR>
 Copyright (c) 2026, American Megatrends International LLC.<BR>
@@ -8,191 +8,284 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
 
 #include <PiMm.h>
-
+#include <IndustryStandard/RiscVRpmiMm.h>
+#include <Library/BaseLib.h>
+#include <Library/BaseMemoryLib.h>
+#include <Library/DebugLib.h>
+#include <Library/MmRiscvMpxyLib.h>
+#include <Library/StandaloneMmCoreEntryPoint.h>
+#include <Protocol/MmCommunication.h>
 #include <Protocol/PiMmCpuDriverEp.h>
 #include "StandaloneMmCoreEntryPoint.h"
 
-#include <PiPei.h>
-#include <Guid/MmramMemoryReserve.h>
-#include <Guid/MpInformation.h>
-#include <Guid/MmCommBuffer.h>
-
-#include <Library/DebugLib.h>
-#include <Library/HobLib.h>
-#include <Library/BaseLib.h>
-#include <Library/MemoryAllocationLib.h>
-#include <Library/BaseMemoryLib.h>
-#include <Library/PcdLib.h>
-
-#include <Library/MmRiscvMpxyLib.h>
-
 extern EFI_MM_SYSTEM_TABLE  gMmCoreMmst;
 
+VOID                          *gHobList;
+STATIC MM_COMM_BUFFER_STATUS  mCommunicationStatus;
+
 /**
-  Send a completion message to the host after MM handling completes.
+  Retrieve one complete normal request from the MM domain's Request Forward channel.
 
-  This function uses MPXY to send a completion response for the last forwarded
-  message, indicating success or failure back to the host firmware.
+  @param[in]  ChannelId  Destination MPXY channel.
+  @param[out] Message    Forwarded RPMI message.
 
-  @param[in] ChannelId           MPXY communication channel.
-  @param[in] EventCompleteArgs   Pointer to the completion response structure.
-
-  @retval EFI_SUCCESS       The host acknowledged the completion.
-  @retval EFI_DEVICE_ERROR  The acknowledgement was invalid or unsuccessful.
-  @retval Others            The MPXY transport returned an error.
+  @retval EFI_SUCCESS           The message header and framing are valid.
+  @retval EFI_COMPROMISED_DATA  The response is truncated, fragmented or malformed.
+  @retval Others                MPXY or Request Forward failed.
 **/
+STATIC
 EFI_STATUS
-EFIAPI
-SendMMComplete (
-  IN UINTN                         ChannelId,
-  IN RPMI_MM_COMMUNICATE_RESPONSE  *EventCompleteArgs
+RetrieveRequest (
+  IN  UINT32                            ChannelId,
+  OUT RPMI_MM_REQFWD_RETRIEVE_RESPONSE  *Message
   )
 {
-  EFI_STATUS                        Status;
-  UINTN                             SmmRespLen = sizeof (RPMI_MM_REQFWD_COMPLETE_RESPONSE);
-  RPMI_MM_REQFWD_COMPLETE_RESPONSE  EventCompleteResp;
+  RPMI_REQFWD_RETRIEVE_REQUEST  Request;
+  EFI_STATUS                    Status;
+  UINTN                         Size;
 
-  Status = MmMpxySendMessage (
-             ChannelId,
-             RPMI_MM_REQFWD_COMPLETE,
-             EventCompleteArgs,
-             sizeof (*EventCompleteArgs),
-             &EventCompleteResp,
-             &SmmRespLen
-             );
+  // The channel must fit the largest MM request in a single retrieval.
+  Request.StartIndex = 0;
+  while (TRUE) {
+    Size   = sizeof (*Message);
+    Status = MmMpxySendMessage (
+               ChannelId,
+               RPMI_REQFWD_RETRIEVE_CURRENT_MESSAGE,
+               &Request,
+               sizeof (Request),
+               Message,
+               &Size
+               );
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
 
-  if (EFI_ERROR (Status)) {
-    DEBUG ((DEBUG_ERROR, "SendMMComplete: MPXY communication failed - %r\n", Status));
-    return Status;
+    if (Size < sizeof (Message->Status)) {
+      return EFI_COMPROMISED_DATA;
+    }
+
+    if (Message->Status != RPMI_STATUS_NO_DATA) {
+      break;
+    }
+
+    CpuPause ();
   }
 
-  if ((SmmRespLen != sizeof (EventCompleteResp)) ||
-      (EventCompleteResp.Status != RPMI_STATUS_SUCCESS))
-  {
+  if (Message->Status != RPMI_STATUS_SUCCESS) {
     return EFI_DEVICE_ERROR;
   }
 
+  if ((Size < OFFSET_OF (RPMI_MM_REQFWD_RETRIEVE_RESPONSE, Request)) ||
+      (Message->Remaining != 0) ||
+      (Message->Returned != Size - OFFSET_OF (RPMI_MM_REQFWD_RETRIEVE_RESPONSE, Header)) ||
+      (Message->Returned != sizeof (Message->Header) + Message->Header.DataLength) ||
+      ((Message->Header.DataLength & 3) != 0) ||
+      ((Message->Header.Flags & ~RPMI_MESSAGE_TRANSPORT_FLAG) != RPMI_MESSAGE_NORMAL_REQUEST))
+  {
+    return EFI_COMPROMISED_DATA;
+  }
+
   return EFI_SUCCESS;
 }
 
 /**
-  Retrieve an MM request through the local RPMI Request-Forward service group.
+  Dispatch an in-place MM_COMMUNICATE request through the fixed PI communication HOB.
 
-  This function sends a retrieve request and waits for a valid forwarded message
-  to be placed in the shared buffer. It also ensures the message is structurally
-  valid before allowing it to proceed.
+  @param[in]  BootInfo        Platform memory layout.
+  @param[in]  Request         Input and output windows relative to the shared memory.
+  @param[in]  CpuDriverEntry  Registered MM CPU driver entry point.
+  @param[out] ReturnSize      Number of bytes returned by the MM Core.
 
-  @param[in]  ChannelId     MPXY communication channel.
-  @param[out] pReqFwdResp   Pointer to buffer where the forwarded response is stored.
-
-  @retval EFI_SUCCESS           Message successfully retrieved and verified.
-  @retval EFI_INVALID_PARAMETER Input parameter is NULL.
-  @retval EFI_NO_RESPONSE       No valid response received from the host.
+  @return RPMI status for the originating MM client.
 **/
-EFI_STATUS
-EFIAPI
-RetrieveReqFwdMessage (
-  IN UINTN                              ChannelId,
-  OUT RPMI_MM_REQFWD_RETRIEVE_RESPONSE  *pReqFwdResp
+STATIC
+INT32
+MmCommunicate (
+  IN  CONST RISCV_MM_BOOT_INFO           *BootInfo,
+  IN  CONST RPMI_MM_COMMUNICATE_REQUEST  *Request,
+  IN  EDKII_PI_MM_CPU_DRIVER_ENTRYPOINT  CpuDriverEntry,
+  OUT UINT32                             *ReturnSize
   )
 {
-  EFI_STATUS                       Status;
-  UINTN                            SmmRespLen;
-  RPMI_MM_REQFWD_RETRIEVE_REQUEST  ReqFwdCmd = { 0 };
+  CONST EFI_MM_COMMUNICATE_HEADER     *Header;
+  CONST EFI_MM_COMMUNICATE_HEADER_V3  *HeaderV3;
+  EFI_STATUS                          Status;
 
-  if (pReqFwdResp == NULL) {
-    return EFI_INVALID_PARAMETER;
-  }
-
-  SmmRespLen = sizeof (*pReqFwdResp);
-
-  Status = MmMpxySendMessage (
-             ChannelId,
-             RPMI_MM_REQFWD_RETRIEVE,
-             &ReqFwdCmd,
-             sizeof (ReqFwdCmd),
-             pReqFwdResp,
-             &SmmRespLen
-             );
-  if (EFI_ERROR (Status) || (SmmRespLen == 0)) {
-    DEBUG ((DEBUG_ERROR, "RetrieveReqFwdMessage: MPXY communication failed or empty response\n"));
-    return EFI_NO_RESPONSE;
-  }
-
-  if ((SmmRespLen != sizeof (*pReqFwdResp)) ||
-      (pReqFwdResp->Status != RPMI_STATUS_SUCCESS) ||
-      (pReqFwdResp->Remaining != 0) ||
-      (pReqFwdResp->Returned != sizeof (pReqFwdResp->Request)))
+  *ReturnSize = 0;
+  if ((Request->IpDataOffset != 0) ||
+      (Request->OpDataOffset != 0) ||
+      (Request->IpDataSize > BootInfo->MmNsCommBufSize) ||
+      (Request->OpDataSize > BootInfo->MmNsCommBufSize))
   {
-    DEBUG ((DEBUG_ERROR, "RetrieveReqFwdMessage: Invalid RPMI response payload\n"));
-    return EFI_NO_RESPONSE;
+    return RPMI_STATUS_INVALID_ADDRESS;
   }
 
-  return EFI_SUCCESS;
+  // The Core can write the entire fixed buffer, not a caller-selected subrange.
+  if ((Request->OpDataSize != BootInfo->MmNsCommBufSize) ||
+      (Request->IpDataSize < OFFSET_OF (EFI_MM_COMMUNICATE_HEADER, Data)))
+  {
+    return RPMI_STATUS_INVALID_PARAMETER;
+  }
+
+  Header = (CONST VOID *)(UINTN)BootInfo->MmNsCommBufBase;
+  if (CompareGuid (&Header->HeaderGuid, &gEfiMmCommunicateHeaderV3Guid)) {
+    HeaderV3 = (CONST VOID *)Header;
+    if ((Request->IpDataSize < sizeof (*HeaderV3)) ||
+        (HeaderV3->BufferSize != Request->IpDataSize) ||
+        (HeaderV3->MessageSize > Request->IpDataSize - sizeof (*HeaderV3)))
+    {
+      return RPMI_STATUS_INVALID_PARAMETER;
+    }
+  } else if (Header->MessageLength != Request->IpDataSize - OFFSET_OF (EFI_MM_COMMUNICATE_HEADER, Data)) {
+    return RPMI_STATUS_INVALID_PARAMETER;
+  }
+
+  mCommunicationStatus.ReturnStatus      = EFI_NOT_READY;
+  mCommunicationStatus.ReturnBufferSize  = 0;
+  mCommunicationStatus.IsCommBufferValid = TRUE;
+
+  // The sole MM CPU has logical index zero regardless of its physical hart ID.
+  Status = CpuDriverEntry (RPMI_MM_COMMUNICATE, 0, BootInfo->MmNsCommBufBase);
+  if (EFI_ERROR (Status) || mCommunicationStatus.IsCommBufferValid) {
+    mCommunicationStatus.IsCommBufferValid = FALSE;
+    return RPMI_STATUS_FAILED;
+  }
+
+  if (mCommunicationStatus.ReturnStatus == EFI_NOT_FOUND) {
+    return RPMI_STATUS_NOT_SUPPORTED;
+  }
+
+  if ((mCommunicationStatus.ReturnStatus != EFI_SUCCESS) ||
+      (mCommunicationStatus.ReturnBufferSize > Request->OpDataSize))
+  {
+    return RPMI_STATUS_FAILED;
+  }
+
+  *ReturnSize = (UINT32)mCommunicationStatus.ReturnBufferSize;
+  return RPMI_STATUS_SUCCESS;
 }
 
 /**
-  Delegated MM event loop for processing forwarded messages.
+  Build the acknowledgement for the original RPMI client.
 
-  @param[in]     CpuNumber            Logical MM CPU index.
-  @param[in]     ChannelId            MPXY communication channel.
-  @param[in,out] CompletionMessage    Initial and subsequent completion data.
-  @param[in]     CpuDriverEntryPoint  CPU driver entry point for MM requests.
-  @param[in]     CommunicationStatus  Shared status updated by the MM core.
+  @param[in]  BootInfo        Platform memory layout.
+  @param[in]  Message         Validated request frame.
+  @param[in]  CpuDriverEntry  Registered MM CPU driver entry point.
+  @param[out] Reply           Acknowledgement header and service-specific data.
 **/
 STATIC
 VOID
+ProcessRequest (
+  IN  CONST RISCV_MM_BOOT_INFO                *BootInfo,
+  IN  CONST RPMI_MM_REQFWD_RETRIEVE_RESPONSE  *Message,
+  IN  EDKII_PI_MM_CPU_DRIVER_ENTRYPOINT       CpuDriverEntry,
+  OUT RPMI_MM_REQFWD_COMPLETE_REQUEST         *Reply
+  )
+{
+  RPMI_MM_GET_ATTRIBUTES_RESPONSE  *Attributes;
+  RPMI_MM_COMMUNICATE_RESPONSE     *Communicate;
+
+  // The acknowledgement echoes the original group, service and token.
+  Reply->Header            = Message->Header;
+  Reply->Header.Flags      = RPMI_MESSAGE_ACKNOWLEDGEMENT;
+  Reply->Header.DataLength = sizeof (Reply->Data.Status);
+  if (Message->Header.ServiceGroupId != RPMI_MM_SERVICE_GROUP_ID) {
+    Reply->Data.Status = RPMI_STATUS_NOT_SUPPORTED;
+    return;
+  }
+
+  switch (Message->Header.ServiceId) {
+    case RPMI_MM_GET_ATTRIBUTES:
+      if (Message->Header.DataLength != 0) {
+        Reply->Data.Status = RPMI_STATUS_INVALID_PARAMETER;
+        break;
+      }
+
+      Attributes                = &Reply->Data.Attributes;
+      Reply->Header.DataLength  = sizeof (*Attributes);
+      Attributes->Status        = RPMI_STATUS_SUCCESS;
+      Attributes->MmVersion     = RPMI_MM_VERSION_1_0;
+      Attributes->ShmemAddrLow  = (UINT32)BootInfo->MmNsCommBufBase;
+      Attributes->ShmemAddrHigh = (UINT32)(BootInfo->MmNsCommBufBase >> 32);
+      Attributes->ShmemSize     = (UINT32)BootInfo->MmNsCommBufSize;
+      break;
+
+    case RPMI_MM_COMMUNICATE:
+      if (Message->Header.DataLength != sizeof (Message->Request)) {
+        Reply->Data.Status = RPMI_STATUS_INVALID_PARAMETER;
+        break;
+      }
+
+      Communicate              = &Reply->Data.Communicate;
+      Reply->Header.DataLength = sizeof (*Communicate);
+      Communicate->Status      = MmCommunicate (
+                                   BootInfo,
+                                   &Message->Request,
+                                   CpuDriverEntry,
+                                   &Communicate->RetDataSize
+                                   );
+      break;
+
+    default:
+      Reply->Data.Status = RPMI_STATUS_NOT_SUPPORTED;
+      break;
+  }
+}
+
+/**
+  Service forwarded requests until the transport fails.
+
+  @param[in] BootInfo        Platform memory layout and Request Forward channel.
+  @param[in] CpuDriverEntry  Registered MM CPU driver entry point.
+
+  @return The first transport or framing error.
+**/
+STATIC
+EFI_STATUS
 DelegatedEventLoop (
-  IN UINTN                              CpuNumber,
-  IN UINTN                              ChannelId,
-  IN OUT RPMI_MM_COMMUNICATE_RESPONSE   *CompletionMessage,
-  IN EDKII_PI_MM_CPU_DRIVER_ENTRYPOINT  CpuDriverEntryPoint,
-  IN MM_COMM_BUFFER_STATUS              *CommunicationStatus
+  IN CONST RISCV_MM_BOOT_INFO           *BootInfo,
+  IN EDKII_PI_MM_CPU_DRIVER_ENTRYPOINT  CpuDriverEntry
   )
 {
   EFI_STATUS                        Status;
-  RPMI_MM_REQFWD_RETRIEVE_RESPONSE  ForwardedMsg;
-  UINTN                             ReturnBufferSize;
+  RPMI_MM_REQFWD_RETRIEVE_RESPONSE  Message;
+  RPMI_MM_REQFWD_COMPLETE_REQUEST   Reply;
+  RPMI_REQFWD_COMPLETE_RESPONSE     Completion;
+  UINTN                             Size;
 
-  Status = SendMMComplete (ChannelId, CompletionMessage);
-  if (EFI_ERROR (Status)) {
-    DEBUG ((DEBUG_ERROR, "Initial MM RPMI completion failed: %r\n", Status));
-    CpuDeadLoop ();
-  }
-
+  // The first request starts MM. After COMPLETE, the next RETRIEVE yields
+  // to the caller or services the next queued message.
   while (TRUE) {
-    Status = RetrieveReqFwdMessage (ChannelId, &ForwardedMsg);
+    Status = RetrieveRequest (BootInfo->MpxyChannelId, &Message);
     if (EFI_ERROR (Status)) {
-      DEBUG ((DEBUG_ERROR, "Req Fwd Command Failed: %r\n", Status));
-      CpuDeadLoop ();
+      return Status;
     }
 
-    Status                         = CpuDriverEntryPoint (0, CpuNumber, 0);
-    CompletionMessage->Status      = EFI_ERROR (Status) ? RPMI_STATUS_FAILED : RPMI_STATUS_SUCCESS;
-    CompletionMessage->RetDataSize = 0;
-    if (!EFI_ERROR (Status)) {
-      // Validate and marshal the same snapshot of the MM Core's result.
-      ReturnBufferSize = CommunicationStatus->ReturnBufferSize;
-      if (ReturnBufferSize > ForwardedMsg.Request.OpDataSize) {
-        CompletionMessage->Status = RPMI_STATUS_FAILED;
-      } else {
-        CompletionMessage->RetDataSize = (UINT32)ReturnBufferSize;
-      }
+    ProcessRequest (BootInfo, &Message, CpuDriverEntry, &Reply);
+    Size   = sizeof (Completion);
+    Status = MmMpxySendMessage (
+               BootInfo->MpxyChannelId,
+               RPMI_REQFWD_COMPLETE_CURRENT_MESSAGE,
+               &Reply,
+               sizeof (Reply.Header) + Reply.Header.DataLength,
+               &Completion,
+               &Size
+               );
+    if (EFI_ERROR (Status)) {
+      return Status;
     }
 
-    Status = SendMMComplete (ChannelId, CompletionMessage);
-    if (EFI_ERROR (Status)) {
-      DEBUG ((DEBUG_ERROR, "MM Complete Command Failed: %r\n", Status));
-      CpuDeadLoop ();
+    if ((Size != sizeof (Completion)) || (Completion.Status != RPMI_STATUS_SUCCESS)) {
+      return EFI_DEVICE_ERROR;
     }
   }
 }
 
 /**
-  Main entry point to the Standalone MM Foundation on RISC-V platforms.
+  Initialize the Standalone MM Foundation and process forwarded MM requests.
 
-  @param[in] CpuId                Physical boot hart ID.
-  @param[in] PayloadInfoAddress  Address of payload boot information passed by firmware.
+  @param[in] CpuId               Physical boot hart ID.
+  @param[in] PayloadInfoAddress  Boot information supplied by the platform.
 **/
 VOID
 EFIAPI
@@ -201,65 +294,31 @@ CModuleEntryPoint (
   IN VOID    *PayloadInfoAddress
   )
 {
-  RISCV_SMM_PAYLOAD_INFO              *BootInfo;
-  VOID                                *HobStart;
+  CONST RISCV_MM_BOOT_INFO            *BootInfo;
   EFI_STATUS                          Status;
-  RPMI_MM_COMMUNICATE_RESPONSE        *CompletionMessage;
-  EDKII_PI_MM_CPU_DRIVER_ENTRYPOINT   CpuDriverEntryPoint;
-  EDKII_PI_MM_CPU_DRIVER_EP_PROTOCOL  *PiMmCpuDriverEpProtocol;
+  EDKII_PI_MM_CPU_DRIVER_EP_PROTOCOL  *CpuDriver;
 
   BootInfo = PayloadInfoAddress;
-  if ((BootInfo == NULL) || (BootInfo->NumCpus != 1)) {
-    DEBUG ((DEBUG_ERROR, "CModuleEntryPoint: Invalid boot info\n"));
+  if ((BootInfo == NULL) || (BootInfo->NumCpus != 1) || (CpuId != BootInfo->CpuInfo.ProcessorId)) {
+    DEBUG ((DEBUG_ERROR, "Invalid MM boot information for hart 0x%lx\n", CpuId));
     CpuDeadLoop ();
   }
 
-  if (CpuId != BootInfo->CpuInfo.ProcessorId) {
-    DEBUG ((DEBUG_ERROR, "CModuleEntryPoint: Unexpected MM hart 0x%lx\n", CpuId));
+  gHobList = CreateHobListFromBootInfo (BootInfo, &mCommunicationStatus);
+  if (gHobList == NULL) {
+    DEBUG ((DEBUG_ERROR, "Invalid MM memory layout or HOB allocation failure\n"));
     CpuDeadLoop ();
   }
 
-  CpuDriverEntryPoint = NULL;
+  ProcessModuleEntryPointList (gHobList);
 
-  //
-  // Create Hoblist based upon boot information passed by privileged software
-  //
-  HobStart = CreateHobListFromBootInfo (BootInfo);
-  if (HobStart == NULL) {
-    DEBUG ((DEBUG_ERROR, "CModuleEntryPoint: Invalid MM memory layout or HOB allocation failure\n"));
-    CpuDeadLoop ();
-  }
-
-  //
-  // Call the MM Core entry point
-  //
-  ProcessModuleEntryPointList (HobStart);
-
-  //
-  // Find out cpu driver entry point used in DelegatedEventLoop
-  // to handle MMI request.
-  //
   Status = gMmCoreMmst.MmLocateProtocol (
                          &gEdkiiPiMmCpuDriverEpProtocolGuid,
                          NULL,
-                         (VOID **)&PiMmCpuDriverEpProtocol
+                         (VOID **)&CpuDriver
                          );
   if (EFI_ERROR (Status)) {
-    DEBUG ((
-      DEBUG_ERROR,
-      "Could not locate CPU MM handler: Runtime MM service will fail\n"
-      ));
-    // There is no valid event handler to enter when CPU driver lookup fails.
-    CpuDeadLoop ();
-  }
-
-  CpuDriverEntryPoint = PiMmCpuDriverEpProtocol->PiMmCpuDriverEntryPoint;
-
-  DEBUG ((DEBUG_INFO, "Shared Cpu Driver EP %p\n", CpuDriverEntryPoint));
-
-  CompletionMessage = AllocateZeroPool (sizeof (*CompletionMessage));
-  ASSERT (CompletionMessage != NULL);
-  if (CompletionMessage == NULL) {
+    DEBUG ((DEBUG_ERROR, "Failed to locate the MM CPU driver entry point: %r\n", Status));
     CpuDeadLoop ();
   }
 
@@ -269,20 +328,19 @@ CModuleEntryPoint (
     CpuDeadLoop ();
   }
 
-  Status = MmMpxyCheckRpmiChannel (BootInfo->MpxyChannelId, RPMI_MM_REQFWD_SERVICE_GROUP_ID);
+  Status = MmMpxyCheckRpmiChannel (BootInfo->MpxyChannelId, RPMI_REQFWD_SERVICE_GROUP_ID);
   if (EFI_ERROR (Status)) {
-    DEBUG ((DEBUG_ERROR, "MM RPMI Request-Forward channel check failed: %r\n", Status));
+    DEBUG ((DEBUG_ERROR, "MM RPMI Request Forward channel check failed: %r\n", Status));
     CpuDeadLoop ();
   }
 
-  DEBUG ((DEBUG_INFO, "MM RPMI: protocol=0 Request-Forward group=0x%x\n", RPMI_MM_REQFWD_SERVICE_GROUP_ID));
-  CompletionMessage->Status = RPMI_STATUS_SUCCESS;
-  DelegatedEventLoop (
-    0, // The single MM CPU has logical index 0, independent of its hart ID.
+  DEBUG ((
+    DEBUG_INFO,
+    "MM RPMI: Request Forward channel=0x%x group=0x%x\n",
     BootInfo->MpxyChannelId,
-    CompletionMessage,
-    CpuDriverEntryPoint,
-    (MM_COMM_BUFFER_STATUS *)(UINTN)(BootInfo->MmNsCommBufBase + sizeof (MM_COMM_BUFFER))
-    );
-  ASSERT (FALSE);
+    RPMI_REQFWD_SERVICE_GROUP_ID
+    ));
+  Status = DelegatedEventLoop (BootInfo, CpuDriver->PiMmCpuDriverEntryPoint);
+  DEBUG ((DEBUG_ERROR, "MM RPMI request forwarding failed: %r\n", Status));
+  CpuDeadLoop ();
 }

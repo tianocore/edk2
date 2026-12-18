@@ -1,17 +1,14 @@
 /** @file
-  This file describes the PiMm Cpu Driver Entry Point Protocol.
-  the protocol is for defining handler for mm communication request event
-  according to cpu driver.
+  PI MM CPU driver entry point for forwarded RISC-V MM requests.
   The entry registration follows ArmPkg; its event parameters are RISC-V-specific.
 
   Copyright (c) 2024, Arm Limited. All rights reserved.<BR>
-  SPDX-License-Identifier: BSD-2-Clause-Patent
   Copyright (c) 2026, American Megatrends International LLC. All rights reserved.<BR>
+  SPDX-License-Identifier: BSD-2-Clause-Patent
 
 **/
 
-#ifndef PI_MM_CPU_DRIVER_EP_H_
-#define PI_MM_CPU_DRIVER_EP_H_
+#pragma once
 
 #include <PiMm.h>
 
@@ -20,30 +17,15 @@
   }
 
 /**
-  The PI Standalone MM entry point for handling mm communication request
-  Here is an example of how the EDKII_PI_MM_CPU_DRIVER_EP_PROTOCOL
-  is utilized in RISCV64:
-    1. StandaloneMmCoreEntryPoint loads StandaloneMmCore.
-    2. StandaloneMmCore dispatches all MM drivers,
-       including the StandaloneMmCpu driver.
-    3. The StandaloneMmCpu driver declares its MMI CPU entry point through
-       the PI_MM_CPU_DRIVER_EP_PROTOCOL.
-    4. After all drivers have been dispatched,
-       StandaloneMmCoreEntryPoint retrieves the MMI CPU entry point
-       by locating the protocol.
-    5. The DelegatedEventLoop then calls the MM CPU entry point.
+  Invoke the MM Foundation through the entry point published by the MM CPU driver.
 
-  See RiscVPkg/Library/RiscVStandaloneMmCoreEntryPoint/RiscV64/StandaloneMmCoreEntryPoint.c
+  @param[in] EventId         MM service ID.
+  @param[in] CpuNumber       Logical CPU index, not a physical hart ID.
+  @param[in] CommBufferAddr  Physical address of the PI communication buffer.
 
-  @param  [in] EventId            The event Id based on firmware.
-  @param  [in] CpuNumber          The logical CPU number (zero on this platform).
-  @param  [in] CommBufferAddr     Address of the communication buffer.
-
-  @retval   EFI_SUCCESS             Success.
-  @retval   EFI_INVALID_PARAMETER   A parameter was invalid.
-  @retval   EFI_ACCESS_DENIED       Access not permitted.
-  @retval   EFI_OUT_OF_RESOURCES    Out of resources.
-  @retval   EFI_UNSUPPORTED         Operation not supported.
+  @retval EFI_SUCCESS            The MM Foundation processed the entry.
+  @retval EFI_INVALID_PARAMETER  The CPU index is invalid.
+  @retval EFI_UNSUPPORTED        The MM Foundation has not registered its entry point.
 **/
 typedef
 EFI_STATUS
@@ -60,5 +42,3 @@ struct _EDKII_PI_MM_CPU_DRIVER_EP_PROTOCOL {
 };
 
 extern EFI_GUID  gEdkiiPiMmCpuDriverEpProtocolGuid;
-
-#endif

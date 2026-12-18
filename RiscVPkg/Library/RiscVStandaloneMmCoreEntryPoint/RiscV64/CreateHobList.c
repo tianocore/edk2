@@ -1,7 +1,8 @@
 /** @file
-  Creates HOB during Standalone MM Foundation entry point
-  on RISCV platforms.
+  Build the initial HOB list for the RISC-V Standalone MM Foundation.
 
+Copyright (c) 2006 - 2014, Intel Corporation. All rights reserved.<BR>
+Copyright (c) 2017 - 2018, ARM Limited. All rights reserved.<BR>
 Copyright (c) 2023, Ventana Micro System Inc. All rights reserved.<BR>
 Copyright (c) 2023, Intel Corporation. All rights reserved.<BR>
 Copyright (c) 2025, Rivos Inc. All rights reserved.<BR>
@@ -12,79 +13,48 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
 
 #include <PiMm.h>
-
 #include <PiPei.h>
 #include <Guid/MmramMemoryReserve.h>
 #include <Guid/MpInformation.h>
-
-#include "StandaloneMmCoreEntryPoint.h"
-#include <Library/DebugLib.h>
-#include <Library/HobLib.h>
-#include <Library/BaseLib.h>
 #include <Library/BaseMemoryLib.h>
-#include <Guid/MmCommBuffer.h>
-
-extern EFI_HOB_HANDOFF_INFO_TABLE *
-HobConstructor (
-  IN VOID   *EfiMemoryBegin,
-  IN UINTN  EfiMemoryLength,
-  IN VOID   *EfiFreeMemoryBottom,
-  IN VOID   *EfiFreeMemoryTop
-  );
+#include "StandaloneMmCoreEntryPoint.h"
 
 /**
-  Describe the non-secure MM communication buffer in a GUID HOB.
+  Append a GUID HOB before handing the read-only list to the MM Core.
 
-      +------------------------+
-      |     Status             |
-      |                        <----+
-      +------------------------+    |
-      |                        +----+
-Page 0|    CommBuffer Struct   |
-      +------------------------+
-      |                        |
-      |                        |
-      |    NS Comm Buffer      |
-Page 1|                        |
-      +------------------------+
+  @param[in,out] HobStart    Handoff information table for the initial list.
+  @param[in]     Guid        GUID identifying the HOB.
+  @param[in]     DataLength  Size of the payload in bytes.
 
-  The first page holds the buffer descriptor and communication status.
-
-  @param[in] PayloadBootInfo  Boot information describing the shared buffer.
-
-  @retval EFI_SUCCESS            The HOB was created.
-  @retval EFI_INVALID_PARAMETER  The buffer is missing or too small.
-  @retval EFI_OUT_OF_RESOURCES   The HOB could not be allocated.
+  @return The zeroed payload, or NULL if the HOB and end marker do not fit.
 **/
 STATIC
-EFI_STATUS
-MmBuildCommBufferHob (
-  IN RISCV_SMM_PAYLOAD_INFO  *PayloadBootInfo
+VOID *
+AppendGuidHob (
+  IN OUT EFI_HOB_HANDOFF_INFO_TABLE  *HobStart,
+  IN     CONST EFI_GUID              *Guid,
+  IN     UINTN                       DataLength
   )
 {
-  MM_COMM_BUFFER  *MmCommBuffer;
+  EFI_HOB_GUID_TYPE  *Hob;
+  UINTN              HobLength;
 
-  if ((PayloadBootInfo->MmNsCommBufBase == 0) ||
-      (PayloadBootInfo->MmNsCommBufSize <= EFI_PAGE_SIZE))
-  {
-    return EFI_INVALID_PARAMETER;
+  if (DataLength > MAX_UINT16 - sizeof (*Hob) - 7) {
+    return NULL;
   }
 
-  // Create MMBuffer status HOB. Valid bit set in this status buffer tells
-  // the MM that the buffer content is ready to be consumed.
-  MmCommBuffer = BuildGuidHob (&gMmCommBufferHobGuid, sizeof (MM_COMM_BUFFER));
-  if (MmCommBuffer == NULL) {
-    return EFI_OUT_OF_RESOURCES;
+  HobLength = ALIGN_VALUE (sizeof (*Hob) + DataLength, 8);
+  if (HobLength + sizeof (EFI_HOB_GENERIC_HEADER) > HobStart->EfiFreeMemoryTop - HobStart->EfiEndOfHobList) {
+    return NULL;
   }
 
-  //
-  // Allocate runtime memory for MM communication status parameters :
-  // ReturnStatus, ReturnBufferSize, IsCommBufferValid
-  //
-  MmCommBuffer->PhysicalStart = PayloadBootInfo->MmNsCommBufBase + EFI_PAGE_SIZE;
-  MmCommBuffer->NumberOfPages = EFI_SIZE_TO_PAGES (PayloadBootInfo->MmNsCommBufSize - EFI_PAGE_SIZE);
-  MmCommBuffer->Status        = (EFI_PHYSICAL_ADDRESS)PayloadBootInfo->MmNsCommBufBase + sizeof (MM_COMM_BUFFER);
-  return EFI_SUCCESS;
+  Hob = (EFI_HOB_GUID_TYPE *)(UINTN)HobStart->EfiEndOfHobList;
+  ZeroMem (Hob, HobLength);
+  Hob->Header.HobType   = EFI_HOB_TYPE_GUID_EXTENSION;
+  Hob->Header.HobLength = (UINT16)HobLength;
+  CopyGuid (&Hob->Name, Guid);
+  HobStart->EfiEndOfHobList += HobLength;
+  return Hob + 1;
 }
 
 /**
@@ -96,12 +66,12 @@ MmBuildCommBufferHob (
 STATIC
 VOID
 PopulateMpInformation (
-  OUT MP_INFORMATION_HOB_DATA  *MpInformationHobData,
-  IN  RISCV_SMM_PAYLOAD_INFO   *PayloadBootInfo
+  OUT MP_INFORMATION_HOB_DATA   *MpInformationHobData,
+  IN  CONST RISCV_MM_BOOT_INFO  *PayloadBootInfo
   )
 {
   EFI_PROCESSOR_INFORMATION  *ProcInfoBuffer;
-  RISCV_SMM_CPU_INFO         *CpuInfo;
+  CONST RISCV_MM_CPU_INFO    *CpuInfo;
   UINT32                     Index;
   UINT32                     Flags;
 
@@ -117,7 +87,7 @@ PopulateMpInformation (
     ProcInfoBuffer[Index].Location.Thread  = 0;
 
     Flags = PROCESSOR_ENABLED_BIT | PROCESSOR_HEALTH_STATUS_BIT;
-    if ((CpuInfo[Index].Flags & CPU_INFO_FLAG_PRIMARY_CPU) != 0) {
+    if (CpuInfo[Index].Flags & CPU_INFO_FLAG_PRIMARY_CPU) {
       Flags |= PROCESSOR_AS_BSP_BIT;
     }
 
@@ -138,9 +108,9 @@ PopulateMpInformation (
 STATIC
 EFI_STATUS
 PopulateMmramRanges (
-  OUT EFI_MMRAM_DESCRIPTOR        *MmramRanges,
-  IN  RISCV_SMM_PAYLOAD_INFO      *PayloadBootInfo,
-  IN  EFI_HOB_HANDOFF_INFO_TABLE  *HobStart
+  OUT EFI_MMRAM_DESCRIPTOR              *MmramRanges,
+  IN  CONST RISCV_MM_BOOT_INFO          *PayloadBootInfo,
+  IN  CONST EFI_HOB_HANDOFF_INFO_TABLE  *HobStart
   )
 {
   if (PayloadBootInfo->NumMmMemRegions != 5) {
@@ -182,28 +152,33 @@ PopulateMmramRanges (
 }
 
 /**
-  Build the Standalone MM HOB list from firmware boot information.
+  Creates and initializes a new HOB list using boot information passed by privileged firmware.
 
-  @param[in] PayloadBootInfo  Boot information supplied by privileged firmware.
+  @param[in]  PayloadBootInfo      Boot information supplied by the platform.
+  @param[out] CommunicationStatus  MM-private status storage for the lifetime of the core.
 
-  @return The HOB list, or NULL if validation or HOB allocation fails.
+  @return The HOB list, or NULL if validation or allocation fails.
 **/
 VOID *
 EFIAPI
 CreateHobListFromBootInfo (
-  IN RISCV_SMM_PAYLOAD_INFO  *PayloadBootInfo
+  IN  CONST RISCV_MM_BOOT_INFO  *PayloadBootInfo,
+  OUT MM_COMM_BUFFER_STATUS     *CommunicationStatus
   )
 {
   EFI_HOB_HANDOFF_INFO_TABLE      *HobStart;
+  EFI_HOB_FIRMWARE_VOLUME         *FvHob;
+  EFI_HOB_GENERIC_HEADER          *HobEnd;
+  MM_COMM_BUFFER                  *MmCommBuffer;
   EFI_MMRAM_HOB_DESCRIPTOR_BLOCK  *MmramRangesHob;
   EFI_MMRAM_DESCRIPTOR            *MmramRanges;
   MP_INFORMATION_HOB_DATA         *MpInformationHobData;
   UINT32                          MpInfoBufferSize;
   UINT32                          MmramBufferSize;
 
-  // The transport currently supplies one inline CPU record. Validate the
-  // RISC-V BootInfo before applying the Arm-derived HOB/core lifecycle.
+  // The platform supplies a single inline CPU record and a 32-bit RPMI window size.
   if ((PayloadBootInfo == NULL) ||
+      (CommunicationStatus == NULL) ||
       (PayloadBootInfo->NumCpus != 1) ||
       (PayloadBootInfo->NumMmMemRegions != 5) ||
       (PayloadBootInfo->MmMemBase >= PayloadBootInfo->MmMemLimit) ||
@@ -212,6 +187,8 @@ CreateHobListFromBootInfo (
       (PayloadBootInfo->MmImageBase >= PayloadBootInfo->MmMemLimit) ||
       (PayloadBootInfo->MmImageSize == 0) ||
       (PayloadBootInfo->MmImageSize > PayloadBootInfo->MmMemLimit - PayloadBootInfo->MmImageBase) ||
+      (PayloadBootInfo->MmHeapBase == 0) ||
+      ((PayloadBootInfo->MmHeapBase & 7) != 0) ||
       (PayloadBootInfo->MmHeapBase < PayloadBootInfo->MmMemBase) ||
       (PayloadBootInfo->MmHeapBase >= PayloadBootInfo->MmMemLimit) ||
       (PayloadBootInfo->MmHeapSize < EFI_PAGE_SIZE) ||
@@ -221,54 +198,73 @@ CreateHobListFromBootInfo (
       (PayloadBootInfo->MmPcpuStackSize == 0) ||
       (PayloadBootInfo->MmPcpuStackSize > PayloadBootInfo->MmStackBase - PayloadBootInfo->MmMemBase) ||
       (PayloadBootInfo->MmNsCommBufBase == 0) ||
-      (PayloadBootInfo->MmNsCommBufSize <= EFI_PAGE_SIZE) ||
+      (PayloadBootInfo->MmNsCommBufSize == 0) ||
+      (PayloadBootInfo->MmNsCommBufSize > MAX_UINT32) ||
       ((PayloadBootInfo->MmNsCommBufBase & EFI_PAGE_MASK) != 0) ||
       ((PayloadBootInfo->MmNsCommBufSize & EFI_PAGE_MASK) != 0) ||
-      (PayloadBootInfo->MmNsCommBufBase > MAX_UINTN - PayloadBootInfo->MmNsCommBufSize))
+      (PayloadBootInfo->MmNsCommBufBase > MAX_UINTN - PayloadBootInfo->MmNsCommBufSize) ||
+      ((PayloadBootInfo->MmNsCommBufBase < PayloadBootInfo->MmMemLimit) &&
+       (PayloadBootInfo->MmNsCommBufBase + PayloadBootInfo->MmNsCommBufSize > PayloadBootInfo->MmMemBase)))
   {
     return NULL;
   }
 
-  // Create hoblist with PHIT and EOH
-  HobStart = HobConstructor (
-               (VOID *)(UINTN)PayloadBootInfo->MmMemBase,
-               (UINTN)PayloadBootInfo->MmMemLimit - PayloadBootInfo->MmMemBase,
-               (VOID *)(UINTN)PayloadBootInfo->MmHeapBase,
-               (VOID *)(UINTN)(PayloadBootInfo->MmHeapBase + PayloadBootInfo->MmHeapSize)
-               );
+  // The first heap page always has room for the PHIT and boot FV HOB.
+  HobStart = (EFI_HOB_HANDOFF_INFO_TABLE *)(UINTN)PayloadBootInfo->MmHeapBase;
+  FvHob    = (EFI_HOB_FIRMWARE_VOLUME *)(HobStart + 1);
+  ZeroMem (HobStart, sizeof (*HobStart) + sizeof (*FvHob));
+  HobStart->Header.HobType   = EFI_HOB_TYPE_HANDOFF;
+  HobStart->Header.HobLength = sizeof (*HobStart);
+  HobStart->Version          = EFI_HOB_HANDOFF_TABLE_VERSION;
+  HobStart->BootMode         = BOOT_WITH_FULL_CONFIGURATION;
+  HobStart->EfiMemoryBottom  = PayloadBootInfo->MmMemBase;
+  HobStart->EfiMemoryTop     = PayloadBootInfo->MmMemLimit;
+  HobStart->EfiFreeMemoryTop = PayloadBootInfo->MmHeapBase + PayloadBootInfo->MmHeapSize;
+  HobStart->EfiEndOfHobList  = (UINTN)(FvHob + 1);
 
-  ASSERT (HobStart == (VOID *)(UINTN)PayloadBootInfo->MmHeapBase);
-  if (HobStart == NULL) {
-    return NULL;
-  }
-
-  // Build Boot Firmware Volume HOB
-  BuildFvHob (PayloadBootInfo->MmImageBase, PayloadBootInfo->MmImageSize);
+  FvHob->Header.HobType   = EFI_HOB_TYPE_FV;
+  FvHob->Header.HobLength = sizeof (*FvHob);
+  FvHob->BaseAddress      = PayloadBootInfo->MmImageBase;
+  FvHob->Length           = PayloadBootInfo->MmImageSize;
 
   // Create MP Information HOB
   MpInfoBufferSize = OFFSET_OF (MP_INFORMATION_HOB_DATA, ProcessorInfoBuffer) +
                      (sizeof (EFI_PROCESSOR_INFORMATION) * PayloadBootInfo->NumCpus);
 
-  MpInformationHobData = BuildGuidHob (&gMpInformationHobGuid, MpInfoBufferSize);
+  MpInformationHobData = AppendGuidHob (HobStart, &gMpInformationHobGuid, MpInfoBufferSize);
   if (MpInformationHobData == NULL) {
     return NULL;
   }
 
   PopulateMpInformation (MpInformationHobData, PayloadBootInfo);
 
-  // Build communication buffer HOB
-  if (MmBuildCommBufferHob (PayloadBootInfo) != EFI_SUCCESS) {
+  // Only the PI message is shared. The MM entry point owns the Core's status,
+  // which is not part of the RPMI MM shared-memory layout.
+  MmCommBuffer = AppendGuidHob (HobStart, &gMmCommBufferHobGuid, sizeof (*MmCommBuffer));
+  if (MmCommBuffer == NULL) {
     return NULL;
   }
+
+  ZeroMem (CommunicationStatus, sizeof (*CommunicationStatus));
+  MmCommBuffer->PhysicalStart = PayloadBootInfo->MmNsCommBufBase;
+  MmCommBuffer->NumberOfPages = EFI_SIZE_TO_PAGES (PayloadBootInfo->MmNsCommBufSize);
+  MmCommBuffer->Status        = (EFI_PHYSICAL_ADDRESS)(UINTN)CommunicationStatus;
 
   // Create MMRAM ranges HOB
   MmramBufferSize = OFFSET_OF (EFI_MMRAM_HOB_DESCRIPTOR_BLOCK, Descriptor) +
                     (PayloadBootInfo->NumMmMemRegions * sizeof (EFI_MMRAM_DESCRIPTOR));
 
-  MmramRangesHob = BuildGuidHob (&gEfiMmPeiMmramMemoryReserveGuid, MmramBufferSize);
+  MmramRangesHob = AppendGuidHob (HobStart, &gEfiMmPeiMmramMemoryReserveGuid, MmramBufferSize);
   if (MmramRangesHob == NULL) {
     return NULL;
   }
+
+  // Include the end marker in the allocated range before describing free MMRAM.
+  HobEnd                        = (EFI_HOB_GENERIC_HEADER *)(UINTN)HobStart->EfiEndOfHobList;
+  HobEnd->HobType               = EFI_HOB_TYPE_END_OF_HOB_LIST;
+  HobEnd->HobLength             = sizeof (*HobEnd);
+  HobEnd->Reserved              = 0;
+  HobStart->EfiFreeMemoryBottom = (UINTN)(HobEnd + 1);
 
   MmramRangesHob->NumberOfMmReservedRegions = PayloadBootInfo->NumMmMemRegions;
   MmramRanges                               = &MmramRangesHob->Descriptor[0];
