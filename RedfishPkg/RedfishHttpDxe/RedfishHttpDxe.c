@@ -785,43 +785,42 @@ RedfishExpireResponse (
 }
 
 /**
-  Perform HTTP PATCH to send redfish resource to given resource URI.
-  It's caller's responsibility to free Response by calling FreeResponse ().
+  Perform HTTP PATCH with caller-supplied content and request headers.
 
   @param[in]  This          Pointer to EDKII_REDFISH_HTTP_PROTOCOL instance.
-  @param[in]  Service       Redfish service instance to perform HTTP PATCH.
+  @param[in]  Service       Redfish service instance.
   @param[in]  Uri           Target resource URI.
-  @param[in]  Content       Data to patch.
-  @param[in]  ContentSize   Size of the Content to be send to Redfish service.
-                            This is optional. When ContentSize is 0, ContentSize
-                            is the size of Content.
-  @param[in]  ContentType   Type of the Content to be send to Redfish service.
-                            This is optional. When ContentType is NULL, content
-                            type HTTP_CONTENT_TYPE_APP_JSON will be used.
-  @param[out] Response      HTTP response from redfish service.
+  @param[in]  Request       Request body and additional headers, such as If-Match.
+                            The caller retains ownership of the request and its fields.
+                            A zero ContentLength uses the length of the ASCII string.
+                            A NULL ContentType selects application/json.
+  @param[out] Response      HTTP response. Release it with FreeResponse ().
 
-  @retval     EFI_SUCCESS     Resource is returned successfully.
-  @retval     Others          Errors occur.
+  @retval EFI_SUCCESS           The operation succeeded.
+  @retval EFI_INVALID_PARAMETER A required input is invalid.
+  @retval Others                The operation failed.
 
 **/
+STATIC
 EFI_STATUS
 EFIAPI
-RedfishPatchResource (
+RedfishPatchResourceWithRequest (
   IN  EDKII_REDFISH_HTTP_PROTOCOL  *This,
   IN  REDFISH_SERVICE              Service,
   IN  EFI_STRING                   Uri,
-  IN  CHAR8                        *Content,
-  IN  UINTN                        ContentSize OPTIONAL,
-  IN  CHAR8                        *ContentType OPTIONAL,
+  IN  CONST REDFISH_REQUEST        *Request,
   OUT REDFISH_RESPONSE             *Response
   )
 {
   EFI_STATUS                  Status;
   UINTN                       RetryCount;
-  REDFISH_REQUEST             Request;
+  REDFISH_REQUEST             RequestData;
   REDFISH_HTTP_CACHE_PRIVATE  *Private;
 
-  if ((This == NULL) || (Service == NULL) || (Response == NULL) || IS_EMPTY_STRING (Uri) || IS_EMPTY_STRING (Content)) {
+  if ((This == NULL) || (Service == NULL) || (Response == NULL) || (Request == NULL) ||
+      IS_EMPTY_STRING (Uri) || IS_EMPTY_STRING (Request->Content) ||
+      ((Request->HeaderCount > 0) && (Request->Headers == NULL)))
+  {
     return EFI_INVALID_PARAMETER;
   }
 
@@ -830,11 +829,11 @@ RedfishPatchResource (
   Private    = REDFISH_HTTP_CACHE_PRIVATE_FROM_THIS (This);
   RetryCount = 0;
   ZeroMem (Response, sizeof (REDFISH_RESPONSE));
-  ZeroMem (&Request, sizeof (REDFISH_REQUEST));
 
-  Request.Content       = Content;
-  Request.ContentLength = ContentSize;
-  Request.ContentType   = ContentType;
+  //
+  // BuildRequestMessage fills in ContentLength when it is zero.
+  //
+  CopyMem (&RequestData, Request, sizeof (RequestData));
 
   //
   // Patch resource to redfish service.
@@ -845,7 +844,7 @@ RedfishPatchResource (
                     Service,
                     Uri,
                     HttpMethodPatch,
-                    &Request,
+                    &RequestData,
                     Response
                     );
     DEBUG ((REDFISH_HTTP_CACHE_DEBUG_REQUEST, "%a: HTTP request: %s :%r\n", __func__, Uri, Status));
@@ -899,6 +898,47 @@ RedfishPatchResource (
 ON_RELEASE:
 
   return Status;
+}
+
+/**
+  Perform HTTP PATCH to send redfish resource to given resource URI.
+  It's caller's responsibility to free Response by calling FreeResponse ().
+
+  @param[in]  This          Pointer to EDKII_REDFISH_HTTP_PROTOCOL instance.
+  @param[in]  Service       Redfish service instance to perform HTTP PATCH.
+  @param[in]  Uri           Target resource URI.
+  @param[in]  Content       Data to patch.
+  @param[in]  ContentSize   Size of the Content to be send to Redfish service.
+                            This is optional. When ContentSize is 0, ContentSize
+                            is the size of Content.
+  @param[in]  ContentType   Type of the Content to be send to Redfish service.
+                            This is optional. When ContentType is NULL, content
+                            type HTTP_CONTENT_TYPE_APP_JSON will be used.
+  @param[out] Response      HTTP response from redfish service.
+
+  @retval     EFI_SUCCESS     Resource is returned successfully.
+  @retval     Others          Errors occur.
+
+**/
+EFI_STATUS
+EFIAPI
+RedfishPatchResource (
+  IN  EDKII_REDFISH_HTTP_PROTOCOL  *This,
+  IN  REDFISH_SERVICE              Service,
+  IN  EFI_STRING                   Uri,
+  IN  CHAR8                        *Content,
+  IN  UINTN                        ContentSize OPTIONAL,
+  IN  CHAR8                        *ContentType OPTIONAL,
+  OUT REDFISH_RESPONSE             *Response
+  )
+{
+  REDFISH_REQUEST  Request;
+
+  ZeroMem (&Request, sizeof (Request));
+  Request.Content       = Content;
+  Request.ContentLength = ContentSize;
+  Request.ContentType   = ContentType;
+  return RedfishPatchResourceWithRequest (This, Service, Uri, &Request, Response);
 }
 
 /**
@@ -1266,7 +1306,8 @@ EDKII_REDFISH_HTTP_PROTOCOL  mEdkIIRedfishHttpProtocol = {
   RedfishDeleteResource,
   RedfishFreeRequest,
   RedfishFreeResponse,
-  RedfishExpireResponse
+  RedfishExpireResponse,
+  RedfishPatchResourceWithRequest
 };
 
 /**
