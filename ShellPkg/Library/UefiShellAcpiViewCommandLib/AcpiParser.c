@@ -266,7 +266,7 @@ DumpUint16 (
   IN UINT8         *Ptr
   )
 {
-  Print (Format, *(UINT16 *)Ptr);
+  Print (Format, ReadUnaligned16 ((CONST UINT16 *)Ptr));
 }
 
 /**
