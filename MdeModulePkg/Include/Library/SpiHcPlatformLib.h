@@ -2,7 +2,7 @@
 
   Function declarations for SpiHcPlatformLib
 
-  Copyright (C) 2024 Advanced Micro Devices, Inc. All rights reserved.<BR>
+  Copyright (C) 2024 - 2026 Advanced Micro Devices, Inc. All rights reserved.<BR> // [CODE_FIRST] 13226
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
 
