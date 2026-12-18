@@ -38,7 +38,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 #include "FvLib.h"
 #include "PeCoffLib.h"
 
-#define ARM64_UNCONDITIONAL_JUMP_INSTRUCTION      0x14000000
+#define ARM64_BRANCH_WITH_LINK_INSTRUCTION        0x94000000U
 
 BOOLEAN mArm = FALSE;
 BOOLEAN mRiscV = FALSE;
@@ -2085,13 +2085,15 @@ Returns:
 
       ResetVector[0] = (UINT64)(SecCoreEntryAddress - FvInfo->BaseAddress) >> 2;
 
-      // B SecEntryPoint - signed_immed_26 part +/-128MB offset
+      // BL SecEntryPoint - signed_immed_26 part +/-128MB offset
       if (ResetVector[0] > 0x03FFFFFF) {
         Error(NULL, 0, 3000, "Invalid", "SEC Entry point must be within 128MB of the start of the FV");
         return EFI_ABORTED;
       }
-      // Add opcode for an unconditional branch with no link. i.e.: " B SecEntryPoint"
-      ResetVector[0] |= ARM64_UNCONDITIONAL_JUMP_INSTRUCTION;
+      // Add opcode for a branch with link. i.e.: "BL SecEntryPoint"
+      // This populates the link register (X30) with FV base + 4 so SEC can
+      // determine the runtime location of the FV/FD in memory.
+      ResetVector[0] |= ARM64_BRANCH_WITH_LINK_INSTRUCTION;
     }
 
     // if a PEI core entry was found place its address in the vector area
