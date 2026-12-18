@@ -3084,6 +3084,11 @@ Dhcp6ReceivePacket (
       TxCb = NET_LIST_USER_STRUCT (Entry2, DHCP6_TX_CB, Link);
 
       if (Packet->Dhcp6.Header.TransactionId == TxCb->Xid) {
+        if (TxCb->TxPacket == NULL) {
+          ASSERT (TxCb->TxPacket != NULL);
+          continue;
+        }
+
         //
         // Find the corresponding packet in tx list, and check it whether belongs
         // to stateful exchange process.

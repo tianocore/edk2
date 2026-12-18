@@ -163,6 +163,7 @@ TcpIoConnect (
   @retval EFI_SUCCESS            Connect to the other endpoint of the TCP socket
                                  successfully.
   @retval EFI_INVALID_PARAMETER  One or more parameters are invalid.
+  @retval EFI_ALREADY_STARTED    An accepted TCP child is still owned by this socket.
   @retval EFI_UNSUPPORTED        One or more of the control options are not
                                  supported in the implementation.
 

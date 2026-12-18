@@ -209,7 +209,7 @@ BuildSmbiosType46TableEx (
   }
 
   if ((StringPropertyInfo == NULL) ||
-      (StringPropertyCount > (MAX_UINTN / sizeof (*TableList))))
+      (StringPropertyCount > (MAX_UINT32 / sizeof (*TableList))))
   {
     DEBUG ((DEBUG_ERROR, "%a: Invalid String Property object list\n", __func__));
     return EFI_INVALID_PARAMETER;
