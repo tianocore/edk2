@@ -2,6 +2,7 @@
 #  Shared git helper functions between scripts in this directory
 #
 #  Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.<BR>
+#  Copyright (c) Microsoft Corporation.<BR>
 #
 #  SPDX-License-Identifier: BSD-2-Clause-Patent
 #
@@ -16,7 +17,12 @@ except ImportError:
 
 def get_commit_modifications(repo, refspec):
     """Returns the Stats object for the commit specified in 'refspec'."""
-    commit = repo.commit(refspec)
+    try:
+        commit = repo.commit(refspec)
+    except (git.BadName, ValueError):
+        print(f'Refspec "{refspec}" not found.')
+        return {}
+
     return commit.stats
 
 def get_modified_files(repo, refspec):
