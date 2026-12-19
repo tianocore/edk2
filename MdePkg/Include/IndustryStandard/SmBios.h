@@ -1561,16 +1561,7 @@ typedef enum {
   SlotInformationGen3   = 0x03,
   SlotInformationGen4   = 0x04,
   SlotInformationGen5   = 0x05,
-  SlotInformationGen6   = 0x06,
-  // These generic names are kept temporarily for backwards compatibility and
-  // will be removed in a future PR. Consumers must migrate to the new definitions
-  Others = 0x00,
-  Gen1   = 0x01,
-  Gen2   = 0x02,
-  Gen3   = 0x03,
-  Gen4   = 0x04,
-  Gen5   = 0x05,
-  Gen6   = 0x06
+  SlotInformationGen6   = 0x06
 } MISC_SLOT_INFORMATION;
 
 ///
