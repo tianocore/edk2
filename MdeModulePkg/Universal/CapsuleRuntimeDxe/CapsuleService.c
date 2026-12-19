@@ -136,6 +136,12 @@ UpdateCapsule (
   // Walk through all capsules, record whether there is a capsule needs reset
   // or initiate reset. And then process capsules which has no reset flag directly.
   //
+
+  Status = PrepareProcessCapsuleImages (CapsuleHeaderArray, CapsuleCount);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
   for (ArrayNumber = 0; ArrayNumber < CapsuleCount; ArrayNumber++) {
     CapsuleHeader = CapsuleHeaderArray[ArrayNumber];
     //
@@ -143,14 +149,18 @@ UpdateCapsule (
     // Platform specific update for the non-reset capsule image.
     //
     if ((CapsuleHeader->Flags & CAPSULE_FLAGS_PERSIST_ACROSS_RESET) == 0) {
-      if (EfiAtRuntime () && !FeaturePcdGet (PcdSupportProcessCapsuleAtRuntime)) {
-        Status = EFI_OUT_OF_RESOURCES;
+      if (EfiAtRuntime ()) {
+        if (!FeaturePcdGet (PcdSupportProcessCapsuleAtRuntime)) {
+          Status = EFI_OUT_OF_RESOURCES;
+        } else {
+          Status = ProcessCapsuleImageAtRuntime (CapsuleHeader);
+        }
       } else {
         Status = ProcessCapsuleImage (CapsuleHeader);
       }
 
       if (EFI_ERROR (Status)) {
-        return Status;
+        break;
       }
     } else {
       NeedReset = TRUE;
@@ -158,6 +168,15 @@ UpdateCapsule (
         InitiateReset = TRUE;
       }
     }
+  }
+
+  CleanupProcessCapsuleImages (
+    EFI_ERROR (Status),
+    EFI_ERROR (Status) ? CapsuleHeaderArray[ArrayNumber] : NULL
+    );
+
+  if (EFI_ERROR (Status)) {
+    return Status;
   }
 
   //

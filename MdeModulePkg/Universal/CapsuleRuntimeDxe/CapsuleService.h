@@ -65,3 +65,57 @@ VOID
 CapsuleCacheWriteBack (
   IN  EFI_PHYSICAL_ADDRESS  ScatterGatherList
   );
+
+/**
+  The firmware implements to process the capsule image at runtime.
+
+  Caution: This function may receive untrusted input.
+
+  @param[in]  CapsuleHeader         Points to a capsule header.
+
+  @retval EFI_SUCCESS           Process Capsule Image successfully.
+  @retval EFI_UNSUPPORTED       Capsule image is not supported by the firmware.
+  @retval EFI_VOLUME_CORRUPTED  FV volume in the capsule is corrupted.
+  @retval EFI_OUT_OF_RESOURCES  Not enough memory.
+
+**/
+EFI_STATUS
+EFIAPI
+ProcessCapsuleImageAtRuntime (
+  IN EFI_CAPSULE_HEADER  *CapsuleHeader
+  );
+
+/**
+  Before processing capsule image, do additional check and preparation
+  for update.
+
+  @param[in]  CapsuleHeaderArray Virtual pointer to an array of virtual pointers to the capsules
+                                 being passed into update capsule
+  @param[in]  CapsuleCount       Number of pointers to EFI_CAPSULE_HEADER in
+                                 CaspuleHeaderArray.
+
+  @return EFI_SUCCESS            Success
+  @return Others                 Error.
+
+**/
+EFI_STATUS
+EFIAPI
+PrepareProcessCapsuleImages (
+  IN EFI_CAPSULE_HEADER  **CapsuleHeaderArray,
+  IN UINTN               CapsuleCount
+  );
+
+/**
+  After processing capsule image, do additional cleanup.
+
+  @param[in]  Abort              Updating is failed or not.
+  @param[in]  CapsuleHeader      If Abort is true, the failed capsule header.
+                                 Otherwise, NULL.
+
+**/
+VOID
+EFIAPI
+CleanupProcessCapsuleImages (
+  IN BOOLEAN             Abort,
+  IN EFI_CAPSULE_HEADER  *CapsuleHeader
+  );
