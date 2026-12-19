@@ -1,12 +1,15 @@
-#/** @file
+## @file
+#  XIP-safe PL011 SerialPortLib instance.
 #
-#  Component description file for PL011SerialPortLib module
+#  This instance keeps no mutable global state and is safe for XIP modules
+#  executing directly from flash. See PL011SerialPortLibRam.inf for a RAM-only
+#  variant that guards entry points until SerialPortInitialize() succeeds.
 #
-#  Copyright (c) 2011-2016, ARM Ltd. All rights reserved.<BR>
-#
+#  Copyright (c) 2011 - 2016, ARM Ltd. All rights reserved.<BR>
+#  Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.<BR>
 #  SPDX-License-Identifier: BSD-2-Clause-Patent
 #
-#**/
+##
 
 [Defines]
   INF_VERSION                    = 0x00010005
@@ -18,6 +21,8 @@
 
 [Sources.common]
   PL011SerialPortLib.c
+  PL011SerialPortLibInternal.h
+  PL011SerialPortLibXip.c
 
 [LibraryClasses]
   PL011UartClockLib
