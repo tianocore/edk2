@@ -1534,47 +1534,75 @@ This mode is used by the test running plugin to aggregate the results for CI tes
 
 ### Code Coverage
 
-Host based Unit Tests will automatically enable coverage data.
+Code coverage is enabled by default for host-based unit tests. Set `CODE_COVERAGE=FALSE` to disable report generation.
+Coverage generation produces a Cobertura report per package tested and a combined report for all packages tested.
+The per-package Cobertura report will be present at `Build/<Pkg>/HostTest/<Target_Toolchain>/<Pkg>_coverage.xml`. The
+overall cobertura report will be present at `Build/coverage.xml`. When `CI_PACKAGE_NAME` is not set, the per-build
+report is named `coverage.xml`. The combined report retains the coverage tool's original organization.
+
+Code coverage reporting has four configuration options:
+
+1. `CC_REORGANIZE`: Controls if code coverage results are re-formatted into a "by-inf" folder
+   structure rather than the default "by-test" folder structure. Default: `TRUE`
+1. `CC_FULL`: Includes coverage data with zero hits for untested source files in the package.
+   Requires the optional `pygount` Python package. Default: `FALSE`
+1. `CC_FLATTEN`: Groups all source files together, rather than by INF. Default: `FALSE`
+1. `CC_EXCLUDE`: Comma separated list of fnmatch expressions to exclude from results.
+   Default: `*NULL*,*Null*,*null*`. Set `CC_EXCLUDE=` to disable these exclusions.
+
+**NOTE:** `CC_FULL`, `CC_FLATTEN`, and `CC_EXCLUDE` only apply when `CC_REORGANIZE=TRUE`, and only affect
+the per-package report.
+
+**TIP:** `CC_FLATTEN=TRUE` can change coverage percentages because it de-duplicates source files
+consumed by multiple INFs.
 
 For Windows, this is primarily leveraged for pipeline builds, but this can be leveraged locally using the
 OpenCppCoverage windows tool to parse coverage data to cobertura xml format.
 
+#### Prerequisites
+
+In addition to required prerequisites to build and test, there are additional requirements for calculating code
+coverage files as noted below. Install the Python dependencies from `pip-requirements.txt`, including
+`lcov-cobertura`. If `CC_FULL=TRUE` is used, also install `pygount` (`python -m pip install pygount`).
+
 * Windows Prerequisite
 
-  ```bash
-  Download and install https://github.com/OpenCppCoverage/OpenCppCoverage/releases
-  python -m pip install --upgrade -r ./pip-requirements.txt
-  stuart_ci_build -c .pytool/CISettings.py  -t NOOPT TOOL_CHAIN_TAG=VS2026 -p MdeModulePkg
-  Open Build/coverage.xml
-  ```
-
-  * How to see code coverage data on IDE Visual Studio
-
-    ```bash
-    Open Visual Studio VS2026 or above version
-    Click "Tools" -> "OpenCppCoverage Settings"
-    Fill your execute file into "Program to run:"
-    Click "Tools" -> "Run OpenCppCoverage"
-    ```
-
-For Linux, this is primarily leveraged for pipeline builds, but this can be leveraged locally using the
-lcov linux tool, and parsed using the lcov_cobertura python tool to parse it to cobertura xml format.
+  1. OpenCppCoverage: Download and install <https://github.com/OpenCppCoverage/OpenCppCoverage/releases>
 
 * Linux Prerequisite
 
-  ```bash
-  sudo apt-get install -y lcov
-  python -m pip install --upgrade -r ./pip-requirements.txt
-  stuart_ci_build -c .pytool/CISettings.py  -t NOOPT TOOL_CHAIN_TAG=GCC -p MdeModulePkg
-  Open Build/coverage.xml
-  ```
+  1. lcov: sudo apt-get install -y lcov
 
-  * How to see code coverage data on IDE Visual Studio Code
+* Clang Prerequisites (Windows or Linux)
 
-    ```bash
-    Download plugin "Coverage Gutters"
-    Press Hot Key "Ctrl + Shift + P" and click option "Coverage Gutters: Display Coverage"
-    ```
+  1. `llvm-profdata` and `llvm-cov` from the LLVM toolchain must be on `PATH`.
+
+#### Examples
+
+```bash
+stuart_ci_build -c .pytool/CISettings.py -t NOOPT TOOL_CHAIN_TAG=VS2026 -p MdeModulePkg CODE_COVERAGE=TRUE
+stuart_ci_build -c .pytool/CISettings.py -t NOOPT TOOL_CHAIN_TAG=VS2026 CODE_COVERAGE=TRUE CC_FLATTEN=TRUE CC_FULL=FALSE
+```
+
+How to see code coverage data on IDE Visual Studio
+
+```text
+Open Visual Studio VS2019 or above version
+Click "Tools" -> "OpenCppCoverage Settings"
+Fill your execute file into "Program to run:"
+Click "Tools" -> "Run OpenCppCoverage"
+```
+
+#### Additional Tools
+
+There are a plethora of open source tools for generating reports from a Cobertura file, which is why it was selected as
+the output file format. Tools such as pycobertura (`pip install pycobertura`) and [reportgenerator](https://www.nuget.org/packages/dotnet-reportgenerator-globaltool)
+can be utilized to generate different report types, such as local html reports. VSCode Extensions such as [Coverage Gutters](https://marketplace.visualstudio.com/items?itemName=ryanluker.vscode-coverage-gutters)
+can highlight coverage results directly in the file, and cloud tools such as [CodeCov](https://about.codecov.io/) can
+consume cobertura files to provide PR checks and general code coverage statistics for the repository.
+
+**REMINDER:** Use `CODE_COVERAGE=FALSE` to disable coverage report generation, or use `CC_FLATTEN=TRUE`
+and `CC_FULL=TRUE` to customize the per-package report.
 
 ### Important Note
 
