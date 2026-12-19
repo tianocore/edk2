@@ -100,3 +100,15 @@ EFI_STATUS
 TransferS3ContextToBootScript (
   IN S3_CONTEXT  *S3Context
   );
+
+UINT32
+EFIAPI
+IgvmGetAcpiPolicy (
+  VOID
+  );
+
+EFI_STATUS
+EFIAPI
+InstallIgvmTables (
+  IN   EFI_ACPI_TABLE_PROTOCOL  *AcpiProtocol
+  );
