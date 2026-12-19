@@ -154,8 +154,8 @@ protected:
     ) override
   {
     // Set up default behavior for GetObject
-    ON_CALL (MockConfigMgrProtocol, GetObject (_, _, _, _))
-      .WillByDefault (Return (EFI_NOT_FOUND));
+    EXPECT_CALL (MockConfigMgrProtocol, GetObject (_, _, _, _))
+      .WillRepeatedly (Return (EFI_NOT_FOUND));
 
     // Set up configuration manager info
     CfgMgrInfo.Revision = CREATE_REVISION (1, 0);

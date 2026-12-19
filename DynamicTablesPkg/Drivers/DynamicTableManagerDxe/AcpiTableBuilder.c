@@ -34,6 +34,14 @@ STATIC ACPI_TABLE_PRESENCE_INFO  *mAcpiVerifyTables;
 STATIC UINT32                    mAcpiVerifyTablesCount;
 STATIC INT32                     mAcpiVerifyTablesFadtIndex;
 
+///
+/// ACPI tables that can reference SMBIOS handles.
+///
+STATIC CONST UINT32  mAcpiSmbiosDependentSignatures[] = {
+  EFI_ACPI_6_7_NVDIMM_FIRMWARE_INTERFACE_TABLE_STRUCTURE_SIGNATURE,
+  EFI_ACPI_6_7_HETEROGENEOUS_MEMORY_ATTRIBUTE_TABLE_SIGNATURE
+};
+
 /** This macro expands to a function that retrieves the ACPI Table
     List from the Configuration Manager.
 */
@@ -685,6 +693,10 @@ AcpiTableProtocolReady (
   EDKII_DYNAMIC_TABLE_FACTORY_PROTOCOL   *TableFactoryProtocol;
   METADATA_ROOT_HANDLE                   Root;
   EFI_ACPI_TABLE_PROTOCOL                *AcpiTableProtocol;
+  CM_STD_OBJ_ACPI_TABLE_INFO             *AcpiTableInfo;
+  UINT32                                 AcpiTableCount;
+  UINT32                                 TableIndex;
+  UINTN                                  SignatureIndex;
 
   // Find the AcpiTable protocol
   Status = gBS->LocateProtocol (
@@ -752,6 +764,31 @@ AcpiTableProtocolReady (
     CfgMfrInfo->OemId[4],
     CfgMfrInfo->OemId[5]
     ));
+
+  // Some ACPI tables reference handles assigned when SMBIOS records are
+  // installed. If the Configuration Manager requests one of those tables,
+  // defer the entire ACPI pass until pending SMBIOS processing completes.
+  if (mSmbiosState == SmbiosPending) {
+    Status = GetEStdObjAcpiTableList (
+               CfgMgrProtocol,
+               CM_NULL_TOKEN,
+               &AcpiTableInfo,
+               &AcpiTableCount
+               );
+    if (EFI_ERROR (Status)) {
+      DEBUG ((DEBUG_ERROR, "ERROR: Failed to get ACPI Table List. Status = %r\n", Status));
+      ASSERT_EFI_ERROR (Status);
+      return;
+    }
+
+    for (TableIndex = 0; TableIndex < AcpiTableCount; TableIndex++) {
+      for (SignatureIndex = 0; SignatureIndex < ARRAY_SIZE (mAcpiSmbiosDependentSignatures); SignatureIndex++) {
+        if (AcpiTableInfo[TableIndex].AcpiTableSignature == mAcpiSmbiosDependentSignatures[SignatureIndex]) {
+          return;
+        }
+      }
+    }
+  }
 
   Status = GetAcpiTablePresenceInfo (
              &mAcpiVerifyTables,
