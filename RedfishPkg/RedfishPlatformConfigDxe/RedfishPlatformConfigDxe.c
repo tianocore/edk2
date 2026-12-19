@@ -1816,6 +1816,10 @@ RedfishPlatformConfigSetStatementCommon (
     return EFI_NOT_FOUND;
   }
 
+  if (TargetStatement->GrayedOut || ((TargetStatement->Flags & EFI_IFR_FLAG_READ_ONLY) != 0)) {
+    return EFI_WRITE_PROTECTED;
+  }
+
   if (StatementValue->Type != TargetStatement->HiiStatement->Value.Type) {
     //
     // We treat one-of type as string in Redfish. But one-of statement is not
