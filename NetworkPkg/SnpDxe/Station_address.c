@@ -240,6 +240,11 @@ SnpUndi32StationAddress (
       goto ON_EXIT;
   }
 
+  if (!Reset && !Snp->Mode.MacAddressChangeable) {
+    Status = EFI_UNSUPPORTED;
+    goto ON_EXIT;
+  }
+
   if (Reset) {
     Status = PxeSetStnAddr (Snp, NULL);
   } else {
