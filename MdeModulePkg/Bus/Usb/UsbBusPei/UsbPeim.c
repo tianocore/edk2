@@ -838,7 +838,16 @@ PeiUsbGetAllConfiguration (
     // Parse all the endpoint descriptor within this interface
     //
     NumOfEndpoint = PeiUsbDevice->InterfaceDescList[InterfaceIndex]->NumEndpoints;
-    ASSERT (NumOfEndpoint <= MAX_ENDPOINT);
+    if (NumOfEndpoint > MAX_ENDPOINT) {
+      DEBUG ((
+        DEBUG_ERROR,
+        "%a: NumEndpoints %Lu exceeds %d\n",
+        __func__,
+        (UINT64)NumOfEndpoint,
+        MAX_ENDPOINT
+        ));
+      return EFI_DEVICE_ERROR;
+    }
 
     for (Index = 0; Index < NumOfEndpoint; Index++) {
       //
