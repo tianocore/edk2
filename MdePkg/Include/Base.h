@@ -771,7 +771,7 @@ typedef UINTN *BASE_LIST;
 #endif
 
 #ifndef OFFSET_OF
-#define OFFSET_OF(TYPE, Field)  ((UINTN) &(((TYPE *)0)->Field))
+#define OFFSET_OF(TYPE, Field)  ((UINTN)(UINT64) &(((TYPE *)0)->Field))
 #endif
 
 /**
