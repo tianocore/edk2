@@ -1151,6 +1151,8 @@ ParseDnsResponse (
   UINT32  RRCount;
   UINT32  AnswerSectionNum;
   UINT32  CNameTtl;
+  UINT32  LabelSize;
+  UINT32  NameLength;
 
   EFI_IPv4_ADDRESS  *HostAddr4;
   EFI_IPv6_ADDRESS  *HostAddr6;
@@ -1415,28 +1417,101 @@ ParseDnsResponse (
 
   for (AnswerSectionNum = 0; AnswerSectionNum < DnsHeader->AnswersNum; AnswerSectionNum++) {
     //
-    // Check whether the remaining packet length is available or not.
+    // Check if there is at least one byte to check for PTR or labels.
     //
-    if (RemainingLength <= sizeof (UINT16) + sizeof (DNS_ANSWER_SECTION)) {
+    if (RemainingLength < sizeof (UINT8)) {
       *Completed = FALSE;
       Status     = EFI_ABORTED;
       goto ON_EXIT;
-    } else {
-      RemainingLength -= (sizeof (UINT16) + sizeof (DNS_ANSWER_SECTION));
     }
 
     //
-    // Answer name should be PTR, else EFI_UNSUPPORTED returned.
+    // Answer name should be PTR.
     //
     if ((*(UINT8 *)AnswerName & 0xC0) != 0xC0) {
-      Status = EFI_UNSUPPORTED;
-      goto ON_EXIT;
+      //
+      // Some DNS servers may respond with uncompressed domain name.
+      // Skip the domain labels, the last label is a zero length label.
+      // (RFC1035 - 4.1.4. Message compression).
+      //
+      NameLength = 0;
+      while (TRUE) {
+        if ((RemainingLength < sizeof (UINT8)) ||
+            // RFC1035 - 2.3.4 - Names size cannot be greater than DNS_MAX_NAME_SIZE (255).
+            // The root byte or pointer to suffix adds at least one byte.
+            (NameLength > DNS_MAX_NAME_SIZE - sizeof (UINT8)))
+        {
+          *Completed = FALSE;
+          Status     = EFI_ABORTED;
+          goto ON_EXIT;
+        }
+
+        LabelSize        = *(UINT8 *)AnswerName;
+        AnswerName      += sizeof (UINT8);
+        RemainingLength -= sizeof (UINT8);
+        NameLength      += sizeof (UINT8);
+        if (LabelSize == 0) {
+          break;
+        }
+
+        // Check for a pointer to another label
+        // (bits 6 and 7 on) and skip it
+        if ((LabelSize & 0xC0) == 0xC0) {
+          if (RemainingLength < sizeof (UINT8)) {
+            *Completed = FALSE;
+            Status     = EFI_ABORTED;
+            goto ON_EXIT;
+          }
+
+          // Skip pointer second byte
+          AnswerName      += sizeof (UINT8);
+          RemainingLength -= sizeof (UINT8);
+          continue;
+        }
+
+        // Label size cannot be greater than DNS_MAXIMUM_LABEL_LEN (63),
+        // because the last two bits (7 and 6) of label size must be zero.
+        if ((LabelSize > DNS_MAXIMUM_LABEL_LEN) || (RemainingLength < LabelSize)) {
+          *Completed = FALSE;
+          Status     = EFI_ABORTED;
+          goto ON_EXIT;
+        }
+
+        // Skip this domain label.
+        AnswerName      += LabelSize;
+        RemainingLength -= LabelSize;
+        NameLength      += LabelSize;
+      }
+
+      if (RemainingLength < sizeof (DNS_ANSWER_SECTION)) {
+        *Completed = FALSE;
+        Status     = EFI_ABORTED;
+        goto ON_EXIT;
+      }
+
+      RemainingLength -= sizeof (DNS_ANSWER_SECTION);
+
+      // Get Answer section.
+      AnswerSection = (DNS_ANSWER_SECTION *)AnswerName;
+    } else {
+      //
+      // Check whether the remaining packet length is available or not.
+      //
+      if (RemainingLength <= sizeof (UINT16) + sizeof (DNS_ANSWER_SECTION)) {
+        *Completed = FALSE;
+        Status     = EFI_ABORTED;
+        goto ON_EXIT;
+      }
+
+      RemainingLength -= (sizeof (UINT16) + sizeof (DNS_ANSWER_SECTION));
+
+      // Get Answer section.
+      AnswerSection = (DNS_ANSWER_SECTION *)(AnswerName + sizeof (UINT16));
     }
 
     //
-    // Get Answer section.
+    // Convert Answer section endianess.
     //
-    AnswerSection             = (DNS_ANSWER_SECTION *)(AnswerName + sizeof (UINT16));
     AnswerSection->Type       = NTOHS (AnswerSection->Type);
     AnswerSection->Class      = NTOHS (AnswerSection->Class);
     AnswerSection->Ttl        = NTOHL (AnswerSection->Ttl);
