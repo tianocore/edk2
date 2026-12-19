@@ -196,6 +196,7 @@ typedef struct _URB {
   UINTN                              TrbNum;
   BOOLEAN                            StartDone;
   BOOLEAN                            EndDone;
+  BOOLEAN                            ShortPacket;
   BOOLEAN                            Finished;
 
   TRB_TEMPLATE                       *EvtTrb;
