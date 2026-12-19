@@ -449,6 +449,7 @@ typedef struct {
       UINT8    GetPublicKeyFromPem           : 1;
       UINT8    PublicKeyToPEM                : 1;
       UINT8    GetCurveNid                   : 1;
+      UINT8    SetPubKey                     : 1;
     } Services;
     UINT32    Family;
   } Ec;

@@ -952,6 +952,149 @@ fail:
 }
 
 /**
+  Sets the public key component into the established EC context.
+  The Ec context should be correctly initialized by EcNewByNid. Any key previously
+  held by the context is replaced. The resulting context can be used for
+  EcDsaVerify() and EcDhComputeKey().
+  For P-256, the PublicKeySize is 64. First 32-byte is X, Second 32-byte is Y.
+  For P-384, the PublicKeySize is 96. First 48-byte is X, Second 48-byte is Y.
+  For P-521, the PublicKeySize is 132. First 66-byte is X, Second 66-byte is Y.
+  X and Y are big-endian and zero-padded to the curve size.
+
+  @param[in, out]  EcContext      Pointer to EC context being set.
+  @param[in]       PublicKey      Pointer to the public key X,Y.
+  @param[in]       PublicKeySize  Size of PublicKey in bytes.
+
+  @retval  TRUE   EC public key was set successfully.
+  @retval  FALSE  Invalid EC context, size, or point not on the curve.
+**/
+BOOLEAN
+EFIAPI
+EcSetPubKey (
+  IN OUT  VOID         *EcContext,
+  IN      CONST UINT8  *PublicKey,
+  IN      UINTN        PublicKeySize
+  )
+{
+  EC_CONTEXT    *EcCtx;
+  EVP_PKEY_CTX  *EvpCtx;
+  EVP_PKEY      *NewPkey;
+  CHAR8         GroupName[20];
+  UINTN         HalfSize;
+  OSSL_PARAM    Params[3];
+  INT32         Bits;
+  UINT8         *EncodedPoint;
+  UINTN         EncodedPointSize;
+  BOOLEAN       RetVal;
+
+  if ((EcContext == NULL) || (PublicKey == NULL) || (PublicKeySize == 0) || (PublicKeySize > INT_MAX)) {
+    return FALSE;
+  }
+
+  EcCtx = (EC_CONTEXT *)EcContext;
+
+  if (EcCtx->EvpParam == NULL) {
+    return FALSE;
+  }
+
+  if (EVP_PKEY_get_utf8_string_param (
+        EcCtx->EvpParam,
+        OSSL_PKEY_PARAM_GROUP_NAME,
+        GroupName,
+        sizeof (GroupName),
+        NULL
+        ) != 1)
+  {
+    return FALSE;
+  }
+
+  if (EVP_PKEY_get_int_param (EcCtx->EvpParam, OSSL_PKEY_PARAM_BITS, &Bits) != 1) {
+    return FALSE;
+  }
+
+  HalfSize = (Bits + 7) / 8;
+
+  if (PublicKeySize != HalfSize * 2) {
+    return FALSE;
+  }
+
+  RetVal  = FALSE;
+  EvpCtx  = NULL;
+  NewPkey = NULL;
+
+  // Prepare uncompressed SEC1 encoded point.
+  EncodedPointSize = 1 + PublicKeySize;
+
+  EncodedPoint = OPENSSL_zalloc (EncodedPointSize);
+  if (EncodedPoint == NULL) {
+    return FALSE;
+  }
+
+  EncodedPoint[0] = POINT_CONVERSION_UNCOMPRESSED;
+  CopyMem (EncodedPoint + 1, PublicKey, PublicKeySize);
+
+  Params[0] = OSSL_PARAM_construct_utf8_string (
+                OSSL_PKEY_PARAM_GROUP_NAME,
+                GroupName,
+                0
+                );
+  Params[1] = OSSL_PARAM_construct_octet_string (
+                OSSL_PKEY_PARAM_PUB_KEY,
+                EncodedPoint,
+                EncodedPointSize
+                );
+  Params[2] = OSSL_PARAM_construct_end ();
+
+  EvpCtx = EVP_PKEY_CTX_new_from_name (NULL, "EC", NULL);
+  if (EvpCtx == NULL) {
+    goto fail;
+  }
+
+  if (EVP_PKEY_fromdata_init (EvpCtx) != 1) {
+    goto fail;
+  }
+
+  if (EVP_PKEY_fromdata (EvpCtx, &NewPkey, EVP_PKEY_PUBLIC_KEY, Params) != 1) {
+    goto fail;
+  }
+
+  EVP_PKEY_CTX_free (EvpCtx);
+
+  // Validate the public key (point on curve).
+  EvpCtx = EVP_PKEY_CTX_new (NewPkey, NULL);
+  if (EvpCtx == NULL) {
+    goto fail;
+  }
+
+  if (EVP_PKEY_public_check (EvpCtx) != 1) {
+    goto fail;
+  }
+
+  if (EcCtx->EvpPkey != NULL) {
+    EVP_PKEY_free (EcCtx->EvpPkey);
+  }
+
+  EcCtx->EvpPkey = NewPkey;
+  NewPkey        = NULL;
+  RetVal         = TRUE;
+
+fail:
+  if (NewPkey != NULL) {
+    EVP_PKEY_free (NewPkey);
+  }
+
+  if (EvpCtx != NULL) {
+    EVP_PKEY_CTX_free (EvpCtx);
+  }
+
+  if (EncodedPoint != NULL) {
+    OPENSSL_free (EncodedPoint);
+  }
+
+  return RetVal;
+}
+
+/**
   Computes exchanged common key.
   Given peer's public key (X, Y), this function computes the exchanged common key,
   based on its own context including value of curve parameter and random secret.

@@ -22,7 +22,7 @@
 /// the EDK II Crypto Protocol is extended, this version define must be
 /// increased.
 ///
-#define EDKII_CRYPTO_VERSION  32
+#define EDKII_CRYPTO_VERSION  33
 
 ///
 /// EDK II Crypto Protocol forward declaration
@@ -5903,6 +5903,31 @@ BOOLEAN
   );
 
 /**
+  Sets the public key component into the established EC context.
+  The Ec context should be correctly initialized by EcNewByNid. Any key previously
+  held by the context is replaced. The resulting context can be used for
+  EcDsaVerify() and EcDhComputeKey().
+  For P-256, the PublicKeySize is 64. First 32-byte is X, Second 32-byte is Y.
+  For P-384, the PublicKeySize is 96. First 48-byte is X, Second 48-byte is Y.
+  For P-521, the PublicKeySize is 132. First 66-byte is X, Second 66-byte is Y.
+  X and Y are big-endian and zero-padded to the curve size.
+
+  @param[in, out]  EcContext      Pointer to EC context being set.
+  @param[in]       PublicKey      Pointer to the public key X,Y.
+  @param[in]       PublicKeySize  Size of PublicKey in bytes.
+
+  @retval  TRUE   EC public key was set successfully.
+  @retval  FALSE  Invalid EC context, size, or point not on the curve.
+**/
+typedef
+BOOLEAN
+(EFIAPI *EDKII_CRYPTO_EC_SET_PUB_KEY)(
+  IN OUT  VOID         *EcContext,
+  IN      CONST UINT8  *PublicKey,
+  IN      UINTN        PublicKeySize
+  );
+
+/**
   Computes exchanged common key.
   Given peer's public key (X, Y), this function computes the exchanged common key,
   based on its own context including value of curve parameter and random secret.
@@ -7368,6 +7393,8 @@ struct _EDKII_CRYPTO_PROTOCOL {
   EDKII_CRYPTO_HKDF_SHA_512_EXTRACT_AND_EXPAND        HkdfSha512ExtractAndExpand;
   EDKII_CRYPTO_HKDF_SHA_512_EXTRACT                   HkdfSha512Extract;
   EDKII_CRYPTO_HKDF_SHA_512_EXPAND                    HkdfSha512Expand;
+  /// Ec (Continued)
+  EDKII_CRYPTO_EC_SET_PUB_KEY                         EcSetPubKey;
 };
 
 extern GUID  gEdkiiCryptoProtocolGuid;
