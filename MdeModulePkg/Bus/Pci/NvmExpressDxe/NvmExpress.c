@@ -900,7 +900,7 @@ NvmExpressDriverBindingSupported (
   // If the NVMe pass-thru protocol is already installed on the controller,
   // then another NVMe driver has already started and configured it.  Binding
   // to the controller would reset it (see NvmeControllerInit()) and destroy
-  // the state of that driver, so report the controller as already started.
+  // the state of that driver, so report the controller as unsupported by this driver.
   //
   Status = gBS->OpenProtocol (
                   Controller,
@@ -916,7 +916,7 @@ NvmExpressDriverBindingSupported (
       "NvmExpressDriverBindingSupported: %a\n",
       "controller already managed by another NVMe driver"
       ));
-    Status = EFI_ALREADY_STARTED;
+    Status = EFI_UNSUPPORTED;
   } else {
     //
     // EFI_NOT_FOUND here just means no other driver owns the controller,
