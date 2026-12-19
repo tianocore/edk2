@@ -38,6 +38,7 @@
 
 [Pcd]
   gUefiCpuPkgTokenSpaceGuid.PcdCpuNumberOfReservedVariableMtrrs   ## SOMETIMES_CONSUMES
+  gUefiCpuPkgTokenSpaceGuid.PcdMtrrSkipWbinvdOnSelfSnoop          ## SOMETIMES_CONSUMES
 
 [BuildOptions]
   MSFT:*_*_*_CC_FLAGS     = -D _CRT_SECURE_NO_WARNINGS
