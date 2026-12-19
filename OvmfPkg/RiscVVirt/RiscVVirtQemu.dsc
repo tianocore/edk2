@@ -44,6 +44,23 @@
   DEFINE DEBUG_ON_SERIAL_PORT     = TRUE
 
   #
+  # Generate the ACPI tables in the firmware with DynamicTablesPkg from the
+  # platform Device Tree (a Configuration Manager, RiscVVirtCfgMgrDxe),
+  # instead of installing the tables QEMU builds (OvmfPkg/AcpiPlatformDxe).
+  # The image then runs on any machine with an equivalent Device Tree.
+  # Enable with -D DYNAMIC_TABLES_FRAMEWORK.
+  #
+  DEFINE DYNAMIC_TABLES_FRAMEWORK = FALSE
+
+  #
+  # With DYNAMIC_TABLES_FRAMEWORK, describe PCI INTx with PCI Interrupt Link
+  # Devices whose _PRS/_CRS state the trigger mode and polarity from the
+  # Device Tree interrupt-map, instead of hardwired _PRT entries, which
+  # state neither. -D PCI_INTX_LINKS=FALSE restores the hardwired entries.
+  #
+  DEFINE PCI_INTX_LINKS           = TRUE
+
+  #
   # Shell can be useful for debugging but should not be enabled for production
   #
   DEFINE BUILD_SHELL             = TRUE
@@ -272,9 +289,17 @@
   gEfiMdePkgTokenSpaceGuid.PcdPciIoTranslation|0x0
 
   #
-  # SMBIOS entry point version
+  # SMBIOS entry point version. With DYNAMIC_TABLES_FRAMEWORK the structures
+  # come from the Configuration Manager (DynamicTablesPkg generators), not
+  # from QEMU fw_cfg, so the version is the firmware's own: 3.8 (RISC-V
+  # BRS-I asks for >= 3.7.0; the Type 4 structure carries the 3.8 Socket
+  # Type field).
   #
+!if $(DYNAMIC_TABLES_FRAMEWORK) == TRUE
+  gEfiMdeModulePkgTokenSpaceGuid.PcdSmbiosVersion|0x0308
+!else
   gEfiMdeModulePkgTokenSpaceGuid.PcdSmbiosVersion|0x0300
+!endif
   gEfiMdeModulePkgTokenSpaceGuid.PcdSmbiosDocRev|0x0
   gUefiOvmfPkgTokenSpaceGuid.PcdQemuSmbiosValidated|FALSE
 
@@ -535,11 +560,20 @@
   #
   # SMBIOS Support
   #
+!if $(DYNAMIC_TABLES_FRAMEWORK) == TRUE
+  #
+  # KEY: no SmbiosPlatformDxe or DetectSmbiosVersionLib (QEMU fw_cfg
+  # SMBIOS): the Dynamic Table Manager installs the structures, the same
+  # on every machine with the same Device Tree.
+  #
+  MdeModulePkg/Universal/SmbiosDxe/SmbiosDxe.inf
+!else
   MdeModulePkg/Universal/SmbiosDxe/SmbiosDxe.inf {
     <LibraryClasses>
       NULL|OvmfPkg/Library/SmbiosVersionLib/DetectSmbiosVersionLib.inf
   }
   OvmfPkg/SmbiosPlatformDxe/SmbiosPlatformDxe.inf
+!endif
 
   #
   # PCI support
@@ -598,13 +632,25 @@
   #
   # ACPI Support
   #
+!if $(DYNAMIC_TABLES_FRAMEWORK) != TRUE
   OvmfPkg/PlatformHasAcpiDtDxe/PlatformHasAcpiDtDxe.inf
+!endif
   MdeModulePkg/Universal/Acpi/BootGraphicsResourceTableDxe/BootGraphicsResourceTableDxe.inf
   MdeModulePkg/Universal/Acpi/AcpiHardwareErrorTableDxe/HardwareErrorSourceTableDxe.inf
+!if $(DYNAMIC_TABLES_FRAMEWORK) == TRUE
+  #
+  # KEY: DynamicTablesPkg generates the tables from the Configuration
+  # Manager, which also installs gEdkiiPlatformHasAcpiGuid; nothing reads
+  # QEMU's fw_cfg ACPI blobs. The Table Manager and Factory come from
+  # DynamicTables.dsc.inc (end of this file).
+  #
+  OvmfPkg/RiscVVirt/RiscVVirtCfgMgrDxe/ConfigurationManagerDxe.inf
+!else
   OvmfPkg/AcpiPlatformDxe/AcpiPlatformDxe.inf {
     <LibraryClasses>
       NULL|OvmfPkg/Fdt/FdtPciPcdProducerLib/FdtPciPcdProducerLib.inf
   }
+!endif
 
 !if $(CAPSULE_ENABLE) == TRUE
   MdeModulePkg/Universal/EsrtFmpDxe/EsrtFmpDxe.inf
@@ -612,4 +658,41 @@
     <LibraryClasses>
       PcdLib|MdePkg/Library/DxePcdLib/DxePcdLib.inf
   }
+!endif
+
+!if $(DYNAMIC_TABLES_FRAMEWORK) == TRUE
+################################################################################
+#
+# Dynamic Tables Framework
+#
+################################################################################
+!include DynamicTablesPkg/DynamicTables.dsc.inc
+
+[PcdsFixedAtBuild.common]
+  # KEY: the console UART's _HID. "RSCV0003" is the RISC-V generic 16550A ID
+  # (Linux 8250_platform); the default "PNP0501" binds only through the PNP
+  # bus, which Linux enumerates once, before the APLIC that owns the UART's
+  # GSI has probed, so the port would never get a driver.
+  gEdkiiDynamicTablesPkgTokenSpaceGuid.PcdNonBsaCompliant16550SerialHid|"RSCV0003"
+
+  # KEY: QEMU virt wires PCI INTx active-high (interrupt-map flags 4), other
+  # RISC-V platforms active-low (8); a hardwired _PRT entry carries no
+  # polarity (ACPI 6.6 s6.2.14) and Linux reads it as active-low on RISC-V.
+  # Link devices carry the Device Tree polarity, so one image fits both.
+  gEdkiiDynamicTablesPkgTokenSpaceGuid.PcdPciInterruptLinkDevices|$(PCI_INTX_LINKS)
+
+  #
+  # ACPI 2.0+ only (BIT5, the AARCH64 default): no RSDT and RSDP.RsdtAddress 0.
+  # The FADT 32-bit DSDT and FIRMWARE_CTRL stay 0 only where AcpiTableDxe
+  # fills them for ACPI 1.0B alone. RISC-V BRS v1.0 ACPI_010: "RSDT MUST NOT
+  # be implemented ... 32-bit address fields MUST be 0."
+  #
+  gEfiMdeModulePkgTokenSpaceGuid.PcdAcpiExposedTableVersions|0x20
+
+  # SMBIOS Type 0 (DSP0134 ANNEX A 4.1.4: a date with a 4-digit year).
+  gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareReleaseDateString|L"11/25/2026"
+
+[LibraryClasses.common]
+  HwInfoParserLib|DynamicTablesPkg/Library/FdtHwInfoParserLib/FdtHwInfoParserLib.inf
+  DynamicPlatRepoLib|DynamicTablesPkg/Library/Common/DynamicPlatRepoLib/DynamicPlatRepoLib.inf
 !endif

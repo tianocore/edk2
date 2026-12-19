@@ -7,6 +7,7 @@
 
   @par Reference(s):
   - Arm Server Base Boot Requirements (SBBR), s4.2.1.8 "SPCR".
+  - RISC-V Boot and Runtime Services (BRS) v1.0, AML_090.
   - Microsoft Debug Port Table 2 (DBG2) Specification - December 10, 2015.
   - ACPI for Arm Components 1.0 - 2020
   - Arm Generic Interrupt Controller Architecture Specification,
@@ -330,6 +331,110 @@ FixupCrs (
   return Status;
 }
 
+/** _DSD UUID for Device Properties (DSD Guide s3, "Well-Known _DSD UUIDs and
+    Data Structure Formats"): daffd814-6eba-4d8c-8a91-bc9bbf4aa301.
+*/
+STATIC CONST EFI_GUID  mDsdDevicePropertiesUuid = {
+  0xdaffd814, 0x6eba, 0x4d8c, { 0x8a, 0x91, 0xbc, 0x9b, 0xbf, 0x4a, 0xa3, 0x01 }
+};
+
+/** ACPI ID of the RISC-V generic 16550 UART (RISC-V BRS, "RVI-specific ACPI IDs").
+*/
+#define RISCV_UART_16550_HID  "RSCV0003"
+
+/** Add the UART device properties to a RSCV0003 serial port.
+
+  RISC-V BRS v1.0 AML_090: "UART device objects with ID RSCV0003 MUST implement
+  Properties for UART Devices" (clock-frequency, reg-offset, reg-shift,
+  reg-io-width, fifo-size). Emitted here: clock-frequency (the CM serial port's
+  Clock; without it an OS assumes its own default and programs a wrong divisor)
+  and reg-io-width (from the access size). reg-shift, reg-offset and fifo-size
+  are not described by CM_ARCH_COMMON_SERIAL_PORT_INFO and are left to the OS
+  defaults (0, 0, autodetected).
+
+    Name (_DSD, Package () {
+      ToUUID ("daffd814-6eba-4d8c-8a91-bc9bbf4aa301"),
+      Package () {
+        Package (2) { "clock-frequency", <Clock> },
+        Package (2) { "reg-io-width", <1|2|4> }
+      }
+    })
+
+  Other _HIDs are left as they are.
+
+  @param  [in]  RootNodeHandle  Pointer to the root of an AML tree.
+  @param  [in]  SerialPortInfo  Pointer to a Serial Port Information
+                                structure.
+
+  @retval  EFI_SUCCESS            The function completed successfully.
+  @retval  EFI_INVALID_PARAMETER  Invalid parameter.
+  @retval  EFI_NOT_FOUND          Could not find information.
+  @retval  EFI_OUT_OF_RESOURCES   Out of resources.
+**/
+STATIC
+EFI_STATUS
+EFIAPI
+AddUartDeviceProperties (
+  IN        AML_ROOT_NODE_HANDLE             RootNodeHandle,
+  IN  CONST CM_ARCH_COMMON_SERIAL_PORT_INFO  *SerialPortInfo
+  )
+{
+  EFI_STATUS              Status;
+  CONST CHAR8             *Hid;
+  AML_OBJECT_NODE_HANDLE  DeviceNode;
+  AML_OBJECT_NODE_HANDLE  DsdNode;
+  AML_OBJECT_NODE_HANDLE  PackageNode;
+  UINT32                  IoWidth;
+
+  if ((SerialPortInfo->PortSubtype != EFI_ACPI_DBG2_PORT_SUBTYPE_SERIAL_FULL_16550) &&
+      (SerialPortInfo->PortSubtype != EFI_ACPI_DBG2_PORT_SUBTYPE_SERIAL_16550_WITH_GAS))
+  {
+    return EFI_SUCCESS;
+  }
+
+  Hid = (CONST CHAR8 *)PcdGetPtr (PcdNonBsaCompliant16550SerialHid);
+  if ((Hid == NULL) || (AsciiStrCmp (Hid, RISCV_UART_16550_HID) != 0)) {
+    return EFI_SUCCESS;
+  }
+
+  switch (SerialPortInfo->AccessSize) {
+    case EFI_ACPI_6_3_UNDEFINED:
+    case EFI_ACPI_6_3_BYTE:
+      IoWidth = 1;
+      break;
+    case EFI_ACPI_6_3_WORD:
+      IoWidth = 2;
+      break;
+    case EFI_ACPI_6_3_DWORD:
+      IoWidth = 4;
+      break;
+    default:
+      return EFI_INVALID_PARAMETER;
+  }
+
+  Status = AmlFindNode (RootNodeHandle, "\\_SB_.COM0", &DeviceNode);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  Status = AmlCodeGenNamePackage ("_DSD", DeviceNode, &DsdNode);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  Status = AmlAddDeviceDataDescriptorPackage (&mDsdDevicePropertiesUuid, DsdNode, &PackageNode);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  Status = AmlAddNameIntegerPackage ("clock-frequency", SerialPortInfo->Clock, PackageNode);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  return AmlAddNameIntegerPackage ("reg-io-width", IoWidth, PackageNode);
+}
+
 /** Fixup the Serial Port device name.
 
   @param  [in]  RootNodeHandle  Pointer to the root of an AML tree.
@@ -415,6 +520,12 @@ FixupSerialPortInfo (
 
   // Fixup the _CRS values.
   Status = FixupCrs (RootNodeHandle, SerialPortInfo);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  // Add the _DSD device properties of a RSCV0003 UART.
+  Status = AddUartDeviceProperties (RootNodeHandle, SerialPortInfo);
   if (EFI_ERROR (Status)) {
     return Status;
   }

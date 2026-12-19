@@ -208,6 +208,78 @@ TokenFixerMmuNode (
   return EFI_SUCCESS;
 }
 
+/** ERiscVObjRimtIommuInfo token fixer.
+
+  CmObjectToken fixer function that updates the Tokens in the CmObjects.
+
+  @param [in]  CmObject    Pointer to the Configuration Manager Object.
+  @param [in]  Token       Token to be updated in the CmObject.
+
+  @retval EFI_SUCCESS           Success.
+  @retval EFI_INVALID_PARAMETER A parameter is invalid.
+  @retval EFI_UNSUPPORTED       Not supported.
+**/
+STATIC
+EFI_STATUS
+EFIAPI
+TokenFixerRimtIommuNode (
+  IN  CM_OBJ_DESCRIPTOR  *CmObject,
+  IN  CM_OBJECT_TOKEN    Token
+  )
+{
+  ASSERT (CmObject != NULL);
+  ((CM_RISCV_RIMT_IOMMU_INFO *)CmObject->Data)->Token = Token;
+  return EFI_SUCCESS;
+}
+
+/** ERiscVObjRimtPcieRcInfo token fixer.
+
+  CmObjectToken fixer function that updates the Tokens in the CmObjects.
+
+  @param [in]  CmObject    Pointer to the Configuration Manager Object.
+  @param [in]  Token       Token to be updated in the CmObject.
+
+  @retval EFI_SUCCESS           Success.
+  @retval EFI_INVALID_PARAMETER A parameter is invalid.
+  @retval EFI_UNSUPPORTED       Not supported.
+**/
+STATIC
+EFI_STATUS
+EFIAPI
+TokenFixerRimtPcieRcNode (
+  IN  CM_OBJ_DESCRIPTOR  *CmObject,
+  IN  CM_OBJECT_TOKEN    Token
+  )
+{
+  ASSERT (CmObject != NULL);
+  ((CM_RISCV_RIMT_PCIE_RC_INFO *)CmObject->Data)->Token = Token;
+  return EFI_SUCCESS;
+}
+
+/** ERiscVObjRimtPlatformDeviceInfo token fixer.
+
+  CmObjectToken fixer function that updates the Tokens in the CmObjects.
+
+  @param [in]  CmObject    Pointer to the Configuration Manager Object.
+  @param [in]  Token       Token to be updated in the CmObject.
+
+  @retval EFI_SUCCESS           Success.
+  @retval EFI_INVALID_PARAMETER A parameter is invalid.
+  @retval EFI_UNSUPPORTED       Not supported.
+**/
+STATIC
+EFI_STATUS
+EFIAPI
+TokenFixerRimtPlatformDeviceNode (
+  IN  CM_OBJ_DESCRIPTOR  *CmObject,
+  IN  CM_OBJECT_TOKEN    Token
+  )
+{
+  ASSERT (CmObject != NULL);
+  ((CM_RISCV_RIMT_PLATFORM_DEVICE_INFO *)CmObject->Data)->Token = Token;
+  return EFI_SUCCESS;
+}
+
 /** TokenFixer functions table.
 
   A CmObj having a CM_OBJECT_TOKEN field might need to have its
@@ -257,6 +329,12 @@ CM_OBJECT_TOKEN_FIXER  RiscVTokenFixer[ERiscVObjMax] = {
   TokenFixerCmoNode,                ///<  6 - CMO Info
   TokenFixerMmuNode,                ///<  7 - MMU Info
   NULL,                             ///<  8 - Timer Type Info
+  NULL,                             ///<  9 - Processor Specific Block Info
+  TokenFixerRimtIommuNode,          ///< 10 - RIMT IOMMU Node Info
+  NULL,                             ///< 11 - RIMT Interrupt Wire Info
+  TokenFixerRimtPcieRcNode,         ///< 12 - RIMT PCIe Root Complex Node Info
+  TokenFixerRimtPlatformDeviceNode, ///< 13 - RIMT Platform Device Node Info
+  NULL,                             ///< 14 - RIMT ID Mapping Info
 };
 
 /** CmObj token fixer.

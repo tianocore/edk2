@@ -1,0 +1,34 @@
+## @file
+#  RISC-V SSDT IOMMU namespace Generator
+#
+#  Copyright (c) Microsoft Corporation.<BR>
+#
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION    = 0x0001001B
+  BASE_NAME      = SsdtRiscVIommuLib
+  FILE_GUID      = 3D7B9C21-58E4-4F0A-B6C2-91A4E07D5F38
+  VERSION_STRING = 1.0
+  MODULE_TYPE    = DXE_DRIVER
+  LIBRARY_CLASS  = NULL|DXE_DRIVER
+  CONSTRUCTOR    = AcpiSsdtRiscVIommuLibConstructor
+  DESTRUCTOR     = AcpiSsdtRiscVIommuLibDestructor
+
+[Sources]
+  SsdtRiscVIommuGenerator.c
+
+[Packages]
+  DynamicTablesPkg/DynamicTablesPkg.dec
+  EmbeddedPkg/EmbeddedPkg.dec
+  MdePkg/MdePkg.dec
+
+[LibraryClasses]
+  AcpiHelperLib
+  AmlLib
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  MemoryAllocationLib
+  TableHelperLib

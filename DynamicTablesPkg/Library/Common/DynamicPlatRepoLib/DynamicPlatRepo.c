@@ -303,10 +303,14 @@ GroupCmObjNodes (
         ((NamespaceId != EObjNameSpaceArchCommon) ||
          (ObjIndex != EArchCommonObjCmRef)) &&
         ((NamespaceId != EObjNameSpaceArm) ||
-         (ObjIndex != EArmObjIdMappingArray)))
+         (ObjIndex != EArmObjIdMappingArray)) &&
+        ((NamespaceId != EObjNameSpaceRiscV) ||
+         ((ObjIndex != ERiscVObjRimtIdMappingInfo) &&
+          (ObjIndex != ERiscVObjRimtInterruptWireInfo))))
     {
       // We expect each descriptor to contain an individual object.
-      // EArchCommonObjCmRef objects are counted as groups, so +1 as well.
+      // EArchCommonObjCmRef objects and the ID mapping / interrupt wire
+      // arrays are counted as groups, so +1 as well.
       ASSERT (0);
       return EFI_INVALID_PARAMETER;
     }
