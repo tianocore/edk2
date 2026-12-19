@@ -479,6 +479,7 @@
 
   RiscVSbiLib|MdePkg/Library/BaseRiscVSbiLib/BaseRiscVSbiLib.inf
   RiscVMmuLib|UefiCpuPkg/Library/BaseRiscVMmuLib/BaseRiscVMmuLib.inf
+  RiscVFeatureLib|MdePkg/Library/BaseRiscVFeatureLib/BaseRiscVFeatureLib.inf
   TimerLib|UefiPayloadPkg/Library/RiscV64TimerLib/RiscV64TimerLib.inf
   CpuExceptionHandlerLib|UefiCpuPkg/Library/CpuExceptionHandlerLib/DxeCpuExceptionHandlerLib.inf
   ResetSystemLib|OvmfPkg/RiscVVirt/Library/ResetSystemLib/BaseResetSystemLib.inf

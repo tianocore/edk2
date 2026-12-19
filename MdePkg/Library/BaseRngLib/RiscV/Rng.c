@@ -12,10 +12,10 @@
 #include <Library/BaseLib.h>
 #include <Library/DebugLib.h>
 #include <Library/RngLib.h>
+#include <Library/RiscVFeatureLib.h>
 #include <Register/RiscV64/RiscVEncoding.h>
 
 #include "BaseRngLibInternals.h"
-#define RISCV_CPU_FEATURE_ZKR_BITMASK  0x8
 
 #define SEED_RETRY_LOOPS  100
 
@@ -185,5 +185,5 @@ ArchIsRngSupported (
   VOID
   )
 {
-  return ((PcdGet64 (PcdRiscVFeatureOverride) & RISCV_CPU_FEATURE_ZKR_BITMASK) != 0);
+  return ((RiscVGetFeatures () & RISCV_FEATURE_ZKR) != 0);
 }

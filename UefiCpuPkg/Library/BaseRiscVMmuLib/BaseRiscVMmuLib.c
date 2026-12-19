@@ -21,6 +21,7 @@
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/MemoryAllocationLib.h>
 #include <Library/PcdLib.h>
+#include <Library/RiscVFeatureLib.h>
 #include <Register/RiscV64/RiscVEncoding.h>
 
 #define RISCV_PG_V           BIT0
@@ -36,7 +37,6 @@
 #define PTE_PPN_SHIFT         10
 #define RISCV_MMU_PAGE_SHIFT  12
 
-#define RISCV_CPU_FEATURE_PBMT_BITMASK  BIT2
 #define PTE_PBMT_NC                     BIT61
 #define PTE_PBMT_IO                     BIT62
 #define PTE_PBMT_MASK                   (PTE_PBMT_NC | PTE_PBMT_IO)
@@ -516,7 +516,7 @@ GcdAttributeToPageAttribute (
   *RiscVAttributes = RISCV_PG_R | RISCV_PG_W | RISCV_PG_X;
 
   PmbtExtEnabled = FALSE;
-  if ((PcdGet64 (PcdRiscVFeatureOverride) & RISCV_CPU_FEATURE_PBMT_BITMASK) != 0) {
+  if ((RiscVGetFeatures () & RISCV_FEATURE_SVPBMT) != 0) {
     PmbtExtEnabled = TRUE;
   }
 
@@ -604,7 +604,7 @@ RiscVSetMemoryAttributes (
   }
 
   PageAttributesClear = PTE_ATTRIBUTES_MASK;
-  if ((PcdGet64 (PcdRiscVFeatureOverride) & RISCV_CPU_FEATURE_PBMT_BITMASK) != 0) {
+  if ((RiscVGetFeatures () & RISCV_FEATURE_SVPBMT) != 0) {
     PageAttributesClear |= PTE_PBMT_MASK;
   }
 

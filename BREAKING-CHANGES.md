@@ -64,6 +64,47 @@ this change merges.
 
 **Companion PR**: None required; no edk2-platforms consumer was identified.
 
+##### Breaking Change: Replace the RISC-V feature override PCD with ISA discovery
+
+- **Status**: Removed
+- **Tracking Issue**: TBA
+- **Deprecation Issue**: TBA
+- **Removal Issue**: TBA
+- **Pull Request**: TBA
+- **Type**: Source-Level (Removal) - PCD removal; Behavioral - ISA feature
+  selection; Build-System - New library dependency
+
+**What changed**: RISC-V cache maintenance, CPU random-number generation,
+supervisor timer programming, and page-based memory attributes now use
+`RiscVFeatureLib` instead of `gEfiMdePkgTokenSpaceGuid.PcdRiscVFeatureOverride`.
+The library discovers Zicbom, Sstc, Svpbmt, and Zkr from the platform device
+tree and reports only features common to all enabled CPU nodes.
+
+**What is removed**: `gEfiMdePkgTokenSpaceGuid.PcdRiscVFeatureOverride`, including
+its declaration in `MdePkg.dec` and its platform overrides.
+
+**Why it changed**: A build-time override cannot discover the ISA extensions
+advertised by the platform and can enable unsupported CPU instructions.
+
+**What replaces it**: `RiscVGetFeatures()` and the `RISCV_FEATURE_*` bitmap
+definitions in `MdePkg/Include/Library/RiscVFeatureLib.h`.
+
+**How to migrate**: Remove all references to the PCD from DSC and INF files.
+Replace feature tests with `RiscVGetFeatures()` and declare `RiscVFeatureLib`
+as a library dependency. Platforms must map `RiscVFeatureLib` to
+`MdePkg/Library/BaseRiscVFeatureLib/BaseRiscVFeatureLib.inf` and provide
+compatible `FdtLib` and `HobLib` instances.
+
+**Breaking conditions**: Out-of-tree references to the removed PCD fail to
+build. Missing or malformed ISA information disables the corresponding
+features instead of relying on the former default override bitmap. Platforms
+that previously suppressed advertised features with the PCD must ensure the
+device tree accurately describes the extensions available to UEFI.
+
+**Earliest removal**: TBA.
+
+**Companion PR**: TBA, pending review of affected edk2-platforms consumers.
+
 #### edk2-stable202702: Changes without Removal
 
 None
