@@ -64,6 +64,47 @@ this change merges.
 
 **Companion PR**: None required; no edk2-platforms consumer was identified.
 
+##### Breaking Change: Correct the PMMT misspelling of PMTT in ACPI 5.0 - 6.3 headers
+
+- **Status**: Removed
+- **Tracking Issue**: [tianocore/edk2#13694](https://github.com/tianocore/edk2/issues/13694)
+- **Deprecation Issue**: [tianocore/edk2#13695](https://github.com/tianocore/edk2/issues/13695)
+- **Removal Issue**: [tianocore/edk2#13696](https://github.com/tianocore/edk2/issues/13696)
+- **Pull Request**: [tianocore/edk2#13697](https://github.com/tianocore/edk2/pull/13697),
+  [tianocore/edk2#13699](https://github.com/tianocore/edk2/pull/13699)
+- **Type**: Source-Level (Removal) - API removal (public identifier rename)
+
+**What changed**: The Platform Memory Topology Table (PMTT) definitions in
+`MdePkg/Include/IndustryStandard/Acpi50.h`, `Acpi51.h`, `Acpi60.h`, `Acpi61.h`, `Acpi62.h` and `Acpi63.h` are renamed
+from `PMMT` to `PMTT`. The previous `PMMT` names are kept next to the new names, with the same types and values,
+and are deprecated.
+
+**What is removed**: For each `x_y` in `5_0`, `5_1`, `6_0`, `6_1`, `6_2` and `6_3`, the deprecated names
+`EFI_ACPI_x_y_PMMT_COMMON_MEMORY_AGGREGATOR_DEVICE_STRUCTURE`,
+`EFI_ACPI_x_y_PMMT_SOCKET_MEMORY_AGGREGATOR_DEVICE_STRUCTURE`,
+`EFI_ACPI_x_y_PMMT_MEMORY_CONTROLLER_MEMORY_AGGREGATOR_DEVICE_STRUCTURE`,
+`EFI_ACPI_x_y_PMMT_DIMM_MEMORY_AGGREGATOR_DEVICE_STRUCTURE`,
+`EFI_ACPI_x_y_PMMT_MEMORY_AGGREGATOR_DEVICE_TYPE_SOCKET`,
+`EFI_ACPI_x_y_PMMT_MEMORY_AGGREGATOR_DEVICE_TYPE_MEMORY_CONTROLLER` and
+`EFI_ACPI_x_y_PMMT_MEMORY_AGGREGATOR_DEVICE_TYPE_DIMM`.
+
+**Why it changed**: The ACPI specification names the table PMTT. The `PMMT` spelling does not match the specification,
+the table signature `EFI_ACPI_x_y_PLATFORM_MEMORY_TOPOLOGY_TABLE_SIGNATURE` or the ACPI 6.4 and later headers, which
+already use `PMTT`.
+
+**What replaces it**: Each `EFI_ACPI_x_y_PMMT_<Name>` identifier is replaced by `EFI_ACPI_x_y_PMTT_<Name>`. Types,
+layouts and values are unchanged.
+
+**How to migrate**: Replace `EFI_ACPI_x_y_PMMT_` with `EFI_ACPI_x_y_PMTT_` in references to the identifiers listed
+above.
+
+**Breaking conditions**: After removal, out-of-tree code that still references the deprecated `PMMT` names fails to
+build. No consumer was found in edk2 or in the current edk2-platforms repository.
+
+**Earliest removal**: edk2-stable202705, if the deprecation merges before the edk2-stable202702 soft freeze.
+
+**Companion PR**: None required; no edk2-platforms consumer was identified.
+
 #### edk2-stable202702: Changes without Removal
 
 None
