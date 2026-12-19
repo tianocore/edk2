@@ -52,7 +52,7 @@ NORETURN
 EFIAPI
 SecStartup (
   IN UINT32  SizeOfRam,
-  IN UINT32  TempRamBase,
+  IN UINTN   TempRamBase,
   IN VOID    *BootFirmwareVolume
   );
 
@@ -212,7 +212,7 @@ SecStartupPlatform (
   TempRamSize -= SEC_HANDOFF_DATA_RESERVE_SIZE;
 
  #ifdef RISCVVIRT_PEI_BOOTING
-  SecStartup (TempRamSize, TempRamBase, (VOID *)(UINTN)PcdGet32 (PcdOvmfDxeMemFvBase));
+  SecStartup (TempRamSize, (UINTN)TempRamBase, (VOID *)(UINTN)PcdGet32 (PcdOvmfDxeMemFvBase));
  #else
   // Default PEIless booting
   SecPEIlessStartup (TempRamSize, TempRamBase, (VOID *)(UINTN)PcdGet32 (PcdOvmfDxeMemFvBase));

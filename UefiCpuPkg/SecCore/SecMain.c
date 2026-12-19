@@ -152,7 +152,7 @@ NORETURN
 EFIAPI
 SecStartup (
   IN UINT32  SizeOfRam,
-  IN UINT32  TempRamBase,
+  IN UINTN   TempRamBase,
   IN VOID    *BootFirmwareVolume
   )
 {
@@ -170,9 +170,9 @@ SecStartup (
 
   DEBUG ((
     DEBUG_INFO,
-    "%a() TempRAM Base: 0x%x, TempRAM Size: 0x%x, BootFirmwareVolume 0x%x\n",
+    "%a() TempRAM Base: 0x%p, TempRAM Size: 0x%x, BootFirmwareVolume 0x%p\n",
     __func__,
-    TempRamBase,
+    (VOID *)TempRamBase,
     SizeOfRam,
     BootFirmwareVolume
     ));
@@ -239,16 +239,16 @@ SecStartup (
   SecCoreData.DataSize               = (UINT16)sizeof (EFI_SEC_PEI_HAND_OFF);
   SecCoreData.BootFirmwareVolumeBase = BootFirmwareVolume;
   SecCoreData.BootFirmwareVolumeSize = (UINTN)((EFI_FIRMWARE_VOLUME_HEADER *)BootFirmwareVolume)->FvLength;
-  SecCoreData.TemporaryRamBase       = (VOID *)(UINTN)TempRamBase;
+  SecCoreData.TemporaryRamBase       = (VOID *)TempRamBase;
   SecCoreData.TemporaryRamSize       = SizeOfRam;
   SecCoreData.PeiTemporaryRamBase    = SecCoreData.TemporaryRamBase;
   SecCoreData.PeiTemporaryRamSize    = SizeOfRam - PeiStackSize;
-  SecCoreData.StackBase              = (VOID *)(UINTN)(TempRamBase + SecCoreData.PeiTemporaryRamSize);
+  SecCoreData.StackBase              = (VOID *)(TempRamBase + SecCoreData.PeiTemporaryRamSize);
   SecCoreData.StackSize              = PeiStackSize;
 
   DEBUG ((
     DEBUG_INFO,
-    "%a() BFV Base: 0x%x, BFV Size: 0x%x, TempRAM Base: 0x%x, TempRAM Size: 0x%x, PeiTempRamBase: 0x%x, PeiTempRamSize: 0x%x, StackBase: 0x%x, StackSize: 0x%x\n",
+    "%a() BFV Base: 0x%p, BFV Size: 0x%x, TempRAM Base: 0x%p, TempRAM Size: 0x%x, PeiTempRamBase: 0x%p, PeiTempRamSize: 0x%x, StackBase: 0x%p, StackSize: 0x%x\n",
     __func__,
     SecCoreData.BootFirmwareVolumeBase,
     SecCoreData.BootFirmwareVolumeSize,
@@ -400,7 +400,7 @@ SecStartupPhase2 (
     SecCoreData->PeiTemporaryRamSize &= ~(UINTN)0x07;
     DEBUG ((
       DEBUG_INFO,
-      "%a() PeiTemporaryRamBase: 0x%x, PeiTemporaryRamSize: 0x%x\n",
+      "%a() PeiTemporaryRamBase: 0x%p, PeiTemporaryRamSize: 0x%x\n",
       __func__,
       SecCoreData->PeiTemporaryRamBase,
       SecCoreData->PeiTemporaryRamSize
