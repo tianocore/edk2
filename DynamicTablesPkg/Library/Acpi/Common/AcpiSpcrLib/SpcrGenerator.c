@@ -686,7 +686,9 @@ BuildSpcrTableEx (
   TableList[0] = (EFI_ACPI_DESCRIPTION_HEADER *)Spcr;
 
   // Build a SSDT table describing the serial port.
-  Status = BuildSsdtSerialPortTable (
+  Status = BuildSsdtSerialPortTableWithCmInfo (
+             CfgMgrProtocol,
+             This,
              AcpiTableInfo,
              SerialPortInfo,
              NAME_STR_SPCR_PORT,

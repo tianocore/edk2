@@ -252,7 +252,9 @@ BuildSsdtSerialPortTableEx (
     NewName[3] = AsciiFromHex ((UINT8)(Uid));
 
     // Build a SSDT table describing the serial port.
-    Status = BuildSsdtSerialPortTable (
+    Status = BuildSsdtSerialPortTableWithCmInfo (
+               CfgMgrProtocol,
+               This,
                AcpiTableInfo,
                &SerialPortInfo[Index],
                NewName,
