@@ -1,0 +1,53 @@
+## @file
+# Module entry point library for Standalone MM core.
+# Platform boot handoff and RPMI request forwarding on RISC-V.
+#
+# Copyright (c) 2025 Rivos Inc.
+# Copyright (c) 2026, American Megatrends International LLC.
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+#
+#
+##
+
+[Defines]
+  INF_VERSION                    = 0x0001001A
+  BASE_NAME                      = StandaloneMmCoreEntryPoint
+  FILE_GUID                      = D49165FA-C541-4829-85CC-686A73C5523D
+  MODULE_TYPE                    = MM_CORE_STANDALONE
+  VERSION_STRING                 = 1.0
+  PI_SPECIFICATION_VERSION       = 0x00010032
+  LIBRARY_CLASS                  = StandaloneMmCoreEntryPoint|MM_CORE_STANDALONE
+
+#
+#  VALID_ARCHITECTURES           = RISCV64
+#
+
+[Sources]
+  RiscV64/StandaloneMmCoreEntryPoint.c
+  RiscV64/StandaloneMmCoreEntryPoint.h
+  RiscV64/EntryPoint.S
+  RiscV64/CreateHobList.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  StandaloneMmPkg/StandaloneMmPkg.dec
+  RiscVPkg/RiscVPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  StackCheckLib
+
+[LibraryClasses.RISCV64]
+  MmRiscvMpxyLib
+
+[Guids]
+  gMpInformationHobGuid
+  gEfiMmPeiMmramMemoryReserveGuid
+  gMmCommBufferHobGuid
+  gEfiMmCommunicateHeaderV3Guid
+
+[Protocols.RISCV64]
+  gEdkiiPiMmCpuDriverEpProtocolGuid
