@@ -19,6 +19,7 @@
 //
 #include <Library/BaseMemoryLib.h>
 #include <Library/BaseLib.h>
+#include <Library/BhyvePlatformLib.h>
 #include <Library/DebugLib.h>
 #include <Library/HobLib.h>
 #include <Library/IoLib.h>
@@ -494,7 +495,7 @@ DebugDumpCmos (
 }
 
 /**
-  Fetch the number of boot CPUs from QEMU and expose it to UefiCpuPkg modules.
+  Fetch the number of boot CPUs from bhyve and expose it to UefiCpuPkg modules.
   Set the mMaxCpuCount variable.
 **/
 VOID
@@ -502,12 +503,16 @@ MaxCpuCountInitialization (
   VOID
   )
 {
-  UINT16         ProcessorCount = 0;
+  UINT32         ProcessorCount;
   RETURN_STATUS  PcdStatus;
 
+  if (RETURN_ERROR (BhyveGetCpuCount (&ProcessorCount))) {
+    ProcessorCount = 0;
+  }
+
   //
-  // If the fw_cfg key or fw_cfg entirely is unavailable, load mMaxCpuCount
-  // from the PCD default. No change to PCDs.
+  // If bhyve doesn't report the vCPU count, load mMaxCpuCount from the PCD
+  // default. No change to PCDs.
   //
   if (ProcessorCount == 0) {
     mMaxCpuCount = PcdGet32 (PcdCpuMaxLogicalProcessorNumber);
@@ -515,7 +520,7 @@ MaxCpuCountInitialization (
   }
 
   //
-  // Otherwise, set mMaxCpuCount to the value reported by QEMU.
+  // Otherwise, set mMaxCpuCount to the value reported by bhyve.
   //
   mMaxCpuCount = ProcessorCount;
   //
@@ -530,10 +535,15 @@ MaxCpuCountInitialization (
   ASSERT_RETURN_ERROR (PcdStatus);
   DEBUG ((
     DEBUG_INFO,
-    "%a: QEMU reports %d processor(s)\n",
+    "%a: bhyve reports %d processor(s)\n",
     __func__,
     ProcessorCount
     ));
+
+  if (ProcessorCount > 255) {
+    DEBUG ((DEBUG_INFO, "%a: enable x2apic mode\n", __func__));
+    SetApicMode (LOCAL_APIC_MODE_X2APIC);
+  }
 }
 
 /**
