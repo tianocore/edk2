@@ -317,6 +317,35 @@ ArmFfaLibPartitionInfoGetRegs (
   );
 
 /**
+  Get Partition info via registers.
+  This function is supported by aarch64 only.
+
+  @param [in]       ServiceGuid       Service guid.
+  @param [out]      PartDesc          Partition information Buffer
+  @param [in, out]  PartDescSize      Return size of requested partition info related
+                                      to Service guid when PartDesc == NULL.
+                                      Otherwise return size of partition info
+                                      copied in PartDesc
+  @param [out]      Count             On successful return, number of partition info entries retrieved.
+                                      On buffer too small, the total number of partition info entries available.
+
+  @retval EFI_SUCCESS               The partition info was retrieved successfully.
+  @retval EFI_UNSUPPORTED           The partition discovery is not supported over registers.
+  @retval EFI_INVALID_PARAMETER     PartDesc or Count is NULL, or PartDescSize is not zero for a size query run.
+  @retval EFI_BUFFER_TOO_SMALL      The provided buffer is too small to hold the partition info, needed size will be populated in PartDescSize.
+  @retval Other                     Other errors encountered during the operation.
+
+**/
+EFI_STATUS
+EFIAPI
+ArmFfaLibPartitionInfoGetRegsWithSize (
+  IN EFI_GUID    *ServiceGuid,
+  OUT VOID       *PartDesc OPTIONAL,
+  IN OUT UINT32  *PartDescSize,
+  OUT UINT32     *Count
+  );
+
+/**
   Get partition or VM id.
   This function is only called in ArmFfaLibConstructor.
 
@@ -448,6 +477,60 @@ EFIAPI
 ArmFfaLibGetPartitionInfo (
   IN EFI_GUID                 *ServiceGuid,
   OUT EFI_FFA_PART_INFO_DESC  *PartDesc
+  );
+
+/**
+  Helper to retrieve the first partition information associated with
+  a service GUID.
+
+  @param [in]       ServiceGuid       Service guid.
+  @param [out]      PartDesc          Partition information Buffer, optional.
+  @param [in, out]  PartDescSize      Return size of requested partition info related
+                                      to Service guid when PartDesc == NULL.
+                                      Otherwise return size of partition info
+                                      copied in PartDesc
+
+  @retval EFI_SUCCESS               The partition info was retrieved successfully.
+  @retval EFI_UNSUPPORTED           The partition discovery is not supported over registers.
+  @retval EFI_INVALID_PARAMETER     PartDescSize is NULL, or PartDescSize is not zero for a size query run.
+  @retval EFI_BUFFER_TOO_SMALL      The provided buffer is too small to hold the partition info, needed size will be populated in PartDescSize.
+  @retval Other                     Other errors encountered during the operation.
+
+**/
+EFI_STATUS
+EFIAPI
+ArmFfaLibGetPartitionInfoWithSize (
+  IN EFI_GUID    *ServiceGuid,
+  OUT VOID       *PartDesc OPTIONAL,
+  IN OUT UINT32  *PartDescSize
+  );
+
+/**
+  Wrapper function to facilitate retrieving the first partition information descriptor associated with
+  a service GUID.
+
+  @param [in]   ServiceGuid       Service guid.
+  @param [out]  PartDesc          Partition information Buffer, caller is
+                                  responsible for freeing it.
+  @param [out]  PartDescSize      Return size of requested partition info
+                                  related to Service guid copied in PartDesc.
+                                  On success, this will be at least the size of
+                                  EFI_FFA_PART_INFO_DESC.
+
+  @retval EFI_SUCCESS               The partition info was retrieved successfully.
+  @retval EFI_INVALID_PARAMETER     One or more of the input parameters are NULL.
+  @retval EFI_DEVICE_ERROR          ArmFfaLibGetPartitionInfoWithSize returned an unexpected status for the size query run.
+  @retval EFI_OUT_OF_RESOURCES      Unable to allocate memory to host return data.
+  @retval EFI_UNSUPPORTED           The returned partition information is smaller than EFI_FFA_PART_INFO_DESC.
+  @retval Other                     Other errors encountered during the operation.
+
+**/
+EFI_STATUS
+EFIAPI
+ArmFfaLibGetAllocatedPartitionInfo (
+  IN EFI_GUID  *ServiceGuid,
+  OUT VOID     **PartDesc,
+  OUT UINT32   *PartDescSize
   );
 
 /**

@@ -500,6 +500,7 @@ Ip6Output (
   UINT16                 *Checksum;
   UINT16                 PacketChecksum;
   UINT16                 PseudoChecksum;
+  UINT32                 ChecksumOffset;
   UINT32                 Index;
   UINT32                 PacketLen;
   UINT32                 RealExtLen;
@@ -509,7 +510,9 @@ Ip6Output (
   UINT32                 Num;
   UINT8                  *Buf;
   EFI_IP6_HEADER         *PacketHead;
-  IP6_ICMP_HEAD          *IcmpHead;
+  EFI_UDP_HEADER         UdpHead;
+  TCP_HEAD               TcpHead;
+  IP6_ICMP_HEAD          IcmpHead;
   IP6_TXTOKEN_WRAP       *Wrap;
   IP6_ROUTE_ENTRY        *RouteEntry;
   UINT8                  *UpdatedExtHdrs;
@@ -578,24 +581,31 @@ Ip6Output (
   Head->TrafficClassL = 0;
   Head->TrafficClassH = 0;
 
-  Checksum   = NULL;
-  NextHeader = *LastHeader;
+  Checksum       = NULL;
+  ChecksumOffset = 0;
+  NextHeader     = *LastHeader;
 
   switch (NextHeader) {
     case EFI_IP_PROTO_UDP:
-      Packet->Udp = (EFI_UDP_HEADER *)NetbufGetByte (Packet, 0, NULL);
-      ASSERT (Packet->Udp != NULL);
-      if (Packet->Udp->Checksum == 0) {
-        Checksum = &Packet->Udp->Checksum;
+      if (NetbufCopy (Packet, 0, sizeof (UdpHead), (UINT8 *)&UdpHead) != sizeof (UdpHead)) {
+        return EFI_INVALID_PARAMETER;
+      }
+
+      if (UdpHead.Checksum == 0) {
+        Checksum       = &UdpHead.Checksum;
+        ChecksumOffset = OFFSET_OF (EFI_UDP_HEADER, Checksum);
       }
 
       break;
 
     case EFI_IP_PROTO_TCP:
-      Packet->Tcp = (TCP_HEAD *)NetbufGetByte (Packet, 0, NULL);
-      ASSERT (Packet->Tcp != NULL);
-      if (Packet->Tcp->Checksum == 0) {
-        Checksum = &Packet->Tcp->Checksum;
+      if (NetbufCopy (Packet, 0, sizeof (TcpHead), (UINT8 *)&TcpHead) != sizeof (TcpHead)) {
+        return EFI_INVALID_PARAMETER;
+      }
+
+      if (TcpHead.Checksum == 0) {
+        Checksum       = &TcpHead.Checksum;
+        ChecksumOffset = OFFSET_OF (TCP_HEAD, Checksum);
       }
 
       break;
@@ -608,10 +618,13 @@ Ip6Output (
         return EFI_INVALID_PARAMETER;
       }
 
-      IcmpHead = (IP6_ICMP_HEAD *)NetbufGetByte (Packet, 0, NULL);
-      ASSERT (IcmpHead != NULL);
-      if (IcmpHead->Checksum == 0) {
-        Checksum = &IcmpHead->Checksum;
+      if (NetbufCopy (Packet, 0, sizeof (IcmpHead), (UINT8 *)&IcmpHead) != sizeof (IcmpHead)) {
+        return EFI_INVALID_PARAMETER;
+      }
+
+      if (IcmpHead.Checksum == 0) {
+        Checksum       = &IcmpHead.Checksum;
+        ChecksumOffset = OFFSET_OF (IP6_ICMP_HEAD, Checksum);
       }
 
       break;
@@ -633,6 +646,11 @@ Ip6Output (
                        Packet->TotalSize
                        );
     *Checksum = (UINT16) ~NetAddChecksum (PacketChecksum, PseudoChecksum);
+    //
+    // The checksum itself may span two blocks.
+    //
+    *NetbufGetByte (Packet, ChecksumOffset, NULL)     = ((UINT8 *)Checksum)[0];
+    *NetbufGetByte (Packet, ChecksumOffset + 1, NULL) = ((UINT8 *)Checksum)[1];
   }
 
   Status = Ip6IpSecProcessPacket (
@@ -843,13 +861,23 @@ Ip6Output (
       // be fragmented below.
       //
       TmpPacket = NetbufGetFragment (Packet, 0, Packet->TotalSize, FragmentHdrsLen);
-      ASSERT (TmpPacket != NULL);
+      if (TmpPacket == NULL) {
+        ASSERT (TmpPacket != NULL);
+        Status = EFI_OUT_OF_RESOURCES;
+        goto Error;
+      }
 
       //
       // Allocate the space to contain the fragmentable hdrs and copy the data.
       //
       Buf = NetbufAllocSpace (TmpPacket, FragmentHdrsLen, TRUE);
-      ASSERT (Buf != NULL);
+      if (Buf == NULL) {
+        ASSERT (Buf != NULL);
+        NetbufFree (TmpPacket);
+        Status = EFI_OUT_OF_RESOURCES;
+        goto Error;
+      }
+
       CopyMem (Buf, ExtHdrs + UnFragmentHdrsLen, FragmentHdrsLen);
 
       //
