@@ -3,6 +3,7 @@ Functions implementation related with DHCPv4/v6 for DNS driver.
 
 Copyright (c) 2015 - 2018, Intel Corporation. All rights reserved.<BR>
 Copyright (c) Microsoft Corporation
+Copyright (c) 2026, American Megatrends International LLC. All rights reserved.<BR>
 SPDX-License-Identifier: BSD-2-Clause-Patent
 
 **/
@@ -161,6 +162,9 @@ ParseDhcp4Ack (
                                 for freeing the buffer.
 
   @retval EFI_SUCCESS           The DNS information is got from the DHCP ACK.
+  @retval EFI_NOT_READY         The DHCP ACK carries no DNS server option; the
+                                DHCPv6 driver should keep waiting for another
+                                reply that may supply one.
   @retval EFI_DEVICE_ERROR      Other errors as indicated.
   @retval EFI_OUT_OF_RESOURCES  Failed to allocate memory.
 **/
@@ -203,6 +207,13 @@ ParseDhcp6Ack (
 
   DnsServerInfor = (DNS6_SERVER_INFOR *)Context;
 
+  //
+  // The DNS server option is optional in the reply. Report success only when
+  // it is present; otherwise return EFI_NOT_READY so that the DHCPv6 driver
+  // keeps waiting for another reply instead of handing back a NULL server list.
+  //
+  Status = EFI_NOT_READY;
+
   for (Index = 0; Index < OptionCount; Index++) {
     OptionList[Index]->OpCode = NTOHS (OptionList[Index]->OpCode);
     OptionList[Index]->OpLen  = NTOHS (OptionList[Index]->OpLen);
@@ -230,6 +241,7 @@ ParseDhcp6Ack (
 
       *(DnsServerInfor->ServerCount) = ServerCount;
       DnsServerInfor->ServerList     = ServerList;
+      Status                         = EFI_SUCCESS;
     }
   }
 
@@ -735,6 +747,10 @@ GetDns6ServerFromDhcp6 (
                           );
       }
     } while (TimerStatus == EFI_NOT_READY);
+  }
+
+  if (!EFI_ERROR (Status) && (DnsServerInfor.ServerList == NULL)) {
+    Status = EFI_NOT_FOUND;
   }
 
   *DnsServerList = DnsServerInfor.ServerList;
