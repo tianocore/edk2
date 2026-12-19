@@ -10,6 +10,27 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 #include "UefiDevicePathLib.h"
 
 /**
+  Converts an unknown device path structure to its string representative.
+
+  @param Str             The string representative of input device.
+  @param DevPath         The input device path structure.
+  @param DisplayOnly     If DisplayOnly is TRUE, then the shorter text representation
+                         of the display node is used, where applicable. If DisplayOnly
+                         is FALSE, then the longer text representation of the display node
+                         is used.
+  @param AllowShortcuts  If AllowShortcuts is TRUE, then the shortcut forms of text
+                         representation for a device node can be used, where applicable.
+
+**/
+VOID
+DevPathToTextNodeGeneric (
+  IN OUT POOL_PRINT  *Str,
+  IN VOID            *DevPath,
+  IN BOOLEAN         DisplayOnly,
+  IN BOOLEAN         AllowShortcuts
+  );
+
+/**
   Concatenates a formatted unicode string to allocated pool. The caller must
   free the resulting buffer.
 
@@ -172,6 +193,15 @@ DevPathToTextVendor (
   UINT16              Info;
 
   Vendor = (VENDOR_DEVICE_PATH *)DevPath;
+  if (DevicePathNodeLength (&Vendor->Header) < sizeof (VENDOR_DEVICE_PATH)) {
+    //
+    // The node is too short to hold the vendor GUID, so the trailing data
+    // length below would wrap. Dump the bytes that are present instead.
+    //
+    DevPathToTextNodeGeneric (Str, DevPath, DisplayOnly, AllowShortcuts);
+    return;
+  }
+
   switch (DevicePathType (&Vendor->Header)) {
     case HARDWARE_DEVICE_PATH:
       Type = L"Hw";
@@ -576,8 +606,13 @@ DevPathToTextAcpiAdr (
   UINT16                Length;
   UINT16                AdditionalAdrCount;
 
-  AcpiAdr            = DevPath;
-  Length             = (UINT16)DevicePathNodeLength ((EFI_DEVICE_PATH_PROTOCOL *)AcpiAdr);
+  AcpiAdr = DevPath;
+  Length  = (UINT16)DevicePathNodeLength ((EFI_DEVICE_PATH_PROTOCOL *)AcpiAdr);
+  if (Length < sizeof (ACPI_ADR_DEVICE_PATH)) {
+    DevPathToTextNodeGeneric (Str, DevPath, DisplayOnly, AllowShortcuts);
+    return;
+  }
+
   AdditionalAdrCount = (UINT16)((Length - 8) / 4);
 
   UefiDevicePathLibCatPrint (Str, L"AcpiAdr(0x%x", AcpiAdr->ADR);
@@ -997,6 +1032,11 @@ DevPathToTextUsbWWID (
 
   UsbWWId = DevPath;
   NewStr  = NULL;
+
+  if (DevicePathNodeLength ((EFI_DEVICE_PATH_PROTOCOL *)UsbWWId) < sizeof (USB_WWID_DEVICE_PATH)) {
+    DevPathToTextNodeGeneric (Str, DevPath, DisplayOnly, AllowShortcuts);
+    return;
+  }
 
   SerialNumberStr = (CHAR16 *)((UINT8 *)UsbWWId + sizeof (USB_WWID_DEVICE_PATH));
   Length          = (UINT16)((DevicePathNodeLength ((EFI_DEVICE_PATH_PROTOCOL *)UsbWWId) - sizeof (USB_WWID_DEVICE_PATH)) / sizeof (CHAR16));
@@ -1800,7 +1840,12 @@ DevPathToTextDns (
   UINT32           DnsServerIpCount;
   UINT32           DnsServerIpIndex;
 
-  DnsDevPath       = DevPath;
+  DnsDevPath = DevPath;
+  if (DevicePathNodeLength (DnsDevPath) < sizeof (EFI_DEVICE_PATH_PROTOCOL) + sizeof (DnsDevPath->IsIPv6)) {
+    DevPathToTextNodeGeneric (Str, DevPath, DisplayOnly, AllowShortcuts);
+    return;
+  }
+
   DnsServerIpCount = (UINT32)(DevicePathNodeLength (DnsDevPath) - sizeof (EFI_DEVICE_PATH_PROTOCOL) - sizeof (DnsDevPath->IsIPv6)) / sizeof (EFI_IP_ADDRESS);
 
   UefiDevicePathLibCatPrint (Str, L"Dns(");
