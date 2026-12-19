@@ -3,6 +3,7 @@
 
 Copyright (c) 2015 - 2024, Intel Corporation. All rights reserved.<BR>
 (C) Copyright 2016 Hewlett Packard Enterprise Development LP<BR>
+Copyright (c) Qualcomm Technologies, Inc. All rights reserved.<BR>
 SPDX-License-Identifier: BSD-2-Clause-Patent
 
 **/
@@ -47,6 +48,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 #include <Library/PerformanceLib.h>
 #include <Library/ReportStatusCodeLib.h>
 #include <Library/Tcg2PhysicalPresenceLib.h>
+#include <Library/PreDxeEventLib.h>
 
 typedef struct {
   CHAR16      *VariableName;
@@ -1812,6 +1814,67 @@ EFI_TCG2_PROTOCOL  mTcg2Protocol = {
 };
 
 /**
+  Return TRUE if an Event2Info entry is valid for logging.
+
+  @param[in] Entry  Event2Info entry to validate.
+
+  @retval TRUE   Entry passes all sanity checks.
+  @retval FALSE  Entry is NULL or contains invalid fields.
+**/
+STATIC
+BOOLEAN
+IsPreDxeEvent2Valid (
+  IN CONST Event2Info  *Entry
+  )
+{
+  CONST TCG_PCR_EVENT2      *Tcg2Event;
+  CONST TPML_DIGEST_VALUES  *Digest;
+  UINT32                     DigestBinSize;
+  UINT32                     EventSizeInHdr;
+
+  if ((Entry == NULL) ||
+      (Entry->Tcg2Event == NULL) ||
+      (Entry->Event == NULL))
+  {
+    return FALSE;
+  }
+
+  Tcg2Event = Entry->Tcg2Event;
+  Digest    = (CONST TPML_DIGEST_VALUES *)&Tcg2Event->Digest;
+
+  if ((Digest->count == 0) || (Digest->count > HASH_COUNT)) {
+    return FALSE;
+  }
+
+  DigestBinSize = GetDigestListBinSize ((VOID *)&Tcg2Event->Digest);
+
+  //
+  // Tcg2EventSize must cover PCRIndex + EventType + compact Digest + EventSize field.
+  //
+  if (Entry->Tcg2EventSize !=
+      (OFFSET_OF (TCG_PCR_EVENT2, Digest) + DigestBinSize + sizeof (Tcg2Event->EventSize)))
+  {
+    return FALSE;
+  }
+
+  if (Tcg2Event->PCRIndex > MAX_PCR_INDEX) {
+    return FALSE;
+  }
+
+  //
+  // EventSize is at a variable offset; read it from the compact binary buffer directly.
+  //
+  EventSizeInHdr = ReadUnaligned32 (
+                     (UINT32 *)((UINT8 *)Tcg2Event + OFFSET_OF (TCG_PCR_EVENT2, Digest) + DigestBinSize)
+                     );
+  if (EventSizeInHdr != Entry->EventSize) {
+    return FALSE;
+  }
+
+  return TRUE;
+}
+
+/**
   Initialize the Event Log and log events passed from the PEI phase.
 
   @retval EFI_SUCCESS           Operation completed successfully.
@@ -1844,6 +1907,9 @@ SetupEventLog (
   UINT8                            *VendorInfoSize;
   UINT32                           NumberOfAlgorithms;
   TCG_EfiStartupLocalityEvent      StartupLocalityEvent;
+  BOOLEAN                          EventHobImplemented;
+  Event2Info                       *PreDxeEvent2List;
+  UINTN                            NumOfPreDxeEvent2;
 
   DEBUG ((DEBUG_INFO, "SetupEventLog\n"));
 
@@ -2022,6 +2088,7 @@ SetupEventLog (
         //
         GuidHob.Guid = GetFirstGuidHob (&gTcg800155PlatformIdEventHobGuid);
         while (GuidHob.Guid != NULL) {
+          EventHobImplemented = TRUE;
           InitNoActionEvent (&NoActionEvent, GET_GUID_HOB_DATA_SIZE (GuidHob.Guid));
 
           Status = TcgDxeLogEvent (
@@ -2041,6 +2108,7 @@ SetupEventLog (
         //
         GuidHob.Guid = GetFirstGuidHob (&gTpm2StartupLocalityHobGuid);
         if (GuidHob.Guid != NULL) {
+          EventHobImplemented = TRUE;
           //
           // Get Locality Indicator from StartupLocality HOB
           //
@@ -2145,6 +2213,7 @@ SetupEventLog (
       while (!EFI_ERROR (Status) &&
              (GuidHob.Raw = GetNextGuidHob (mTcg2EventInfo[Index].EventGuid, GuidHob.Raw)) != NULL)
       {
+        EventHobImplemented = TRUE;
         TcgEvent = AllocateCopyPool (GET_GUID_HOB_DATA_SIZE (GuidHob.Guid), GET_GUID_HOB_DATA (GuidHob.Guid));
         ASSERT (TcgEvent != NULL);
         GuidHob.Raw = GET_NEXT_HOB (GuidHob);
@@ -2202,6 +2271,34 @@ SetupEventLog (
         }
 
         FreePool (TcgEvent);
+      }
+    }
+  }
+
+  // If event HOB is available, use it (handled above). Only when event HOB is not available, 
+  // check PreDxeEventLib to log pre-DXE events.
+  if (EventHobImplemented == FALSE) {
+    Status = GetPreDxeEvent2List (&PreDxeEvent2List, &NumOfPreDxeEvent2);
+    if (!EFI_ERROR (Status) && (PreDxeEvent2List != NULL) && (NumOfPreDxeEvent2 > 0)) {
+      if ((mTcgDxeData.BsCap.SupportedEventLogs & EFI_TCG2_EVENT_LOG_FORMAT_TCG_2) != 0) {
+        for (Index = 0; Index < NumOfPreDxeEvent2; Index++) {
+          if (!IsPreDxeEvent2Valid (&PreDxeEvent2List[Index])) {
+            DEBUG ((DEBUG_ERROR, "SetupEventLog: PreDxe event %u has invalid parameters, skipping.\n", Index));
+            continue;
+          }
+
+          Status = TcgDxeLogEvent (
+                     EFI_TCG2_EVENT_LOG_FORMAT_TCG_2,
+                     (VOID *)PreDxeEvent2List[Index].Tcg2Event,
+                     PreDxeEvent2List[Index].Tcg2EventSize,
+                     PreDxeEvent2List[Index].Event,
+                     PreDxeEvent2List[Index].EventSize
+                     );
+          if (EFI_ERROR (Status)) {
+            DEBUG ((DEBUG_ERROR, "SetupEventLog: Failed to log PreDxe event %u - %r\n", Index, Status));
+            break;
+          }
+        }
       }
     }
   }
