@@ -42,18 +42,33 @@
 // _SB scope of the AML namespace.
 #define SB_SCOPE  "\\_SB_"
 
+/** Maximum PCI Interrupt Link Devices per Pci root complex.
+
+  Note: The link device name is "Lxxy", with xx the Uid of the
+        Pci root complex and y the link index (one hex digit).
+*/
+#define MAX_PCI_INTERRUPT_LINKS  16
+
 #pragma pack(1)
 
 /** A structure holding the Pcie generator and additional private data.
 */
 typedef struct AcpiPcieGenerator {
   /// ACPI Table generator header
-  ACPI_TABLE_GENERATOR    Header;
+  ACPI_TABLE_GENERATOR                Header;
 
   // Private fields are defined from here.
 
   /// Table to map: Index <-> Pci device
-  MAPPING_TABLE           DeviceTable;
+  MAPPING_TABLE                       DeviceTable;
+
+  /// PCI Interrupt Link Devices of the Pci root complex being generated,
+  /// one per distinct GSI of its interrupt map.
+  /// Only used if PcdPciInterruptLinkDevices is TRUE.
+  CM_ARCH_COMMON_GENERIC_INTERRUPT    Links[MAX_PCI_INTERRUPT_LINKS];
+
+  /// Number of valid entries in Links.
+  UINT32                              LinkCount;
 } ACPI_PCI_GENERATOR;
 
 #pragma pack()

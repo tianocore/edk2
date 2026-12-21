@@ -250,8 +250,8 @@ RestoreVolatileRegisters (
   IN CPU_VOLATILE_REGISTERS  *VolatileRegisters
   )
 {
-  CPUID_VERSION_INFO_EDX  VersionInfoEdx;
-  IA32_TSS_DESCRIPTOR     *Tss;
+  CPUID_VERSION_INFO_EDX   VersionInfoEdx;
+  IA32_SEGMENT_DESCRIPTOR  *Tss;
 
   AsmWriteCr3 (VolatileRegisters->Cr3);
   AsmWriteCr4 (VolatileRegisters->Cr4);
@@ -276,8 +276,11 @@ RestoreVolatileRegisters (
   if ((VolatileRegisters->Tr != 0) &&
       (VolatileRegisters->Tr < VolatileRegisters->Gdtr.Limit))
   {
-    Tss = (IA32_TSS_DESCRIPTOR *)(VolatileRegisters->Gdtr.Base +
-                                  VolatileRegisters->Tr);
+    //
+    // The low 8 bytes of a TSS descriptor share the segment descriptor layout.
+    //
+    Tss = (IA32_SEGMENT_DESCRIPTOR *)(VolatileRegisters->Gdtr.Base +
+                                      VolatileRegisters->Tr);
 
     if ((Tss->Bits.P == 1) && (Tss->Bits.Type == IA32_GDT_TYPE_TSS)) {
       //
@@ -286,7 +289,7 @@ RestoreVolatileRegisters (
       // descriptor could be mistaken for a TSS descriptor but those are
       // never created by EDK2.
       //
-      ASSERT (Tss->Bits.Reserved_43 == 0);
+      ASSERT (Tss->Bits.S == 0);
 
       // TR is used to enable a separate safe stack when a stack overflow occurs.
       // When PEI starts up the APs, TR is non-zero and so each processor has its
@@ -775,8 +778,8 @@ ClearStaleTssBusyFlag (
   IN UINTN        ProcessorNumber
   )
 {
-  CPU_VOLATILE_REGISTERS  *VolatileRegisters;
-  IA32_TSS_DESCRIPTOR     *Tss;
+  CPU_VOLATILE_REGISTERS   *VolatileRegisters;
+  IA32_SEGMENT_DESCRIPTOR  *Tss;
 
   VolatileRegisters = &CpuMpData->CpuData[ProcessorNumber].VolatileRegisters;
   if ((AsmReadTr () != 0) ||
@@ -789,10 +792,13 @@ ClearStaleTssBusyFlag (
     return;
   }
 
-  Tss = (IA32_TSS_DESCRIPTOR *)(VolatileRegisters->Gdtr.Base +
-                                VolatileRegisters->Tr);
+  //
+  // The low 8 bytes of a TSS descriptor share the segment descriptor layout.
+  //
+  Tss = (IA32_SEGMENT_DESCRIPTOR *)(VolatileRegisters->Gdtr.Base +
+                                    VolatileRegisters->Tr);
   if ((Tss->Bits.P == 1) && (Tss->Bits.Type == (IA32_GDT_TYPE_TSS | BIT1))) {
-    ASSERT (Tss->Bits.Reserved_43 == 0);
+    ASSERT (Tss->Bits.S == 0);
     Tss->Bits.Type = IA32_GDT_TYPE_TSS;
   }
 }
@@ -1002,12 +1008,37 @@ DxeApEntryPoint (
   Wait for AP wakeup and write AP start-up signal till AP is waken up.
 
   @param[in] ApStartupSignalBuffer  Pointer to AP wakeup signal
+  @param[in] ApicId                 Local APIC ID of the AP being woken
+  @param[in] StartupRoutine         AP reset vector, or 0 if the AP was not
+                                    woken by INIT-SIPI-SIPI and no Start-up
+                                    IPI may be resent
 **/
 VOID
 WaitApWakeup (
-  IN volatile UINT32  *ApStartupSignalBuffer
+  IN volatile UINT32  *ApStartupSignalBuffer,
+  IN UINT32           ApicId,
+  IN UINT32           StartupRoutine
   )
 {
+  UINT64  CurrentTime;
+  UINT64  TotalTime;
+  UINT64  Timeout;
+  UINT32  Interval;
+
+  CurrentTime = 0;
+  TotalTime   = 0;
+  Timeout     = 0;
+
+  //
+  // An xAPIC cannot direct an IPI to an APIC ID of 0xFF or above.
+  //
+  Interval = PcdGet32 (PcdCpuApSipiResendIntervalInMicroSeconds);
+  if ((Interval != 0) && (StartupRoutine != 0) &&
+      ((ApicId < 0xFF) || (GetApicMode () != LOCAL_APIC_MODE_XAPIC)))
+  {
+    Timeout = CalculateTimeout (Interval, &CurrentTime);
+  }
+
   //
   // If AP is waken up, StartupApSignal should be cleared.
   // Otherwise, write StartupApSignal again till AP waken up.
@@ -1018,6 +1049,11 @@ WaitApWakeup (
            WAKEUP_AP_SIGNAL
            ) != 0)
   {
+    if (CheckTimeout (&CurrentTime, &TotalTime, Timeout)) {
+      SendStartupIpi (ApicId, StartupRoutine);
+      TotalTime = 0;
+    }
+
     CpuPause ();
   }
 }
@@ -1312,8 +1348,10 @@ WakeUpAP (
   CPU_AP_DATA                    *CpuData;
   BOOLEAN                        ResetVectorRequired;
   CPU_INFO_IN_HOB                *CpuInfoInHob;
+  UINT32                         SipiVector;
 
   CpuMpData->FinishedCount = 0;
+  SipiVector               = 0;
   ResetVectorRequired      = FALSE;
 
   if (CpuMpData->WakeUpByInitSipiSipi ||
@@ -1376,13 +1414,14 @@ WakeUpAP (
       if (CanUseSevSnpCreateAP (CpuMpData)) {
         SevSnpCreateAP (CpuMpData, -1);
       } else {
+        SipiVector = (UINT32)ExchangeInfo->BufferStart;
         if ((CpuMpData->InitFlag == ApInitConfig) && FixedPcdGetBool (PcdFirstTimeWakeUpAPsBySipi)) {
           //
           // SIPI can be used for the first time wake up after reset to reduce boot time.
           //
-          SendStartupIpiAllExcludingSelf ((UINT32)ExchangeInfo->BufferStart);
+          SendStartupIpiAllExcludingSelf (SipiVector);
         } else {
-          SendInitSipiSipiAllExcludingSelf ((UINT32)ExchangeInfo->BufferStart);
+          SendInitSipiSipiAllExcludingSelf (SipiVector);
         }
       }
     }
@@ -1454,10 +1493,15 @@ WakeUpAP (
       //
       // Wait all APs waken up if this is not the 1st broadcast of SIPI
       //
+      CpuInfoInHob = (CPU_INFO_IN_HOB *)(UINTN)CpuMpData->CpuInfoInHob;
       for (Index = 0; Index < CpuMpData->CpuCount; Index++) {
         CpuData = &CpuMpData->CpuData[Index];
         if (Index != CpuMpData->BspNumber) {
-          WaitApWakeup (CpuData->StartupApSignal);
+          WaitApWakeup (
+            CpuData->StartupApSignal,
+            CpuInfoInHob[Index].ApicId,
+            SipiVector
+            );
         }
       }
     }
@@ -1486,9 +1530,10 @@ WakeUpAP (
       if (CanUseSevSnpCreateAP (CpuMpData)) {
         SevSnpCreateAP (CpuMpData, (INTN)ProcessorNumber);
       } else {
+        SipiVector = (UINT32)ExchangeInfo->BufferStart;
         SendInitSipiSipi (
           CpuInfoInHob[ProcessorNumber].ApicId,
-          (UINT32)ExchangeInfo->BufferStart
+          SipiVector
           );
       }
     }
@@ -1496,7 +1541,12 @@ WakeUpAP (
     //
     // Wait specified AP waken up
     //
-    WaitApWakeup (CpuData->StartupApSignal);
+    CpuInfoInHob = (CPU_INFO_IN_HOB *)(UINTN)CpuMpData->CpuInfoInHob;
+    WaitApWakeup (
+      CpuData->StartupApSignal,
+      CpuInfoInHob[ProcessorNumber].ApicId,
+      SipiVector
+      );
   }
 
   if (ResetVectorRequired) {
@@ -2073,7 +2123,11 @@ SwitchApContext (
   {
     for (Index = 0; Index < MpHandOff->CpuCount; Index++) {
       if (MpHandOff->ProcessorIndex + Index != BspNumber) {
-        WaitApWakeup ((UINT32 *)(UINTN)(MpHandOff->Info[Index].StartupSignalAddress));
+        WaitApWakeup (
+          (UINT32 *)(UINTN)(MpHandOff->Info[Index].StartupSignalAddress),
+          0,
+          0
+          );
       }
     }
   }

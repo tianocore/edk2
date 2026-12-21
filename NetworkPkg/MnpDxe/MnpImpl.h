@@ -414,13 +414,13 @@ MnpRecycleRxData (
   );
 
 /**
-  Try to receive a packet and deliver it.
+  Retry queued packet deliveries, then try to receive and deliver a new packet.
 
   @param[in, out]  MnpDeviceData        Pointer to the mnp device context data.
 
-  @retval EFI_SUCCESS           add return value to function comment
+  @retval EFI_SUCCESS           A packet was received or a queued packet was delivered.
   @retval EFI_NOT_STARTED       The simple network protocol is not started.
-  @retval EFI_NOT_READY         No packet received.
+  @retval EFI_NOT_READY         No packet was received or delivered.
   @retval EFI_DEVICE_ERROR      An unexpected error occurs.
 
 **/

@@ -113,9 +113,18 @@ VlanExtractConfig (
     // followed by "&OFFSET=0&WIDTH=WWWWWWWWWWWWWWWW" followed by a Null-terminator
     //
     ConfigRequestHdr = HiiConstructConfigHdr (&gVlanConfigFormSetGuid, mVlanStorageName, PrivateData->DriverHandle);
-    Size             = (StrLen (ConfigRequestHdr) + 32 + 1) * sizeof (CHAR16);
-    ConfigRequest    = AllocateZeroPool (Size);
-    ASSERT (ConfigRequest != NULL);
+    if (ConfigRequestHdr == NULL) {
+      return EFI_OUT_OF_RESOURCES;
+    }
+
+    Size          = (StrLen (ConfigRequestHdr) + 32 + 1) * sizeof (CHAR16);
+    ConfigRequest = AllocateZeroPool (Size);
+    if (ConfigRequest == NULL) {
+      ASSERT (ConfigRequest != NULL);
+      FreePool (ConfigRequestHdr);
+      return EFI_OUT_OF_RESOURCES;
+    }
+
     AllocatedRequest = TRUE;
     UnicodeSPrint (ConfigRequest, Size, L"%s&OFFSET=0&WIDTH=%016LX", ConfigRequestHdr, (UINT64)BufferSize);
     FreePool (ConfigRequestHdr);
@@ -226,6 +235,7 @@ VlanCallback (
   EFI_VLAN_CONFIG_PROTOCOL  *VlanConfig;
   UINTN                     Index;
   EFI_HANDLE                VlanHandle;
+  BOOLEAN                   ConfirmedEmpty;
 
   PrivateData = VLAN_CONFIG_PRIVATE_DATA_FROM_THIS (This);
 
@@ -244,7 +254,11 @@ VlanCallback (
   // Get Browser data
   //
   Configuration = AllocateZeroPool (sizeof (VLAN_CONFIGURATION));
-  ASSERT (Configuration != NULL);
+  if (Configuration == NULL) {
+    ASSERT (Configuration != NULL);
+    return EFI_OUT_OF_RESOURCES;
+  }
+
   HiiGetBrowserData (&gVlanConfigFormSetGuid, mVlanStorageName, sizeof (VLAN_CONFIGURATION), (UINT8 *)Configuration);
 
   VlanConfig = PrivateData->VlanConfig;
@@ -256,7 +270,7 @@ VlanCallback (
         // Add a VLAN
         //
         VlanConfig->Set (VlanConfig, Configuration->VlanId, Configuration->Priority);
-        VlanUpdateForm (PrivateData);
+        VlanUpdateForm (PrivateData, NULL);
 
         //
         // Connect the newly created VLAN device
@@ -285,7 +299,9 @@ VlanCallback (
         //
         ASSERT (PrivateData->NumberOfVlan <= MAX_VLAN_NUMBER);
         for (Index = 0; Index < PrivateData->NumberOfVlan; Index++) {
-          if (Configuration->VlanList[Index] != 0) {
+          if ((Configuration->VlanList[Index] != 0) &&
+              (PrivateData->VlanId[Index] != MAX_UINT16))
+          {
             //
             // Checkbox is selected, need remove this VLAN
             //
@@ -293,11 +309,10 @@ VlanCallback (
           }
         }
 
-        VlanUpdateForm (PrivateData);
-        if (PrivateData->NumberOfVlan == 0) {
+        VlanUpdateForm (PrivateData, &ConfirmedEmpty);
+        if (ConfirmedEmpty) {
           //
           // No VLAN device now, connect the physical NIC handle.
-          // Note: PrivateData->NumberOfVlan has been updated by VlanUpdateForm()
           //
           gBS->ConnectController (PrivateData->ControllerHandle, NULL, NULL, TRUE);
         }
@@ -315,7 +330,7 @@ VlanCallback (
         //
         // Update current VLAN list into Form.
         //
-        VlanUpdateForm (PrivateData);
+        VlanUpdateForm (PrivateData, NULL);
         break;
 
       default:
@@ -332,15 +347,20 @@ VlanCallback (
   This function update VLAN list in the VLAN configuration Form.
 
   @param[in, out]  PrivateData   Points to VLAN configuration private data.
+  @param[out]     ConfirmedEmpty If provided, TRUE when a successful VLAN lookup
+                                confirms no configured VLANs, independent of form update success.
 
 **/
 VOID
 VlanUpdateForm (
-  IN OUT VLAN_CONFIG_PRIVATE_DATA  *PrivateData
+  IN OUT VLAN_CONFIG_PRIVATE_DATA  *PrivateData,
+  OUT BOOLEAN                      *ConfirmedEmpty OPTIONAL
   )
 {
+  EFI_STATUS                Status;
   EFI_VLAN_CONFIG_PROTOCOL  *VlanConfig;
   UINT16                    NumberOfVlan;
+  UINT16                    VlanId[MAX_VLAN_NUMBER];
   UINTN                     Index;
   EFI_VLAN_FIND_DATA        *VlanData;
   VOID                      *StartOpCodeHandle;
@@ -359,25 +379,44 @@ VlanUpdateForm (
   VlanData     = NULL;
   NumberOfVlan = 0;
   VlanConfig   = PrivateData->VlanConfig;
-  VlanConfig->Find (VlanConfig, NULL, &NumberOfVlan, &VlanData);
+  if (ConfirmedEmpty != NULL) {
+    *ConfirmedEmpty = FALSE;
+  }
+
+  Status = VlanConfig->Find (VlanConfig, NULL, &NumberOfVlan, &VlanData);
+  if (Status == EFI_NOT_FOUND) {
+    NumberOfVlan = 0;
+  } else if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_ERROR, "VlanUpdateForm: VLAN lookup failed: %r.\n", Status));
+    goto Exit;
+  }
+
+  if (ConfirmedEmpty != NULL) {
+    *ConfirmedEmpty = (NumberOfVlan == 0);
+  }
 
   //
-  // Update VLAN configuration in PrivateData
+  // Limit the number of VLANs displayed in the form.
   //
   if (NumberOfVlan > MAX_VLAN_NUMBER) {
     NumberOfVlan = MAX_VLAN_NUMBER;
   }
 
-  PrivateData->NumberOfVlan = NumberOfVlan;
-
   //
   // Init OpCode Handle
   //
   StartOpCodeHandle = HiiAllocateOpCodeHandle ();
-  ASSERT (StartOpCodeHandle != NULL);
+  if (StartOpCodeHandle == NULL) {
+    ASSERT (StartOpCodeHandle != NULL);
+    goto Exit;
+  }
 
   EndOpCodeHandle = HiiAllocateOpCodeHandle ();
-  ASSERT (EndOpCodeHandle != NULL);
+  if (EndOpCodeHandle == NULL) {
+    ASSERT (EndOpCodeHandle != NULL);
+    HiiFreeOpCodeHandle (StartOpCodeHandle);
+    goto Exit;
+  }
 
   //
   // Create Hii Extend Label OpCode as the start opcode
@@ -403,7 +442,10 @@ VlanUpdateForm (
   EndLabel->ExtendOpCode = EFI_IFR_EXTEND_OP_LABEL;
   EndLabel->Number       = LABEL_END;
 
-  ZeroMem (PrivateData->VlanId, MAX_VLAN_NUMBER);
+  //
+  // VLAN IDs 0-4094 are valid; use MAX_UINT16 to mark skipped rows invalid.
+  //
+  SetMem16 (VlanId, sizeof (VlanId), MAX_UINT16);
   for (Index = 0; Index < NumberOfVlan; Index++) {
     String = VlanStr;
 
@@ -431,7 +473,10 @@ VlanUpdateForm (
     *String = 0;
 
     StringId = HiiSetString (PrivateData->HiiHandle, 0, VlanStr, NULL);
-    ASSERT (StringId != 0);
+    if (StringId == 0) {
+      ASSERT (StringId != 0);
+      continue;
+    }
 
     HiiCreateCheckBoxOpCode (
       StartOpCodeHandle,
@@ -446,22 +491,29 @@ VlanUpdateForm (
       );
 
     //
-    // Save VLAN id to private data
+    // Save the VLAN id for this row.
     //
-    PrivateData->VlanId[Index] = VlanData[Index].VlanId;
+    VlanId[Index] = VlanData[Index].VlanId;
   }
 
-  HiiUpdateForm (
-    PrivateData->HiiHandle,     // HII handle
-    &gVlanConfigFormSetGuid,    // Formset GUID
-    VLAN_CONFIGURATION_FORM_ID, // Form ID
-    StartOpCodeHandle,          // Label for where to insert opcodes
-    EndOpCodeHandle             // Replace data
-    );
+  Status = HiiUpdateForm (
+             PrivateData->HiiHandle,     // HII handle
+             &gVlanConfigFormSetGuid,    // Formset GUID
+             VLAN_CONFIGURATION_FORM_ID, // Form ID
+             StartOpCodeHandle,          // Label for where to insert opcodes
+             EndOpCodeHandle             // Replace data
+             );
+  if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_ERROR, "VlanUpdateForm: Failed to update the VLAN form: %r.\n", Status));
+  } else {
+    CopyMem (PrivateData->VlanId, VlanId, sizeof (VlanId));
+    PrivateData->NumberOfVlan = NumberOfVlan;
+  }
 
   HiiFreeOpCodeHandle (StartOpCodeHandle);
   HiiFreeOpCodeHandle (EndOpCodeHandle);
 
+Exit:
   if (VlanData != NULL) {
     FreePool (VlanData);
   }
