@@ -68,6 +68,7 @@
   UefiDriverEntryPoint
   PcdLib
   HobLib
+  PerformanceLib
   TpmMeasurementLib
   AuthVariableLib
   VarCheckLib
