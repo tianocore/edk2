@@ -391,7 +391,7 @@ class WorkspaceAutoGen(AutoGen):
                                     GlobalData.MixedPcd[item].append(NewPcd2)
 
             BuildData = self.BuildDatabase[self.MetaFile, Arch, self.BuildTarget, self.ToolChain]
-            for key in BuildData.Pcds:
+            for key in list(BuildData.Pcds):
                 for SinglePcd in GlobalData.MixedPcd:
                     if (BuildData.Pcds[key].TokenCName, BuildData.Pcds[key].TokenSpaceGuidCName) == SinglePcd:
                         for item in GlobalData.MixedPcd[SinglePcd]:
@@ -412,7 +412,7 @@ class WorkspaceAutoGen(AutoGen):
         if self.FdfProfile:
             PcdSet = self.FdfProfile.PcdDict
             # handle the mixed pcd in FDF file
-            for key in PcdSet:
+            for key in list(PcdSet):
                 if key in GlobalData.MixedPcd:
                     Value = PcdSet[key]
                     del PcdSet[key]

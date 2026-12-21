@@ -3,6 +3,7 @@
 
 Copyright (c) 2006 - 2022, Intel Corporation. All rights reserved.<BR>
 Copyright (c) 2025, Loongson Technology Corporation Limited. All rights reserved.<BR>
+(c) Copyright 2026 HP Development Company, L.P.
 SPDX-License-Identifier: BSD-2-Clause-Patent
 
 **/
@@ -1095,12 +1096,13 @@ GraphicsConsoleConOutTestString (
   Blt   = NULL;
   Count = 0;
 
-  while (WString[Count] != 0) {
+  while (WString[Count] != CHAR_NULL) {
     //
-    // In TerminalConOutOutputString(), WIDE_CHAR/NARROW_CHAR will be ignored.
+    // In GraphicsConsoleConOutOutputString(), WIDE_CHAR/NARROW_CHAR will be ignored.
     // So, WString contains WIDE_CHAR/NARROW_CHAR is also valid.
     //
     if ((WString[Count] == WIDE_CHAR) || (WString[Count] == NARROW_CHAR)) {
+      Count++;
       continue;
     }
 
