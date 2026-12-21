@@ -2,6 +2,7 @@
   The Miscellaneous Routines for TlsDxe driver.
 
 Copyright (c) 2016 - 2018, Intel Corporation. All rights reserved.<BR>
+Copyright (c) 2026, American Megatrends International LLC. All rights reserved.<BR>
 
 SPDX-License-Identifier: BSD-2-Clause-Patent
 
@@ -258,8 +259,24 @@ TlsDecryptPacket (
   //
   BufferInPtr = BufferIn;
   while ((UINTN)BufferInPtr < (UINTN)BufferIn + BufferInSize) {
+    //
+    // Reject a trailing partial record header.
+    //
+    if ((UINTN)BufferIn + BufferInSize - (UINTN)BufferInPtr < TLS_RECORD_HEADER_LENGTH) {
+      Status = EFI_INVALID_PARAMETER;
+      goto ERROR;
+    }
+
     RecordHeaderIn = (TLS_RECORD_HEADER *)BufferInPtr;
     if ((RecordHeaderIn->ContentType != TlsContentTypeApplicationData) || (NTOHS (RecordHeaderIn->Length) > TLS_CIPHERTEXT_RECORD_MAX_PAYLOAD_LENGTH)) {
+      Status = EFI_INVALID_PARAMETER;
+      goto ERROR;
+    }
+
+    //
+    // Reject a record whose declared length would read past the end of BufferIn.
+    //
+    if ((UINTN)NTOHS (RecordHeaderIn->Length) > (UINTN)BufferIn + BufferInSize - (UINTN)BufferInPtr - TLS_RECORD_HEADER_LENGTH) {
       Status = EFI_INVALID_PARAMETER;
       goto ERROR;
     }
