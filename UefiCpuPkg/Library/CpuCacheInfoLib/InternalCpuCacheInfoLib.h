@@ -91,7 +91,9 @@ typedef struct {
   UINT16    Reserved              : 4;
   //
   // Cache share bits.
-  // Value = CPUID.04h:EAX[25:14]
+  // APIC ID bit mask of logical processors sharing this cache.
+  // Per SDM for CPUID.04h:EAX[25:14], its value will be
+  // (nearest power-of-2 not smaller than (CPUID.04h:EAX[25:14] + 1)) - 1.
   //
   UINT16    CacheShareBits;
   //
