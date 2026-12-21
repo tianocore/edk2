@@ -3,7 +3,7 @@ System prints Trace Hub message in PEI based on fixed PCDs and HOB.
 System applies Trace Hub HOB once it detect gTraceHubDebugInfoHobGuid HOB.
 Trace Hub PCDs will be applied if no HOB exist.
 
-Copyright (c) 2023, Intel Corporation. All rights reserved.<BR>
+Copyright (c) 2023 - 2026, Intel Corporation. All rights reserved.<BR>
 
 SPDX-License-Identifier: BSD-2-Clause-Patent
 
@@ -13,6 +13,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 #include <Library/BaseLib.h>
 #include <Library/PcdLib.h>
 #include <Library/HobLib.h>
+#include <Library/PeiServicesLib.h>
 #include <Library/BaseMemoryLib.h>
 #include <Library/MemoryAllocationLib.h>
 #include <Library/TraceHubDebugSysTLib.h>
@@ -21,6 +22,65 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 #include <Guid/TraceHubDebugInfoHob.h>
 #include "InternalTraceHubApiCommon.h"
 #include "InternalTraceHubApi.h"
+
+/**
+  Check whether PEI Core has created the HOB list.
+
+  @retval TRUE   The HOB list is ready.
+  @retval FALSE  The HOB list is not ready, for example in a PEI Core library constructor.
+**/
+STATIC
+BOOLEAN
+IsHobListReady (
+  VOID
+  )
+{
+  VOID  *HobList;
+
+  HobList = NULL;
+  PeiServicesGetHobList (&HobList);
+
+  return HobList != NULL;
+}
+
+/**
+  Count the total number of Trace Hub debug instance in the system.
+
+  Without a HOB list there is no Trace Hub HOB, so the fixed PCDs apply to one instance.
+
+  @retval UINT32      The total number of Trace Hub debug instance in the system.
+**/
+STATIC
+UINT32
+PeiCountThDebugInstance (
+  VOID
+  )
+{
+  if (!IsHobListReady ()) {
+    return 1;
+  }
+
+  return CountThDebugInstance ();
+}
+
+/**
+  Get the first Trace Hub debug info HOB.
+
+  @retval NULL   The HOB list is not ready or no Trace Hub debug info HOB exists.
+  @retval Other  A pointer to the first Trace Hub debug info HOB.
+**/
+STATIC
+UINT8 *
+PeiGetFirstThDebugHob (
+  VOID
+  )
+{
+  if (!IsHobListReady ()) {
+    return NULL;
+  }
+
+  return (UINT8 *)GetFirstGuidHob (&gTraceHubDebugInfoHobGuid);
+}
 
 /**
   Write debug string to specified Trace Hub MMIO address.
@@ -59,7 +119,7 @@ TraceHubSysTDebugWrite (
     return RETURN_INVALID_PARAMETER;
   }
 
-  DbgInstCount = CountThDebugInstance ();
+  DbgInstCount = PeiCountThDebugInstance ();
 
   ZeroMem (&MipiSystHandle, sizeof (MIPI_SYST_HANDLE));
   MipiSystHandle.systh_header = &MipiSystHeader;
@@ -69,7 +129,7 @@ TraceHubSysTDebugWrite (
     return Status;
   }
 
-  DbgContext = (UINT8 *)GetFirstGuidHob (&gTraceHubDebugInfoHobGuid);
+  DbgContext = PeiGetFirstThDebugHob ();
   if (DbgContext != NULL) {
     ThDebugInfo = GET_GUID_HOB_DATA (DbgContext);
   } else {
@@ -134,7 +194,7 @@ TraceHubSysTWriteCataLog64StatusCode (
   UINTN             Index;
   UINT8             *ThDebugInfo;
 
-  DbgInstCount = CountThDebugInstance ();
+  DbgInstCount = PeiCountThDebugInstance ();
 
   ZeroMem (&MipiSystHandle, sizeof (MIPI_SYST_HANDLE));
   MipiSystHandle.systh_header = &MipiSystHeader;
@@ -152,7 +212,7 @@ TraceHubSysTWriteCataLog64StatusCode (
     MipiSystHandle.systh_tag.et_guid    = 0;
   }
 
-  DbgContext = (UINT8 *)GetFirstGuidHob (&gTraceHubDebugInfoHobGuid);
+  DbgContext = PeiGetFirstThDebugHob ();
   if (DbgContext != NULL) {
     ThDebugInfo = GET_GUID_HOB_DATA (DbgContext);
   } else {
@@ -225,7 +285,7 @@ TraceHubSysTWriteCataLog64 (
     return RETURN_INVALID_PARAMETER;
   }
 
-  DbgInstCount = CountThDebugInstance ();
+  DbgInstCount = PeiCountThDebugInstance ();
 
   ZeroMem (&MipiSystHandle, sizeof (MIPI_SYST_HANDLE));
   MipiSystHandle.systh_header = &MipiSystHeader;
@@ -243,7 +303,7 @@ TraceHubSysTWriteCataLog64 (
 
   VA_END (Args);
 
-  DbgContext = (UINT8 *)GetFirstGuidHob (&gTraceHubDebugInfoHobGuid);
+  DbgContext = PeiGetFirstThDebugHob ();
   if (DbgContext != NULL) {
     ThDebugInfo = GET_GUID_HOB_DATA (DbgContext);
   } else {

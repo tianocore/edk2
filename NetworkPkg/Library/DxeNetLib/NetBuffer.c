@@ -857,6 +857,10 @@ NetbufFromExt (
   return Nbuf;
 
 FreeFirstBlock:
+  if (SavedIndex != 0) {
+    ExtFragment[SavedIndex] = SavedFragment;
+  }
+
   if (FirstBlock != NULL) {
     FreePool (FirstBlock);
   }
