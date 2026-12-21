@@ -342,7 +342,16 @@ MnpInstanceDeliverPacket (
     //
     // Duplicate the net buffer.
     //
-    NetbufDuplicate (RxDataWrap->Nbuf, DupNbuf, 0);
+    if (NetbufDuplicate (RxDataWrap->Nbuf, DupNbuf, 0) == NULL) {
+      DEBUG ((DEBUG_WARN, "MnpDeliverPacket: Failed to duplicate the received packet.\n"));
+
+      //
+      // Keep the original packet queued so delivery can be retried.
+      //
+      MnpFreeNbuf (MnpDeviceData, DupNbuf);
+      return EFI_OUT_OF_RESOURCES;
+    }
+
     MnpFreeNbuf (MnpDeviceData, RxDataWrap->Nbuf);
     RxDataWrap->Nbuf = DupNbuf;
   }
@@ -389,17 +398,22 @@ MnpInstanceDeliverPacket (
 
   @param[in]  MnpServiceData        Pointer to the mnp service context data.
 
+  @retval TRUE   At least one queued packet was delivered.
+  @retval FALSE  No queued packet was delivered.
+
 **/
-VOID
+BOOLEAN
 MnpDeliverPacket (
   IN MNP_SERVICE_DATA  *MnpServiceData
   )
 {
   LIST_ENTRY         *Entry;
   MNP_INSTANCE_DATA  *Instance;
+  BOOLEAN            Delivered;
 
   NET_CHECK_SIGNATURE (MnpServiceData, MNP_SERVICE_DATA_SIGNATURE);
 
+  Delivered = FALSE;
   NET_LIST_FOR_EACH (Entry, &MnpServiceData->ChildrenList) {
     Instance = NET_LIST_USER_STRUCT (Entry, MNP_INSTANCE_DATA, InstEntry);
     NET_CHECK_SIGNATURE (Instance, MNP_INSTANCE_DATA_SIGNATURE);
@@ -407,8 +421,15 @@ MnpDeliverPacket (
     //
     // Try to deliver packet for this instance.
     //
-    MnpInstanceDeliverPacket (Instance);
+    if (!NetMapIsEmpty (&Instance->RxTokenMap) &&
+        !IsListEmpty (&Instance->RcvdPacketQueue) &&
+        !EFI_ERROR (MnpInstanceDeliverPacket (Instance)))
+    {
+      Delivered = TRUE;
+    }
   }
+
+  return Delivered;
 }
 
 /**
@@ -824,13 +845,13 @@ MnpEnqueuePacket (
 }
 
 /**
-  Try to receive a packet and deliver it.
+  Retry queued packet deliveries, then try to receive and deliver a new packet.
 
   @param[in, out]  MnpDeviceData        Pointer to the mnp device context data.
 
-  @retval EFI_SUCCESS           add return value to function comment
+  @retval EFI_SUCCESS           A packet was received or a queued packet was delivered.
   @retval EFI_NOT_STARTED       The simple network protocol is not started.
-  @retval EFI_NOT_READY         No packet received.
+  @retval EFI_NOT_READY         No packet was received or delivered.
   @retval EFI_DEVICE_ERROR      An unexpected error occurs.
 
 **/
@@ -849,6 +870,8 @@ MnpReceivePacket (
   MNP_SERVICE_DATA             *MnpServiceData;
   UINT16                       VlanId;
   BOOLEAN                      IsVlanPacket;
+  LIST_ENTRY                   *ServiceEntry;
+  BOOLEAN                      Delivered;
 
   NET_CHECK_SIGNATURE (MnpDeviceData, MNP_DEVICE_DATA_SIGNATURE);
 
@@ -858,6 +881,17 @@ MnpReceivePacket (
     // The simple network protocol is not started.
     //
     return EFI_NOT_STARTED;
+  }
+
+  //
+  // Retry deferred deliveries even when SNP has no new packet available.
+  //
+  Delivered = FALSE;
+  NET_LIST_FOR_EACH (ServiceEntry, &MnpDeviceData->ServiceList) {
+    MnpServiceData = MNP_SERVICE_DATA_FROM_LINK (ServiceEntry);
+    if (MnpDeliverPacket (MnpServiceData)) {
+      Delivered = TRUE;
+    }
   }
 
   if (MnpDeviceData->RxNbufCache == NULL) {
@@ -895,6 +929,10 @@ MnpReceivePacket (
   //
   Status = Snp->Receive (Snp, &HeaderSize, &BufLen, BufPtr, NULL, NULL, NULL);
   if (EFI_ERROR (Status)) {
+    if ((Status == EFI_NOT_READY) && Delivered) {
+      return EFI_SUCCESS;
+    }
+
     DEBUG_CODE_BEGIN ();
     if (Status != EFI_NOT_READY) {
       DEBUG ((DEBUG_WARN, "MnpReceivePacket: Snp->Receive() = %r.\n", Status));

@@ -48,7 +48,11 @@ Mtftp6WrqSendBlock (
                                   MTFTP6_DATA_HEAD_LEN,
                                   FALSE
                                   );
-  ASSERT (Packet != NULL);
+  if (Packet == NULL) {
+    ASSERT (Packet != NULL);
+    NetbufFree (UdpPacket);
+    return EFI_OUT_OF_RESOURCES;
+  }
 
   Packet->Data.OpCode = HTONS (EFI_MTFTP6_OPCODE_DATA);
   Packet->Data.Block  = HTONS (BlockNum);
@@ -69,7 +73,12 @@ Mtftp6WrqSendBlock (
     }
 
     if (DataLen > 0) {
-      NetbufAllocSpace (UdpPacket, DataLen, FALSE);
+      if (NetbufAllocSpace (UdpPacket, DataLen, FALSE) == NULL) {
+        ASSERT (FALSE);
+        NetbufFree (UdpPacket);
+        return EFI_OUT_OF_RESOURCES;
+      }
+
       CopyMem (Packet->Data.Data, (UINT8 *)Token->Buffer + Start, DataLen);
     }
   } else {
@@ -83,6 +92,8 @@ Mtftp6WrqSendBlock (
       if (DataBuf != NULL) {
         gBS->FreePool (DataBuf);
       }
+
+      NetbufFree (UdpPacket);
 
       //
       // The received packet has already been freed.
@@ -102,16 +113,27 @@ Mtftp6WrqSendBlock (
     }
 
     if (DataLen > 0) {
-      NetbufAllocSpace (UdpPacket, DataLen, FALSE);
+      if (NetbufAllocSpace (UdpPacket, DataLen, FALSE) == NULL) {
+        ASSERT (FALSE);
+        gBS->FreePool (DataBuf);
+        NetbufFree (UdpPacket);
+        return EFI_OUT_OF_RESOURCES;
+      }
+
       CopyMem (Packet->Data.Data, DataBuf, DataLen);
       gBS->FreePool (DataBuf);
     }
   }
 
   //
-  // Reset current retry count of the instance.
+  // Save the packet for retransmission and reset the retry count.
   //
-  Instance->CurRetry = 0;
+  if (Instance->LastPacket != NULL) {
+    NetbufFree (Instance->LastPacket);
+  }
+
+  Instance->LastPacket = UdpPacket;
+  Instance->CurRetry   = 0;
 
   return Mtftp6TransmitPacket (Instance, UdpPacket);
 }
@@ -436,7 +458,11 @@ Mtftp6WrqInput (
     NetbufCopy (UdpPacket, 0, Len, (UINT8 *)Packet);
   } else {
     Packet = (EFI_MTFTP6_PACKET *)NetbufGetByte (UdpPacket, 0, NULL);
-    ASSERT (Packet != NULL);
+    if (Packet == NULL) {
+      ASSERT (Packet != NULL);
+      Status = EFI_DEVICE_ERROR;
+      goto ON_EXIT;
+    }
   }
 
   Opcode = NTOHS (Packet->OpCode);
