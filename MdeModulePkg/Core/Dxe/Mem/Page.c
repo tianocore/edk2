@@ -589,7 +589,7 @@ CoreAddMemoryDescriptor (
   CoreReleaseMemoryLock ();
 
   ApplyMemoryProtectionPolicy (
-    EfiMaxMemoryType,
+    Type,
     Type,
     Start,
     LShiftU64 (NumberOfPages, EFI_PAGE_SHIFT)
