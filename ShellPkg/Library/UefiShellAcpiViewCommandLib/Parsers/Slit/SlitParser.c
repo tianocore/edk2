@@ -5,7 +5,7 @@
   SPDX-License-Identifier: BSD-2-Clause-Patent
 
   @par Reference(s):
-    - ACPI 6.2 Specification - Errata A, September 2017
+    - ACPI 6.5 Specification - Errata A
 **/
 
 #include <IndustryStandard/Acpi.h>
@@ -28,6 +28,11 @@ STATIC CONST ACPI_PARSER  SlitParser[] = {
 };
 
 /**
+  Normalized distance from a System Locality to itself.
+**/
+#define SLIT_DISTANCE_NORMALIZED  10
+
+/**
   Macro to get the value of a System Locality
 **/
 #define SLIT_ELEMENT(Ptr, i, j)  *(Ptr + (i * LocalityCount) + j)
@@ -39,8 +44,7 @@ STATIC CONST ACPI_PARSER  SlitParser[] = {
 
   This function also validates System Localities for the following:
     - Diagonal elements have a normalized value of 10
-    - Relative distance from System Locality at i*N+j is same as
-      j*N+i
+    - Distance values 0-9 are reserved
 
   @param [in] Trace              If TRUE, trace the ACPI fields.
   @param [in] Ptr                Pointer to the start of the buffer.
@@ -134,7 +138,7 @@ ParseAcpiSlit (
     UnicodeSPrint (
       Buffer,
       sizeof (Buffer),
-      L"Entry[0x%lx][0x%lx]",
+      L"Entry[0x%x][0x%x]",
       LocalityCount,
       LocalityCount
       );
@@ -159,32 +163,34 @@ ParseAcpiSlit (
   // Validate
   for (Count = 0; Count < LocalityCount; Count++) {
     for (Index = 0; Index < LocalityCount; Index++) {
-      // Element[x][x] must be equal to 10
-      if ((Count == Index) && (SLIT_ELEMENT (LocalityPtr, Count, Index) != 10)) {
-        IncrementErrorCount ();
-        Print (
-          L"ERROR: Diagonal Element[0x%lx][0x%lx] (%3d)."
-          L" Normalized Value is not 10\n",
-          Count,
-          Index,
-          SLIT_ELEMENT (LocalityPtr, Count, Index)
-          );
-      }
-
-      // Element[i][j] must be equal to Element[j][i]
-      if (SLIT_ELEMENT (LocalityPtr, Count, Index) !=
-          SLIT_ELEMENT (LocalityPtr, Index, Count))
+      // Element[x][x] must be equal to the normalized distance.
+      if ((Count == Index) &&
+          (SLIT_ELEMENT (LocalityPtr, Count, Index) != SLIT_DISTANCE_NORMALIZED))
       {
         IncrementErrorCount ();
         Print (
-          L"ERROR: Relative distances for Element[0x%lx][0x%lx] (%3d) and \n"
-          L"Element[0x%lx][0x%lx] (%3d) do not match.\n",
+          L"ERROR: Diagonal Element[0x%x][0x%x] (%3d)."
+          L" Normalized Value is not %d\n",
           Count,
           Index,
           SLIT_ELEMENT (LocalityPtr, Count, Index),
-          Index,
+          SLIT_DISTANCE_NORMALIZED
+          );
+      }
+
+      // ACPI permits different distances in the two directions. Validate
+      // each entry independently instead of requiring a symmetric matrix.
+      if ((Count != Index) &&
+          (SLIT_ELEMENT (LocalityPtr, Count, Index) < SLIT_DISTANCE_NORMALIZED))
+      {
+        IncrementErrorCount ();
+        Print (
+          L"ERROR: Element[0x%x][0x%x] (%3d)."
+          L" Distance values 0-%d are reserved\n",
           Count,
-          SLIT_ELEMENT (LocalityPtr, Index, Count)
+          Index,
+          SLIT_ELEMENT (LocalityPtr, Count, Index),
+          SLIT_DISTANCE_NORMALIZED - 1
           );
       }
     }
