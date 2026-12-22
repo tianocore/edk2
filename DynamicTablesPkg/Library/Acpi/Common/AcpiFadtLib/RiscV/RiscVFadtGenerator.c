@@ -22,9 +22,6 @@
 #include "FadtGenerator.h"
 
 /** This macro defines the FADT flag options for RISC-V Platforms.
- *  REVISIT: We should use FADT v6.6 for RISC-V but it needs entire
- *  DynamicTablesPkg to move to ACPI 6.6. The flags are same in 6.5
- *  and 6.6. So, use 6.6 flags itself to avoid future change.
 */
 #define FADT_FLAGS  (EFI_ACPI_6_6_HW_REDUCED_ACPI |          \
                      EFI_ACPI_6_6_LOW_POWER_S0_IDLE_CAPABLE)
@@ -46,7 +43,7 @@ EFI_STATUS
 EFIAPI
 FadtArchUpdate (
   IN  CONST EDKII_CONFIGURATION_MANAGER_PROTOCOL  *CONST  CfgMgrProtocol,
-  IN   OUT EFI_ACPI_6_5_FIXED_ACPI_DESCRIPTION_TABLE      *Fadt
+  IN   OUT EFI_ACPI_6_6_FIXED_ACPI_DESCRIPTION_TABLE      *Fadt
   )
 {
   ASSERT (CfgMgrProtocol != NULL);
