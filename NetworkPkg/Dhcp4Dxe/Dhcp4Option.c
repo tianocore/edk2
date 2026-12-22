@@ -880,3 +880,79 @@ ON_ERROR:
   FreePool (Mark);
   return Status;
 }
+
+/**
+  Call back function to DhcpIterateOptions to record the presence
+  and merged length of each option.
+
+  @param[in]  Tag                The current option to check
+  @param[in]  Len                The length of the option data
+  @param[in]  Data               The option data
+  @param[in]  Context            The context, which is DHCP_OPTION_PRESENCE.
+
+  @retval EFI_SUCCESS            It always returns EFI_SUCCESS.
+
+**/
+EFI_STATUS
+DhcpRecordOptionPresence (
+  IN UINT8  Tag,
+  IN UINT8  Len,
+  IN UINT8  *Data,
+  IN VOID   *Context
+  )
+{
+  DHCP_OPTION_PRESENCE  *Presence;
+
+  Presence                 = (DHCP_OPTION_PRESENCE *)Context;
+  Presence->Present[Tag]   = TRUE;
+  Presence->MergedLen[Tag] = (UINT16)(Presence->MergedLen[Tag] + Len);
+  return EFI_SUCCESS;
+}
+
+/**
+  Check if the packet contains a present-but-empty Alert option.
+
+  A zero-length Alert option is malformed. Since DhcpParseOption()
+  only counts tags with nonzero merged length, it ignores empty tags.
+  This would incorrectly classify the reply as BOOTP. Therefore, we
+  must explicitly reject any packet containing an empty Alert option.
+
+  @param[in]  Packet                 The DHCP packet to check.
+
+  @retval TRUE     The packet contains an empty Alert option.
+  @retval FALSE    Otherwise.
+
+**/
+BOOLEAN
+DhcpHasEmptyAlertOption (
+  IN EFI_DHCP4_PACKET  *Packet
+  )
+{
+  DHCP_OPTION_PRESENCE  *Presence;
+  DHCP_OPTION_FORMAT    *Format;
+  UINTN                 Index;
+  BOOLEAN               Found;
+
+  Presence = AllocateZeroPool (sizeof (DHCP_OPTION_PRESENCE));
+  if (Presence == NULL) {
+    return TRUE; // Fail-safe: if OOM, reject the packet
+  }
+
+  Found = FALSE;
+  if (!EFI_ERROR (DhcpIterateOptions (Packet, DhcpRecordOptionPresence, Presence))) {
+    for (Index = 0; Index < DHCP_MAX_OPTIONS; Index++) {
+      if (!Presence->Present[Index] || (Presence->MergedLen[Index] != 0)) {
+        continue;
+      }
+
+      Format = DhcpFindOptionFormat ((UINT8)Index);
+      if ((Format != NULL) && Format->Alert) {
+        Found = TRUE;
+        break;
+      }
+    }
+  }
+
+  FreePool (Presence);
+  return Found;
+}

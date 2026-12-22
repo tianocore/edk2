@@ -2,13 +2,17 @@
 *
 *  Copyright (c) 2011-2014, ARM Limited. All rights reserved.
 *  Copyright (c) 2014-2020, Linaro Limited. All rights reserved.
+*  Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
 *
 *  SPDX-License-Identifier: BSD-2-Clause-Patent
 *
 **/
 
 #include <PiPei.h>
+#include <Uefi/UefiSpec.h>
 
+#include <Library/ArmCcaInitPeiLib.h>
+#include <Library/ArmMmuLib.h>
 #include <Library/BaseLib.h>
 #include <Library/BaseMemoryLib.h>
 #include <Library/MemoryAllocationLib.h>
@@ -20,6 +24,7 @@
 #include <Library/FdtSerialPortAddressLib.h>
 #include <Library/QemuFwCfgSimpleParserLib.h>
 
+#include <Guid/ArmMpCoreInfo.h>
 #include <Guid/EarlyPL011BaseAddress.h>
 #include <Guid/FdtHob.h>
 
@@ -85,12 +90,175 @@ STATIC CONST EFI_PEI_PPI_DESCRIPTOR  mTpm2InitializationDonePpi = {
   NULL
 };
 
+/**
+  Check whether an FDT node is an enabled CPU node.
+
+  @param[in]  Fdt          The device tree.
+  @param[in]  Node         The node offset.
+
+  @retval TRUE   The node is an enabled CPU node.
+  @retval FALSE  The node is not a CPU node, or is disabled.
+**/
+STATIC
+BOOLEAN
+IsFdtCpuNodeEnabled (
+  IN  CONST VOID  *Fdt,
+  IN  INT32       Node
+  )
+{
+  CONST CHAR8  *DeviceType;
+  CONST CHAR8  *NodeStatus;
+  INT32        PropSize;
+
+  DeviceType = FdtGetProp (Fdt, Node, "device_type", &PropSize);
+  if ((DeviceType == NULL) || (AsciiStrCmp (DeviceType, "cpu") != 0)) {
+    return FALSE;
+  }
+
+  NodeStatus = FdtGetProp (Fdt, Node, "status", &PropSize);
+  if ((NodeStatus != NULL) && (AsciiStrCmp (NodeStatus, "disabled") == 0)) {
+    return FALSE;
+  }
+
+  return TRUE;
+}
+
+/**
+  Get the MPIDR from an FDT CPU node.
+
+  @param[in]  Fdt          The device tree.
+  @param[in]  AddressCells The number of address cells in the /cpus node.
+  @param[in]  CpuNode      The CPU node offset.
+  @param[out] Mpidr        The MPIDR from the CPU node's reg property.
+
+  @retval EFI_SUCCESS           The MPIDR was read from the reg property.
+  @retval EFI_COMPROMISED_DATA  The CPU node has an invalid reg property.
+**/
+STATIC
+EFI_STATUS
+GetFdtCpuMpidr (
+  IN  CONST VOID  *Fdt,
+  IN  INT32       AddressCells,
+  IN  INT32       CpuNode,
+  OUT UINT64      *Mpidr
+  )
+{
+  CONST UINT32  *RegProp;
+  INT32         PropSize;
+
+  RegProp = FdtGetProp (Fdt, CpuNode, "reg", &PropSize);
+  if ((RegProp == NULL) || (PropSize != AddressCells * sizeof (UINT32))) {
+    return EFI_COMPROMISED_DATA;
+  }
+
+  if (AddressCells == 1) {
+    *Mpidr = Fdt32ToCpu (ReadUnaligned32 (RegProp));
+  } else {
+    *Mpidr = Fdt64ToCpu (ReadUnaligned64 (RegProp));
+  }
+
+  return EFI_SUCCESS;
+}
+
+/**
+  Build the MP core information HOB from the CPU nodes in the device tree.
+
+  @param[in] Fdt  The device tree.
+
+  @retval EFI_SUCCESS            The MP core info HOB was built.
+  @retval EFI_DEVICE_ERROR       The FDT is invalid.
+  @retval EFI_NOT_FOUND          No enabled CPU nodes were found.
+  @retval EFI_COMPROMISED_DATA   A CPU node contained malformed data.
+  @retval EFI_UNSUPPORTED        The FDT uses an unsupported address-cell size.
+  @retval EFI_OUT_OF_RESOURCES   The HOB could not be allocated.
+**/
+STATIC
+EFI_STATUS
+BuildFdtMpCoreInfoHob (
+  IN CONST VOID  *Fdt
+  )
+{
+  EFI_STATUS     Status;
+  INT32          CpusNode;
+  INT32          CpuNode;
+  INT32          AddressCells;
+  UINTN          CpuCount;
+  UINTN          CpuIndex;
+  UINT64         Mpidr;
+  ARM_CORE_INFO  *CoreInfo;
+
+  if ((Fdt == NULL) || (FdtCheckHeader (Fdt) != 0)) {
+    return EFI_DEVICE_ERROR;
+  }
+
+  CpusNode = FdtPathOffset (Fdt, "/cpus");
+  if (CpusNode < 0) {
+    return EFI_NOT_FOUND;
+  }
+
+  AddressCells = FdtAddressCells (Fdt, CpusNode);
+  if ((AddressCells != 1) && (AddressCells != 2)) {
+    return EFI_UNSUPPORTED;
+  }
+
+  // Count the enabled CPU nodes
+  CpuCount = 0;
+  FdtForEachSubnode (CpuNode, Fdt, CpusNode) {
+    if (!IsFdtCpuNodeEnabled (Fdt, CpuNode)) {
+      continue;
+    }
+
+    Status = GetFdtCpuMpidr (Fdt, AddressCells, CpuNode, &Mpidr);
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+
+    CpuCount++;
+  }
+
+  if (CpuCount == 0) {
+    return EFI_NOT_FOUND;
+  }
+
+  CoreInfo = BuildGuidHob (&gArmMpCoreInfoGuid, sizeof (*CoreInfo) * CpuCount);
+  if (CoreInfo == NULL) {
+    return EFI_OUT_OF_RESOURCES;
+  }
+
+  ZeroMem (CoreInfo, sizeof (*CoreInfo) * CpuCount);
+
+  CpuIndex = 0;
+  FdtForEachSubnode (CpuNode, Fdt, CpusNode) {
+    if (!IsFdtCpuNodeEnabled (Fdt, CpuNode)) {
+      continue;
+    }
+
+    //
+    // The return value can be ignored: every enabled CPU node was already
+    // validated by the counting pass above, before the HOB was allocated.
+    //
+    GetFdtCpuMpidr (Fdt, AddressCells, CpuNode, &Mpidr);
+
+    CoreInfo[CpuIndex].Mpidr               = Mpidr;
+    CoreInfo[CpuIndex].MailboxSetAddress   = (EFI_PHYSICAL_ADDRESS)0;
+    CoreInfo[CpuIndex].MailboxGetAddress   = (EFI_PHYSICAL_ADDRESS)0;
+    CoreInfo[CpuIndex].MailboxClearAddress = (EFI_PHYSICAL_ADDRESS)0;
+    CoreInfo[CpuIndex].MailboxClearValue   = (UINT64)0xFFFFFFFF;
+    DEBUG ((DEBUG_INFO, "%a: MPIDR 0x%Lx\n", __func__, Mpidr));
+    CpuIndex++;
+  }
+
+  ASSERT (CpuIndex == CpuCount);
+  return EFI_SUCCESS;
+}
+
 EFI_STATUS
 EFIAPI
 PlatformPeim (
   VOID
   )
 {
+  RETURN_STATUS             RetStatus;
   VOID                      *Base;
   VOID                      *NewBase;
   UINTN                     FdtSize;
@@ -107,6 +275,7 @@ PlatformPeim (
   CONST UINT64              *RegProp;
   CONST UINT32              *RangesProp;
   UINT64                    TpmBase;
+  UINT64                    TpmSize;
   EFI_STATUS                Status;
   CHAR8                     DebugLevelBuf[32];
   UINTN                     DebugLevelBufSize;
@@ -125,6 +294,11 @@ PlatformPeim (
   FdtHobData = BuildGuidHob (&gFdtHobGuid, sizeof *FdtHobData);
   ASSERT (FdtHobData != NULL);
   *FdtHobData = (UINTN)NewBase;
+
+  Status = BuildFdtMpCoreInfoHob (NewBase);
+  if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_ERROR, "%a: failed to build MP core info HOB: %r\n", __func__, Status));
+  }
 
   UartHobData = BuildGuidHob (&gEarlyPL011BaseAddressGuid, sizeof *UartHobData);
   ASSERT (UartHobData != NULL);
@@ -197,6 +371,7 @@ PlatformPeim (
                                  );
 
   TpmBase = 0;
+  TpmSize = 0;
 
   //
   // Set Parent to suppress incorrect compiler/analyzer warnings.
@@ -227,9 +402,11 @@ PlatformPeim (
         RegProp = FdtGetProp (Base, Node, "reg", &Len);
         ASSERT (Len == 8 || Len == 16);
         if (Len == 8) {
-          TpmBase = Fdt32ToCpu (RegProp[0]);
+          TpmBase = Fdt32ToCpu (((CONST UINT32 *)RegProp)[0]);
+          TpmSize = Fdt32ToCpu (((CONST UINT32 *)RegProp)[1]);
         } else if (Len == 16) {
-          TpmBase = Fdt64ToCpu (ReadUnaligned64 ((UINT64 *)RegProp));
+          TpmBase = Fdt64ToCpu (ReadUnaligned64 (RegProp));
+          TpmSize = Fdt64ToCpu (ReadUnaligned64 (RegProp + 1));
         }
 
         if (Depth > 1) {
@@ -281,9 +458,22 @@ PlatformPeim (
 
   if (FeaturePcdGet (PcdTpm2SupportEnabled)) {
     if (TpmBase != 0) {
-      DEBUG ((DEBUG_INFO, "%a: TPM @ 0x%lx\n", __func__, TpmBase));
+      DEBUG ((
+        DEBUG_INFO,
+        "%a: TPM @ 0x%lx (size 0x%lx)\n",
+        __func__,
+        TpmBase,
+        TpmSize
+        ));
 
       Status = (EFI_STATUS)PcdSet64S (PcdTpmBaseAddress, TpmBase);
+      ASSERT_EFI_ERROR (Status);
+
+      //
+      // The TPM is not covered by the PEI memory map, so map it before the
+      // TPM PEIMs access it.
+      //
+      Status = ArmSetMemoryAttributes (TpmBase, TpmSize, EFI_MEMORY_UC, 0);
       ASSERT_EFI_ERROR (Status);
 
       Status = PeiServicesInstallPpi (&mTpm2DiscoveredPpi);
@@ -295,6 +485,12 @@ PlatformPeim (
   }
 
   BuildFvHob (PcdGet64 (PcdFvBaseAddress), PcdGet32 (PcdFvSize));
+
+  RetStatus = ArmCcaInitialiseHobs ();
+  if (RETURN_ERROR (RetStatus)) {
+    ASSERT (0);
+    return (EFI_STATUS)RetStatus;
+  }
 
   return EFI_SUCCESS;
 }
