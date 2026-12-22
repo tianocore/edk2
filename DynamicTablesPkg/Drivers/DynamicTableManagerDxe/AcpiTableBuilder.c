@@ -713,7 +713,7 @@ AcpiTableProtocolReady (
       " Status = %r\n",
       Status
       ));
-    return;
+    goto CloseNotification;
   }
 
   // Locate the Configuration Manager for the Platform
@@ -728,7 +728,7 @@ AcpiTableProtocolReady (
       "ERROR: Failed to find Configuration Manager protocol. Status = %r\n",
       Status
       ));
-    return;
+    goto CloseNotification;
   }
 
   Status = GetCgfMgrInfo (CfgMgrProtocol, &CfgMfrInfo);
@@ -738,7 +738,7 @@ AcpiTableProtocolReady (
       "ERROR: Failed to get Configuration Manager info. Status = %r\n",
       Status
       ));
-    return;
+    goto CloseNotification;
   }
 
   DEBUG ((
@@ -759,8 +759,13 @@ AcpiTableProtocolReady (
              &mAcpiVerifyTablesFadtIndex
              );
   if (EFI_ERROR (Status)) {
+    DEBUG ((
+      DEBUG_ERROR,
+      "ERROR: Failed to get ACPI table presence info. Status = %r\n",
+      Status
+      ));
     ASSERT_EFI_ERROR (Status);
-    return;
+    goto CloseNotification;
   }
 
   Status = ProcessAcpiTables (TableFactoryProtocol, CfgMgrProtocol);
@@ -771,7 +776,7 @@ AcpiTableProtocolReady (
       Status
       ));
     ASSERT_EFI_ERROR (Status);
-    return;
+    goto CloseNotification;
   }
 
   Root = TableFactoryProtocol->GetMetadataRoot ();
@@ -779,12 +784,18 @@ AcpiTableProtocolReady (
   // Validate the collected Metadata.
   Status = MetadataHandlerValidate (Root);
   if (EFI_ERROR (Status)) {
+    DEBUG ((
+      DEBUG_ERROR,
+      "ERROR: Failed to validate ACPI metadata. Status = %r\n",
+      Status
+      ));
     ASSERT_EFI_ERROR (Status);
-    return;
+    goto CloseNotification;
   }
 
   MetadataFreeHandle (Root);
 
+CloseNotification:
   Status     = gBS->CloseEvent (Event);
   mAcpiEvent = NULL;
   ASSERT_EFI_ERROR (Status);

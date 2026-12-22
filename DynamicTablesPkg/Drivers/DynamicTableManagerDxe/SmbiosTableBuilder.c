@@ -587,7 +587,7 @@ SmbiosProtocolReady (
       " Status = %r\n",
       Status
       ));
-    return;
+    goto CloseNotification;
   }
 
   // Locate the Configuration Manager for the Platform
@@ -602,7 +602,7 @@ SmbiosProtocolReady (
       "ERROR: Failed to find Configuration Manager protocol. Status = %r\n",
       Status
       ));
-    return;
+    goto CloseNotification;
   }
 
   Status = GetCgfMgrInfo (CfgMgrProtocol, &CfgMfrInfo);
@@ -612,7 +612,7 @@ SmbiosProtocolReady (
       "ERROR: Failed to get Configuration Manager info. Status = %r\n",
       Status
       ));
-    return;
+    goto CloseNotification;
   }
 
   DEBUG ((
@@ -636,6 +636,7 @@ SmbiosProtocolReady (
       ));
   }
 
+CloseNotification:
   Status       = gBS->CloseEvent (Event);
   mSmbiosEvent = NULL;
   ASSERT_EFI_ERROR (Status);
