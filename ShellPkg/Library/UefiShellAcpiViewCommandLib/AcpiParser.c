@@ -729,6 +729,7 @@ ParseAcpi (
 {
   UINT32   Index;
   UINT32   Offset;
+  BOOLEAN  Truncated;
   BOOLEAN  HighLight;
   UINTN    OriginalAttribute;
 
@@ -737,6 +738,7 @@ ParseAcpi (
   //
   OriginalAttribute = 0;
   Offset            = 0;
+  Truncated         = FALSE;
 
   // Increment the Indent
   gIndent += Indent;
@@ -768,14 +770,16 @@ ParseAcpi (
   }
 
   for (Index = 0; Index < ParserItems; Index++) {
-    if ((Offset + Parser[Index].Length) > Length) {
+    if (Truncated || ((Offset + Parser[Index].Length) > Length)) {
       // For fields outside the buffer length provided, reset any pointers
       // which were supposed to be updated by this function call
       if (Parser[Index].ItemPtr != NULL) {
         *Parser[Index].ItemPtr = NULL;
       }
 
-      // We don't parse past the end of the max length specified
+      // We don't parse past the end of the max length specified. The fields
+      // after this one are not parsed either, even if they are short enough.
+      Truncated = TRUE;
       continue;
     }
 
@@ -1014,6 +1018,7 @@ ParseAcpiBitFields (
 {
   UINT32   Index;
   UINT32   Offset;
+  BOOLEAN  Truncated;
   BOOLEAN  HighLight;
   UINTN    OriginalAttribute;
 
@@ -1034,6 +1039,7 @@ ParseAcpiBitFields (
   //
   OriginalAttribute = 0;
   Offset            = 0;
+  Truncated         = FALSE;
 
   // Increment the Indent
   gIndent += Indent;
@@ -1066,14 +1072,16 @@ ParseAcpiBitFields (
   }
 
   for (Index = 0; Index < ParserItems; Index++) {
-    if ((Offset + Parser[Index].Length) > (Length * 8)) {
+    if (Truncated || ((Offset + Parser[Index].Length) > (Length * 8))) {
       // For fields outside the buffer length provided, reset any pointers
       // which were supposed to be updated by this function call
       if (Parser[Index].ItemPtr != NULL) {
         *Parser[Index].ItemPtr = NULL;
       }
 
-      // We don't parse past the end of the max length specified
+      // We don't parse past the end of the max length specified. The fields
+      // after this one are not parsed either, even if they are short enough.
+      Truncated = TRUE;
       continue;
     }
 
