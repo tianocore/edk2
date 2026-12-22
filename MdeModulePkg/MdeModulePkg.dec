@@ -1040,6 +1040,15 @@
   #           will still be loaded, but memory protections will not be disabled.
   gEfiMdeModulePkgTokenSpaceGuid.PcdAllowNxCompatibilityMode|TRUE|BOOLEAN|0x00010081
 
+  ## Indicates whether the variable driver verifies, before every NV flash write, that the NV variable
+  #  store in flash still matches its in-memory cache. If the store was rewritten underneath the driver
+  #  (e.g. an out-of-band firmware update while the OS is running), NV writes are refused with
+  #  EFI_WRITE_PROTECTED until reset instead of being issued at stale offsets and corrupting the new store.
+  #   TRUE  - Verify NV flash/cache coherency before NV writes.
+  #   FALSE - Do not verify (legacy behavior).
+  # @Prompt Verify NV variable flash/cache coherency before NV writes.
+  gEfiMdeModulePkgTokenSpaceGuid.PcdVariableNvStoreCoherencyCheck|FALSE|BOOLEAN|0x30002052
+
 [PcdsFeatureFlag.IA32, PcdsFeatureFlag.AARCH64, PcdsFeatureFlag.LOONGARCH64]
   gEfiMdeModulePkgTokenSpaceGuid.PcdPciDegradeResourceForOptionRom|FALSE|BOOLEAN|0x0001003a
 
