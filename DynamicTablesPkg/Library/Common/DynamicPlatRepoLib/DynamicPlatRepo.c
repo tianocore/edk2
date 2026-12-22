@@ -305,7 +305,8 @@ GroupCmObjNodes (
         ((NamespaceId != EObjNameSpaceArchCommon) ||
          (ObjIndex != EArchCommonObjCmRef)) &&
         ((NamespaceId != EObjNameSpaceArm) ||
-         (ObjIndex != EArmObjIdMappingArray)))
+         ((ObjIndex != EArmObjIdMappingArray) &&
+          (ObjIndex != EArmObjGTBlockTimerFrameInfo))))
     {
       ASSERT (0);
       return EFI_INVALID_PARAMETER;
