@@ -266,7 +266,7 @@ DumpUint16 (
   IN UINT8         *Ptr
   )
 {
-  Print (Format, *(UINT16 *)Ptr);
+  Print (Format, ReadUnaligned16 ((CONST UINT16 *)Ptr));
 }
 
 /**
@@ -282,7 +282,7 @@ DumpUint32 (
   IN UINT8         *Ptr
   )
 {
-  Print (Format, *(UINT32 *)Ptr);
+  Print (Format, ReadUnaligned32 ((CONST UINT32 *)Ptr));
 }
 
 /**
@@ -298,17 +298,7 @@ DumpUint64 (
   IN UINT8         *Ptr
   )
 {
-  // Some fields are not aligned and this causes alignment faults
-  // on ARM platforms if the compiler generates LDRD instructions.
-  // Perform word access so that LDRD instructions are not generated.
-  UINT64  Val;
-
-  Val = *(UINT32 *)(Ptr + sizeof (UINT32));
-
-  Val  = LShiftU64 (Val, 32);
-  Val |= (UINT64)*(UINT32 *)Ptr;
-
-  Print (Format, Val);
+  Print (Format, ReadUnaligned64 ((CONST UINT64 *)Ptr));
 }
 
 /**
