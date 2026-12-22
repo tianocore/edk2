@@ -2,7 +2,7 @@
 #  Debug library to output Trace Hub message.
 #  Support PEI phase TraceHub debug message based on fixed or dynamic settings.
 #
-#  Copyright (c) 2023, Intel Corporation. All rights reserved.<BR>
+#  Copyright (c) 2023 - 2026, Intel Corporation. All rights reserved.<BR>
 #
 #  SPDX-License-Identifier: BSD-2-Clause-Patent
 #
@@ -26,6 +26,7 @@
   BaseLib
   PcdLib
   HobLib
+  PeiServicesLib
   BaseMemoryLib
   MemoryAllocationLib
   MipiSysTLib
