@@ -253,6 +253,16 @@ ScriptMain() {
     return 1
   fi
 
+  if [ ! -d "$CONF_PATH" ]
+  then
+    mkdir -p "$CONF_PATH"
+    if [ $? -ne 0 ]
+    then
+      echo "Failure creating CONF_PATH: $CONF_PATH"
+      return 1
+    fi
+  fi
+
   StoreCurrentConfiguration
 
   echo WORKSPACE: $WORKSPACE
