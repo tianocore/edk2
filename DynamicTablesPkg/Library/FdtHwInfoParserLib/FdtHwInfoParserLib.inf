@@ -47,6 +47,8 @@
   Arm/BootArch/ArmBootArchParser.h
   Arm/GenericTimer/ArmGenericTimerParser.c
   Arm/GenericTimer/ArmGenericTimerParser.h
+  Arm/GenericTimer/ArmGtBlockParser.c
+  Arm/GenericTimer/ArmGtBlockParser.h
   Arm/Gic/ArmGicCParser.c
   Arm/Gic/ArmGicCParser.h
   Arm/Gic/ArmGicDispatcher.c
