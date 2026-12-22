@@ -823,6 +823,26 @@ TestX509ConstructCertificateStackVDirect (
   return UNIT_TEST_PASSED;
 }
 
+UNIT_TEST_STATUS
+EFIAPI
+TestX509ConstructCertificateInvalidCert (
+  IN UNIT_TEST_CONTEXT  Context
+  )
+{
+  BOOLEAN  Status;
+  UINT8    *X509Cert;
+
+  //
+  // A failed construction must not return a certificate object.
+  //
+  X509Cert = NULL;
+  Status   = X509ConstructCertificate (mTestCert, 8, &X509Cert);
+  UT_ASSERT_TRUE (!Status);
+  UT_ASSERT_TRUE (X509Cert == NULL);
+
+  return UNIT_TEST_PASSED;
+}
+
 TEST_DESC  mX509Test[] = {
   //
   // -----Description--------------------------------------Class----------------------Function---------------------------------Pre---------------------Post---------Context
@@ -836,6 +856,7 @@ TEST_DESC  mX509Test[] = {
   { "TestX509ConstructCertificateStackZeroSize()",             "CryptoPkg.BaseCryptLib.X509", TestX509ConstructCertificateStackZeroSize,             NULL, NULL, NULL },
   { "TestX509ConstructCertificateStackEmptyList()",            "CryptoPkg.BaseCryptLib.X509", TestX509ConstructCertificateStackEmptyList,            NULL, NULL, NULL },
   { "TestX509ConstructCertificateStackVDirect()",              "CryptoPkg.BaseCryptLib.X509", TestX509ConstructCertificateStackVDirect,              NULL, NULL, NULL },
+  { "TestX509ConstructCertificateInvalidCert()",               "CryptoPkg.BaseCryptLib.X509", TestX509ConstructCertificateInvalidCert,               NULL, NULL, NULL },
 };
 
 UINTN  mX509TestNum = ARRAY_SIZE (mX509Test);

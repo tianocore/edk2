@@ -250,8 +250,8 @@ RestoreVolatileRegisters (
   IN CPU_VOLATILE_REGISTERS  *VolatileRegisters
   )
 {
-  CPUID_VERSION_INFO_EDX  VersionInfoEdx;
-  IA32_TSS_DESCRIPTOR     *Tss;
+  CPUID_VERSION_INFO_EDX   VersionInfoEdx;
+  IA32_SEGMENT_DESCRIPTOR  *Tss;
 
   AsmWriteCr3 (VolatileRegisters->Cr3);
   AsmWriteCr4 (VolatileRegisters->Cr4);
@@ -276,8 +276,11 @@ RestoreVolatileRegisters (
   if ((VolatileRegisters->Tr != 0) &&
       (VolatileRegisters->Tr < VolatileRegisters->Gdtr.Limit))
   {
-    Tss = (IA32_TSS_DESCRIPTOR *)(VolatileRegisters->Gdtr.Base +
-                                  VolatileRegisters->Tr);
+    //
+    // The low 8 bytes of a TSS descriptor share the segment descriptor layout.
+    //
+    Tss = (IA32_SEGMENT_DESCRIPTOR *)(VolatileRegisters->Gdtr.Base +
+                                      VolatileRegisters->Tr);
 
     if ((Tss->Bits.P == 1) && (Tss->Bits.Type == IA32_GDT_TYPE_TSS)) {
       //
@@ -286,7 +289,7 @@ RestoreVolatileRegisters (
       // descriptor could be mistaken for a TSS descriptor but those are
       // never created by EDK2.
       //
-      ASSERT (Tss->Bits.Reserved_43 == 0);
+      ASSERT (Tss->Bits.S == 0);
 
       // TR is used to enable a separate safe stack when a stack overflow occurs.
       // When PEI starts up the APs, TR is non-zero and so each processor has its
@@ -775,8 +778,8 @@ ClearStaleTssBusyFlag (
   IN UINTN        ProcessorNumber
   )
 {
-  CPU_VOLATILE_REGISTERS  *VolatileRegisters;
-  IA32_TSS_DESCRIPTOR     *Tss;
+  CPU_VOLATILE_REGISTERS   *VolatileRegisters;
+  IA32_SEGMENT_DESCRIPTOR  *Tss;
 
   VolatileRegisters = &CpuMpData->CpuData[ProcessorNumber].VolatileRegisters;
   if ((AsmReadTr () != 0) ||
@@ -789,10 +792,13 @@ ClearStaleTssBusyFlag (
     return;
   }
 
-  Tss = (IA32_TSS_DESCRIPTOR *)(VolatileRegisters->Gdtr.Base +
-                                VolatileRegisters->Tr);
+  //
+  // The low 8 bytes of a TSS descriptor share the segment descriptor layout.
+  //
+  Tss = (IA32_SEGMENT_DESCRIPTOR *)(VolatileRegisters->Gdtr.Base +
+                                    VolatileRegisters->Tr);
   if ((Tss->Bits.P == 1) && (Tss->Bits.Type == (IA32_GDT_TYPE_TSS | BIT1))) {
-    ASSERT (Tss->Bits.Reserved_43 == 0);
+    ASSERT (Tss->Bits.S == 0);
     Tss->Bits.Type = IA32_GDT_TYPE_TSS;
   }
 }

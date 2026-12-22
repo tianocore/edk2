@@ -908,6 +908,16 @@ TlsCommonReceive (
     return EFI_INVALID_PARAMETER;
   }
 
+  if (!HttpInstance->LocalAddressIsIPv6 && (HttpInstance->Tcp4 == NULL)) {
+    ASSERT (HttpInstance->Tcp4 != NULL);
+    return EFI_INVALID_PARAMETER;
+  }
+
+  if (HttpInstance->LocalAddressIsIPv6 && (HttpInstance->Tcp6 == NULL)) {
+    ASSERT (HttpInstance->Tcp6 != NULL);
+    return EFI_INVALID_PARAMETER;
+  }
+
   FragmentCount = Packet->BlockOpNum;
   Fragment      = AllocatePool (FragmentCount * sizeof (NET_FRAGMENT));
   if (Fragment == NULL) {
@@ -923,14 +933,18 @@ TlsCommonReceive (
   if (!HttpInstance->LocalAddressIsIPv6) {
     Tcp4RxData = HttpInstance->Tcp4TlsRxToken.Packet.RxData;
     if (Tcp4RxData == NULL) {
-      return EFI_INVALID_PARAMETER;
+      ASSERT (Tcp4RxData != NULL);
+      Status = EFI_INVALID_PARAMETER;
+      goto ON_EXIT;
     }
 
     Tcp4RxData->FragmentCount = 1;
   } else {
     Tcp6RxData = HttpInstance->Tcp6TlsRxToken.Packet.RxData;
     if (Tcp6RxData == NULL) {
-      return EFI_INVALID_PARAMETER;
+      ASSERT (Tcp6RxData != NULL);
+      Status = EFI_INVALID_PARAMETER;
+      goto ON_EXIT;
     }
 
     Tcp6RxData->FragmentCount = 1;
@@ -1839,6 +1853,11 @@ HttpsReceive (
     BufferInSize = ((TLS_RECORD_HEADER *)(TempFragment.Bulk))->Length;
     BufferIn     = AllocateZeroPool (BufferInSize);
     if (BufferIn == NULL) {
+      if (TempFragment.Bulk != NULL) {
+        FreePool (TempFragment.Bulk);
+        TempFragment.Bulk = NULL;
+      }
+
       Status = EFI_OUT_OF_RESOURCES;
       return Status;
     }
