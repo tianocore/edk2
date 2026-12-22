@@ -10,6 +10,7 @@
 #include "Arm/BootArch/ArmBootArchParser.h"
 #include "Arm/GenericTimer/ArmGenericTimerParser.h"
 #include "Arm/GenericTimer/ArmGtBlockParser.h"
+#include "Arm/GenericTimer/ArmGenericWatchdogParser.h"
 #include "Arm/Gic/ArmGicDispatcher.h"
 #include "Topology/TopologyParser.h"
 #include "Pci/PciConfigSpaceParser.h"
@@ -30,6 +31,7 @@ STATIC CONST FDT_HW_INFO_PARSER_FUNC  mHwInfoParserTable[] = {
   ArmBootArchInfoParser,
   ArmGenericTimerInfoParser,
   ArmGTBlockParser,
+  ArmGenericWatchdogParser,
   ArmGicDispatcher,
   TopologyInfoParser, // Must be after GIC parsers, cf EFdtHwInfoGicCObject.
   PciConfigInfoParser,
