@@ -30,7 +30,7 @@
 #define RISCV_PG_G           BIT5
 #define RISCV_PG_A           BIT6
 #define RISCV_PG_D           BIT7
-#define PTE_ATTRIBUTES_MASK  0xE
+#define PTE_ATTRIBUTES_MASK  (RISCV_PG_V | RISCV_PG_R | RISCV_PG_W | RISCV_PG_X)
 
 #define PTE_PPN_MASK          0x3FFFFFFFFFFC00ULL
 #define PTE_PPN_SHIFT         10
@@ -124,6 +124,9 @@ SetValidPte (
 /**
   Determine if an entry is a block pte.
 
+  A block pte with its valid bit clear maps memory that must not be accessed.
+  It keeps the address and the permissions of that memory.
+
   @param    Entry   The entry value.
 
   @retval   TRUE    The entry is a block pte.
@@ -136,8 +139,8 @@ IsBlockEntry (
   IN  UINT64  Entry
   )
 {
-  return IsValidPte (Entry) &&
-         (Entry & (RISCV_PG_X | RISCV_PG_R));
+  return ((Entry & (RISCV_PG_R | RISCV_PG_W)) != RISCV_PG_W) &&
+         ((Entry & (RISCV_PG_X | RISCV_PG_R)) != 0);
 }
 
 /**
@@ -439,8 +442,8 @@ UpdateRegionMappingRecursive (
         EntryValue |= RISCV_PG_D;
       }
 
-      EntryValue = SetPpnToPte (EntryValue, RegionStart);
-      EntryValue = SetValidPte (EntryValue);
+      EntryValue  = SetPpnToPte (EntryValue, RegionStart);
+      EntryValue |= RISCV_PG_G;
       ReplaceTableEntry (Entry, EntryValue, RegionStart, TableIsLive);
     }
   }
@@ -490,6 +493,39 @@ UpdateRegionMapping (
 }
 
 /**
+  Get the RISC-V page permissions that GCD attributes deny.
+
+  @param  GcdAttributes   The GCD attribute.
+
+  @return                 The denied RISC-V page permissions.
+
+**/
+STATIC
+UINT64
+GetDeniedPagePermissions (
+  IN UINT64  GcdAttributes
+  )
+{
+  UINT64  DeniedPermissions;
+
+  DeniedPermissions = 0;
+
+  if ((GcdAttributes & EFI_MEMORY_RP) != 0) {
+    DeniedPermissions |= RISCV_PG_V;
+  }
+
+  if ((GcdAttributes & EFI_MEMORY_RO) != 0) {
+    DeniedPermissions |= RISCV_PG_W;
+  }
+
+  if ((GcdAttributes & EFI_MEMORY_XP) != 0) {
+    DeniedPermissions |= RISCV_PG_X;
+  }
+
+  return DeniedPermissions;
+}
+
+/**
   Convert GCD attribute to RISC-V page attribute.
 
   @param  GcdAttributes   The GCD attribute.
@@ -513,21 +549,11 @@ GcdAttributeToPageAttribute (
     return EFI_INVALID_PARAMETER;
   }
 
-  *RiscVAttributes = RISCV_PG_R | RISCV_PG_W | RISCV_PG_X;
+  *RiscVAttributes = PTE_ATTRIBUTES_MASK & ~GetDeniedPagePermissions (GcdAttributes);
 
   PmbtExtEnabled = FALSE;
   if ((PcdGet64 (PcdRiscVFeatureOverride) & RISCV_CPU_FEATURE_PBMT_BITMASK) != 0) {
     PmbtExtEnabled = TRUE;
-  }
-
-  // Determine protection attributes
-  if ((GcdAttributes & EFI_MEMORY_RO) != 0) {
-    *RiscVAttributes &= ~(UINT64)(RISCV_PG_W);
-  }
-
-  // Process eXecute Never attribute
-  if ((GcdAttributes & EFI_MEMORY_XP) != 0) {
-    *RiscVAttributes &= ~(UINT64)RISCV_PG_X;
   }
 
   CacheTypeMask = GcdAttributes & EFI_CACHE_ATTRIBUTE_MASK;
@@ -701,7 +727,7 @@ RiscVMmuSetSatpMode  (
       UpdateRegionMapping (
         MemoryMap[Index].BaseAddress,
         MemoryMap[Index].Length,
-        RISCV_PG_R | RISCV_PG_W,
+        RISCV_PG_V | RISCV_PG_R | RISCV_PG_W,
         PTE_ATTRIBUTES_MASK,
         TranslationTable,
         FALSE
@@ -711,7 +737,7 @@ RiscVMmuSetSatpMode  (
       UpdateRegionMapping (
         MemoryMap[Index].BaseAddress,
         MemoryMap[Index].Length,
-        RISCV_PG_R | RISCV_PG_W | RISCV_PG_X,
+        RISCV_PG_V | RISCV_PG_R | RISCV_PG_W | RISCV_PG_X,
         PTE_ATTRIBUTES_MASK,
         TranslationTable,
         FALSE
