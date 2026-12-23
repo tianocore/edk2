@@ -43,10 +43,12 @@
 [Sources]
   CpuDxe.c
   CpuDxe.h
+  MemoryAttribute.c
 
 [Protocols]
   gEfiCpuArchProtocolGuid                       ## PRODUCES
   gRiscVEfiBootProtocolGuid                     ## PRODUCES
+  gEfiMemoryAttributeProtocolGuid               ## SOMETIMES_PRODUCES
 
 [Guids]
   gIdleLoopEventGuid                            ## CONSUMES           ## Event
