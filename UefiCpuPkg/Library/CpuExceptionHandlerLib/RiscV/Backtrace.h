@@ -4,6 +4,7 @@
 
   Copyright (c) 2025, Ventana Micro Systems Inc. All rights reserved.<BR>
   Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries. All rights reserved.<BR>
+  Copyright (C) 2026, Alibaba Group Holding Limited.<BR>
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 
@@ -13,7 +14,6 @@
 
 #include <PiPei.h>
 #include <Uefi.h>
-#include <Library/DebugLib.h>
 #include <Library/BaseLib.h>
 #include <Library/PeCoffExtraActionLib.h>
 #include <Library/PeCoffGetEntryPointLib.h>
