@@ -592,6 +592,7 @@ FdtGetInterruptMap (
   @retval EFI_ABORTED             An error occurred.
   @retval EFI_INVALID_PARAMETER   Invalid parameter.
   @retval EFI_NOT_FOUND           The requested interrupt was not found.
+  @retval EFI_NO_MAPPING          No matching interrupt-map entry found.
   @retval EFI_UNSUPPORTED         Unsupported interrupt-map format.
 **/
 EFI_STATUS
@@ -718,7 +719,8 @@ FdtGetReg (
   @retval EFI_SUCCESS             The function completed successfully.
   @retval EFI_ABORTED             An error occurred.
   @retval EFI_INVALID_PARAMETER   Invalid parameter.
-  @retval EFI_NOT_FOUND           No matching "ranges" entry found.
+  @retval EFI_NOT_FOUND           The requested "reg" entry was not found.
+  @retval EFI_NO_MAPPING          No matching "ranges" entry was found.
   @retval EFI_UNSUPPORTED         Unsupported address or size encoding.
 **/
 EFI_STATUS
