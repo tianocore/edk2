@@ -299,19 +299,19 @@ GroupCmObjNodes (
       return EFI_INVALID_PARAMETER;
     }
 
+    // TokenMapperAddObject() needs additional handling for arrays of CmObj.
+    // Catch CmObj whose handling is not supported yet.
     if ((CmObjDesc->Count != 1) &&
         ((NamespaceId != EObjNameSpaceArchCommon) ||
          (ObjIndex != EArchCommonObjCmRef)) &&
         ((NamespaceId != EObjNameSpaceArm) ||
          (ObjIndex != EArmObjIdMappingArray)))
     {
-      // We expect each descriptor to contain an individual object.
-      // EArchCommonObjCmRef objects are counted as groups, so +1 as well.
       ASSERT (0);
       return EFI_INVALID_PARAMETER;
     }
 
-    Count++;
+    Count += CmObjDesc->Count;
     Size += CmObjDesc->Size;
 
     // Next Link
