@@ -560,7 +560,7 @@ FreeCACert:
 
   @param[in, out]  HttpInstance  The HTTP instance private data.
 
-  @retval EFI_SUCCESS            The prefered HTTP TLS CipherList is configured.
+  @retval EFI_SUCCESS            The preferred HTTP TLS CipherList is configured.
   @retval EFI_NOT_FOUND          Fail to get 'HttpTlsCipherList' variable.
   @retval EFI_INVALID_PARAMETER  The contents of variable are invalid.
   @retval EFI_OUT_OF_RESOURCES   Can't allocate memory resources.
@@ -1163,7 +1163,7 @@ ON_EXIT:
 
   if (EFI_ERROR (Status)) {
     //
-    // Free the Nbufs in this NbufList and the NbufList itself.
+    // Free the network buffers in this list and the NbufList itself.
     //
     FreeNbufList (NbufList);
   }

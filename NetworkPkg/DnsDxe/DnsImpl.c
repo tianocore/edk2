@@ -13,7 +13,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 /**
   Remove TokenEntry from TokenMap.
 
-  @param[in] TokenMap          All DNSv4 Token entrys.
+  @param[in] TokenMap          All DNSv4 Token entries.
   @param[in] TokenEntry        TokenEntry need to be removed.
 
   @retval EFI_SUCCESS          Remove TokenEntry from TokenMap successfully.
@@ -48,7 +48,7 @@ Dns4RemoveTokenEntry (
 /**
   Remove TokenEntry from TokenMap.
 
-  @param[in] TokenMap           All DNSv6 Token entrys.
+  @param[in] TokenMap           All DNSv6 Token entries.
   @param[in] TokenEntry         TokenEntry need to be removed.
 
   @retval EFI_SUCCESS           Remove TokenEntry from TokenMap successfully.
@@ -203,7 +203,7 @@ Dns6CancelTokens (
 /**
   Get the TokenEntry from the TokensMap.
 
-  @param[in]  TokensMap           All DNSv4 Token entrys
+  @param[in]  TokensMap           All DNSv4 Token entries
   @param[in]  Token               Pointer to the token to be get.
   @param[out] TokenEntry          Pointer to TokenEntry corresponding Token.
 
@@ -239,7 +239,7 @@ GetDns4TokenEntry (
 /**
   Get the TokenEntry from the TokensMap.
 
-  @param[in]  TokensMap           All DNSv6 Token entrys
+  @param[in]  TokensMap           All DNSv6 Token entries
   @param[in]  Token               Pointer to the token to be get.
   @param[out] TokenEntry          Pointer to TokenEntry corresponding Token.
 
@@ -1206,7 +1206,7 @@ ParseDnsResponse (
   DnsHeader->QuestionsNum   = NTOHS (DnsHeader->QuestionsNum);
   DnsHeader->AnswersNum     = NTOHS (DnsHeader->AnswersNum);
   DnsHeader->AuthorityNum   = NTOHS (DnsHeader->AuthorityNum);
-  DnsHeader->AditionalNum   = NTOHS (DnsHeader->AditionalNum);
+  DnsHeader->AdditionalNum  = NTOHS (DnsHeader->AdditionalNum);
 
   //
   // There is always one QuestionsNum in DNS message. The capability to handle more
@@ -2057,14 +2057,14 @@ ConstructDNSQuery (
   DnsHeader->QuestionsNum      = 1;
   DnsHeader->AnswersNum        = 0;
   DnsHeader->AuthorityNum      = 0;
-  DnsHeader->AditionalNum      = 0;
+  DnsHeader->AdditionalNum     = 0;
 
   DnsHeader->Identification = HTONS (DnsHeader->Identification);
   DnsHeader->Flags.Uint16   = HTONS (DnsHeader->Flags.Uint16);
   DnsHeader->QuestionsNum   = HTONS (DnsHeader->QuestionsNum);
   DnsHeader->AnswersNum     = HTONS (DnsHeader->AnswersNum);
   DnsHeader->AuthorityNum   = HTONS (DnsHeader->AuthorityNum);
-  DnsHeader->AditionalNum   = HTONS (DnsHeader->AditionalNum);
+  DnsHeader->AdditionalNum  = HTONS (DnsHeader->AdditionalNum);
 
   Frag.Len = sizeof (*DnsHeader);
 

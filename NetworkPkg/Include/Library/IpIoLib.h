@@ -90,16 +90,16 @@ extern EFI_IP6_CONFIG_DATA  mIp6IoDefaultIpConfigData;
 #define  ICMP_ERR_QUENCH            8
 #define  ICMP_ERR_PARAMPROB         9
 
-#define  ICMP6_ERR_UNREACH_NET           0
-#define  ICMP6_ERR_UNREACH_HOST          1
-#define  ICMP6_ERR_UNREACH_PROTOCOL      2
-#define  ICMP6_ERR_UNREACH_PORT          3
-#define  ICMP6_ERR_PACKAGE_TOOBIG        4
-#define  ICMP6_ERR_TIMXCEED_HOPLIMIT     5
-#define  ICMP6_ERR_TIMXCEED_REASS        6
-#define  ICMP6_ERR_PARAMPROB_HEADER      7
-#define  ICMP6_ERR_PARAMPROB_NEXHEADER   8
-#define  ICMP6_ERR_PARAMPROB_IPV6OPTION  9
+#define  ICMP6_ERR_UNREACH_NET            0
+#define  ICMP6_ERR_UNREACH_HOST           1
+#define  ICMP6_ERR_UNREACH_PROTOCOL       2
+#define  ICMP6_ERR_UNREACH_PORT           3
+#define  ICMP6_ERR_PACKAGE_TOOBIG         4
+#define  ICMP6_ERR_TIMXCEED_HOPLIMIT      5
+#define  ICMP6_ERR_TIMXCEED_REASS         6
+#define  ICMP6_ERR_PARAMPROB_HEADER       7
+#define  ICMP6_ERR_PARAMPROB_NEXT_HEADER  8
+#define  ICMP6_ERR_PARAMPROB_IPV6OPTION   9
 
 ///
 /// The helper struct for IpIoGetIcmpErrStatus(). It is for internal use only.
@@ -356,7 +356,7 @@ IpIoDestroy (
 
   @retval          EFI_SUCCESS            The IP_IO instance stopped successfully.
   @retval          EFI_INVALID_PARAMETER  Invalid input parameter.
-  @retval          Others                 Anrror condition occurred.
+  @retval          Others                 An error condition occurred.
 
 **/
 EFI_STATUS

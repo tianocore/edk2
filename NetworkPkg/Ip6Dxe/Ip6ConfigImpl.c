@@ -73,8 +73,8 @@ Ip6ConfigOnPolicyChanged (
     Ip6CreatePrefixListEntry (
       IpSb,
       TRUE,
-      (UINT32)IP6_INFINIT_LIFETIME,
-      (UINT32)IP6_INFINIT_LIFETIME,
+      (UINT32)IP6_INFINITE_LIFETIME,
+      (UINT32)IP6_INFINITE_LIFETIME,
       IP6_LINK_LOCAL_PREFIX_LENGTH,
       &IpSb->LinkLocalAddr
       );
@@ -93,7 +93,7 @@ Ip6ConfigOnPolicyChanged (
       if (!IsListEmpty (&IpSb->Children)) {
         NET_LIST_FOR_EACH (Entry2, &IpSb->Children) {
           Instance = NET_LIST_USER_STRUCT_S (Entry2, IP6_PROTOCOL, Link, IP6_PROTOCOL_SIGNATURE);
-          if ((Instance->State == IP6_STATE_CONFIGED) && EFI_IP6_EQUAL (&Instance->ConfigData.StationAddress, &AddrInfo->Address)) {
+          if ((Instance->State == IP6_STATE_CONFIGURED) && EFI_IP6_EQUAL (&Instance->ConfigData.StationAddress, &AddrInfo->Address)) {
             Recovery = TRUE;
             break;
           }
@@ -103,7 +103,7 @@ Ip6ConfigOnPolicyChanged (
 
     //
     // All IPv6 children that use global unicast address as its source address
-    // should be destroyed now. The survivers are those use the link-local address
+    // should be destroyed now. The survivors are those use the link-local address
     // or the unspecified address as the source address.
     // TODO: Conduct a check here.
     Ip6RemoveAddr (
@@ -189,7 +189,7 @@ Ip6ConfigStartStatefulAutoConfig (
 
   //
   // A host must not invoke stateful address configuration if it is already
-  // participating in the statuful protocol as a result of an earlier advertisement.
+  // participating in the stateful protocol as a result of an earlier advertisement.
   //
   if (Instance->Dhcp6Handle != NULL) {
     return EFI_SUCCESS;
@@ -1172,8 +1172,8 @@ Ip6ConfigSetManualAddress (
           Ip6CreatePrefixListEntry (
             IpSb,
             TRUE,
-            (UINT32)IP6_INFINIT_LIFETIME,
-            (UINT32)IP6_INFINIT_LIFETIME,
+            (UINT32)IP6_INFINITE_LIFETIME,
+            (UINT32)IP6_INFINITE_LIFETIME,
             NewAddress->PrefixLength,
             &NewAddress->Address
             );
@@ -1199,8 +1199,8 @@ Ip6ConfigSetManualAddress (
           &NewAddress->Address,
           NewAddress->IsAnycast,
           NewAddress->PrefixLength,
-          (UINT32)IP6_INFINIT_LIFETIME,
-          (UINT32)IP6_INFINIT_LIFETIME,
+          (UINT32)IP6_INFINITE_LIFETIME,
+          (UINT32)IP6_INFINITE_LIFETIME,
           Ip6ManualAddrDadCallback,
           Instance
           );
@@ -1287,8 +1287,8 @@ Ip6ConfigSetManualAddress (
       Ip6CreatePrefixListEntry (
         IpSb,
         TRUE,
-        (UINT32)IP6_INFINIT_LIFETIME,
-        (UINT32)IP6_INFINIT_LIFETIME,
+        (UINT32)IP6_INFINITE_LIFETIME,
+        (UINT32)IP6_INFINITE_LIFETIME,
         IP6_LINK_LOCAL_PREFIX_LENGTH,
         &IpSb->LinkLocalAddr
         );
@@ -1556,7 +1556,7 @@ Ip6ConfigSetDnsServer (
       if (OneAdded) {
         //
         // If any address in the new setting is not in the old settings, skip the
-        // comparision below.
+        // comparison below.
         //
         continue;
       }
@@ -2017,7 +2017,7 @@ Ip6ConfigOnDhcp6SbInstalled (
                                 network stack was set successfully.
   @retval EFI_INVALID_PARAMETER One or more of the following are TRUE:
                                 - This is NULL.
-                                - One or more fields in Data and DataSizedo not match the
+                                - One or more fields in Data and DataSize do not match the
                                   requirement of the data type indicated by DataType.
   @retval EFI_WRITE_PROTECTED   The specified configuration data is read-only or the specified
                                 configuration data cannot be set under the current policy.

@@ -367,7 +367,7 @@ IScsiCleanDriverData (
   );
 
 /**
-  Check wheather the Controller handle is configured to use DHCP protocol.
+  Check whether the Controller handle is configured to use DHCP protocol.
 
   @param[in]  Controller           The handle of the controller.
   @param[in]  IpVersion            IP_VERSION_4 or IP_VERSION_6.
@@ -383,7 +383,7 @@ IScsiDhcpIsConfigured (
   );
 
 /**
-  Check wheather the Controller handle is configured to use DNS protocol.
+  Check whether the Controller handle is configured to use DNS protocol.
 
   @param[in]  Controller           The handle of the controller.
 

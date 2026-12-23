@@ -73,8 +73,8 @@
 //
 #define WIFI_MGR_DXE_VERSION  0xb
 
-#define OUI_IEEE_80211I              0xAC0F00
-#define MAX_WIFI_CONNETION_ATTEMPTS  3
+#define OUI_IEEE_80211I               0xAC0F00
+#define MAX_WIFI_CONNECTION_ATTEMPTS  3
 
 typedef enum {
   Ieee80211PairwiseCipherSuiteUseGroupCipherSuite = 0,
@@ -218,7 +218,7 @@ typedef struct {
   WIFI_MGR_NETWORK_PROFILE                   *UserSelectedProfile;
 
   //
-  // Data fields for Hii functionlity
+  // Data fields for Hii functionality
   //
   BOOLEAN                                    OneTimeScanRequest;
   BOOLEAN                                    OneTimeConnectRequest;
@@ -269,7 +269,7 @@ struct _WIFI_MGR_PRIVATE_DATA {
   WIFI_MGR_DEVICE_DATA              *CurrentNic;
 
   //
-  // Data fields for Hii functionlity
+  // Data fields for Hii functionality
   //
   EFI_EVENT                         NetworkListRefreshEvent;        // Event to refresh the network list form
   EFI_EVENT                         ConnectFormRefreshEvent;        // Event to refresh the connect form

@@ -166,7 +166,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 //
 #define ISCSI_TASK_ATTR_UNTAGGED  0x00
 #define ISCSI_TASK_ATTR_SIMPLE    0x01
-#define ISCSI_TASK_ATTR_ORDERD    0x02
+#define ISCSI_TASK_ATTR_ORDERED   0x02
 #define ISCSI_TASK_ATTR_HOQ       0x03
 #define ISCSI_TASK_ATTR_ACA       0x04
 
@@ -188,12 +188,12 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 #define ISCSI_TMF_RSP_PDU_RSP_TASK_NOT_EXIST               1
 #define ISCSI_TMF_RSP_PDU_RSP_LUN_NOT_EXIST                2
 #define ISCSI_TMF_RSP_PDU_RSP_TASK_STILL_ALLEGIANT         3
-#define ISCSI_TMF_RSP_PDU_RSP_TASK_REASSGIN_NOT_SUPPORTED  4
+#define ISCSI_TMF_RSP_PDU_RSP_TASK_REASSIGN_NOT_SUPPORTED  4
 #define ISCSI_TMF_RSP_PDU_RSP_NOT_SUPPORTED                5
 #define ISCSI_TMF_RSP_PDU_RSP_FUNCTION_AHTH_FAILED         6
 #define ISCSI_TMF_RSP_PDU_RSP_FUNCTION_REJECTED            255
 
-#define SCSI_DATA_IN_PDU_FLAG_ACKKNOWLEDGE  0x40
+#define SCSI_DATA_IN_PDU_FLAG_ACKNOWLEDGE   0x40
 #define SCSI_DATA_IN_PDU_FLAG_OVERFLOW      SCSI_RSP_PDU_FLAG_OVERFLOW
 #define SCSI_DATA_IN_PDU_FLAG_UNDERFLOW     SCSI_RSP_PDU_FLAG_UNDERFLOW
 #define SCSI_DATA_IN_PDU_FLAG_STATUS_VALID  0x01
@@ -250,7 +250,7 @@ typedef struct _ISCSI_BASIC_HEADER {
   UINT32    OpCodeSpecific2[7];
 } ISCSI_BASIC_HEADER;
 
-typedef struct _ISCSI_ADDTIONAL_HEADER {
+typedef struct _ISCSI_ADDITIONAL_HEADER {
   UINT16    Length;
   UINT8     Type;
   UINT8     TypeSpecific[1];
@@ -311,7 +311,7 @@ typedef struct _ISCSI_SENSE_DATA {
 ///
 typedef struct _ISCSI_TMF_REQUEST {
   UINT8     OpCode;
-  UINT8     Fuction;
+  UINT8     Function;
   UINT16    Reserved1;
   UINT8     TotalAHSLength;
   UINT8     DataSegmentLength[3];
@@ -627,7 +627,7 @@ typedef struct _ISCSI_KEY_VALUE_PAIR {
 
 **/
 VOID
-IScsiAttatchConnection (
+IScsiAttachConnection (
   IN OUT ISCSI_SESSION     *Session,
   IN OUT ISCSI_CONNECTION  *Conn
   );
@@ -639,7 +639,7 @@ IScsiAttatchConnection (
 
 **/
 VOID
-IScsiDetatchConnection (
+IScsiDetachConnection (
   IN OUT ISCSI_CONNECTION  *Conn
   );
 

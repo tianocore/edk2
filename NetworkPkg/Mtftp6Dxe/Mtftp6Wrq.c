@@ -237,7 +237,7 @@ Mtftp6WrqHandleAck (
   1. It only include options requested by us.
   2. It can only include a smaller block size.
   3. It can't change the proposed time out value.
-  4. Other requirements of the individal MTFTP6 options as required.
+  4. Other requirements of the individual MTFTP6 options as required.
 
   @param[in]  ReplyInfo             The pointer to options information in reply packet.
   @param[in]  RequestInfo           The pointer to requested options information.

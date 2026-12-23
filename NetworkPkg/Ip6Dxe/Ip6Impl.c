@@ -12,7 +12,7 @@
 
 EFI_IPSEC2_PROTOCOL  *mIpSec = NULL;
 
-EFI_IP6_PROTOCOL  mEfiIp6ProtocolTemplete = {
+EFI_IP6_PROTOCOL  mEfiIp6ProtocolTemplate = {
   EfiIp6GetModeData,
   EfiIp6Configure,
   EfiIp6Groups,
@@ -76,7 +76,7 @@ EfiIp6GetModeData (
     // IsStarted is "whether the EfiIp6Configure has been called".
     // IsConfigured is "whether the station address has been configured"
     //
-    Ip6ModeData->IsStarted     = (BOOLEAN)(IpInstance->State == IP6_STATE_CONFIGED);
+    Ip6ModeData->IsStarted     = (BOOLEAN)(IpInstance->State == IP6_STATE_CONFIGURED);
     Ip6ModeData->MaxPacketSize = IpSb->MaxPacketSize;
     CopyMem (&Ip6ModeData->ConfigData, &IpInstance->ConfigData, sizeof (EFI_IP6_CONFIG_DATA));
     Ip6ModeData->IsConfigured = FALSE;
@@ -307,10 +307,10 @@ Ip6InitProtocol (
   ZeroMem (IpInstance, sizeof (IP6_PROTOCOL));
 
   IpInstance->Signature = IP6_PROTOCOL_SIGNATURE;
-  IpInstance->State     = IP6_STATE_UNCONFIGED;
+  IpInstance->State     = IP6_STATE_UNCONFIGURED;
   IpInstance->Service   = IpSb;
   IpInstance->GroupList = NULL;
-  CopyMem (&IpInstance->Ip6Proto, &mEfiIp6ProtocolTemplete, sizeof (EFI_IP6_PROTOCOL));
+  CopyMem (&IpInstance->Ip6Proto, &mEfiIp6ProtocolTemplate, sizeof (EFI_IP6_PROTOCOL));
 
   NetMapInit (&IpInstance->RxTokens);
   NetMapInit (&IpInstance->TxTokens);
@@ -363,7 +363,7 @@ Ip6ConfigProtocol (
   // User is changing packet filters. It must be stopped
   // before the station address can be changed.
   //
-  if (IpInstance->State == IP6_STATE_CONFIGED) {
+  if (IpInstance->State == IP6_STATE_CONFIGURED) {
     //
     // Cancel all the pending transmit/receive from upper layer
     //
@@ -393,7 +393,7 @@ Ip6ConfigProtocol (
     InsertTailList (&IpSb->DefaultInterface->IpInstances, &IpInstance->AddrLink);
 
     CopyMem (Current, Config, sizeof (EFI_IP6_CONFIG_DATA));
-    IpInstance->State = IP6_STATE_CONFIGED;
+    IpInstance->State = IP6_STATE_CONFIGURED;
 
     return EFI_SUCCESS;
   }
@@ -427,7 +427,7 @@ Ip6ConfigProtocol (
 
   CopyMem (Current, Config, sizeof (EFI_IP6_CONFIG_DATA));
   IP6_COPY_ADDRESS (&Current->StationAddress, &Source);
-  IpInstance->State = IP6_STATE_CONFIGED;
+  IpInstance->State = IP6_STATE_CONFIGURED;
 
   return EFI_SUCCESS;
 }
@@ -660,7 +660,7 @@ EfiIp6Configure (
     // If it wants to change the station address, it must configure(NULL)
     // the instance firstly.
     //
-    if (IpInstance->State == IP6_STATE_CONFIGED) {
+    if (IpInstance->State == IP6_STATE_CONFIGURED) {
       Current = &IpInstance->ConfigData;
 
       if (!EFI_IP6_EQUAL (&Current->StationAddress, &Ip6ConfigData->StationAddress)) {
@@ -686,11 +686,11 @@ EfiIp6Configure (
     //
     // Don't change the state if it is DESTROY, consider the following
     // valid sequence: Mnp is unloaded-->Ip Stopped-->Udp Stopped,
-    // Configure (ThisIp, NULL). If the state is changed to UNCONFIGED,
+    // Configure (ThisIp, NULL). If the state is changed to UNCONFIGURED,
     // the unload fails miserably.
     //
-    if (IpInstance->State == IP6_STATE_CONFIGED) {
-      IpInstance->State = IP6_STATE_UNCONFIGED;
+    if (IpInstance->State == IP6_STATE_CONFIGURED) {
+      IpInstance->State = IP6_STATE_UNCONFIGURED;
     }
   }
 
@@ -766,7 +766,7 @@ EfiIp6Groups (
 
   OldTpl = gBS->RaiseTPL (TPL_CALLBACK);
 
-  if (IpInstance->State != IP6_STATE_CONFIGED) {
+  if (IpInstance->State != IP6_STATE_CONFIGURED) {
     Status = EFI_NOT_STARTED;
     goto ON_EXIT;
   }
@@ -847,7 +847,7 @@ EfiIp6Routes (
     return EFI_DEVICE_ERROR;
   }
 
-  if (IpInstance->State != IP6_STATE_CONFIGED) {
+  if (IpInstance->State != IP6_STATE_CONFIGURED) {
     return EFI_NOT_STARTED;
   }
 
@@ -979,7 +979,7 @@ EfiIp6Neighbors (
   }
 
   OldTpl = gBS->RaiseTPL (TPL_CALLBACK);
-  if (IpInstance->State != IP6_STATE_CONFIGED) {
+  if (IpInstance->State != IP6_STATE_CONFIGURED) {
     Status = EFI_NOT_STARTED;
     goto Exit;
   }
@@ -1275,7 +1275,7 @@ EfiIp6Transmit (
 
   OldTpl = gBS->RaiseTPL (TPL_CALLBACK);
 
-  if (IpInstance->State != IP6_STATE_CONFIGED) {
+  if (IpInstance->State != IP6_STATE_CONFIGURED) {
     Status = EFI_NOT_STARTED;
     goto Exit;
   }
@@ -1502,7 +1502,7 @@ EfiIp6Receive (
 
   OldTpl = gBS->RaiseTPL (TPL_CALLBACK);
 
-  if (IpInstance->State != IP6_STATE_CONFIGED) {
+  if (IpInstance->State != IP6_STATE_CONFIGURED) {
     Status = EFI_NOT_STARTED;
     goto Exit;
   }
@@ -1529,7 +1529,7 @@ EfiIp6Receive (
   Status = Ip6InstanceDeliverPacket (IpInstance);
 
   //
-  // Dispatch the DPC queued by the NotifyFunction of this instane's receive
+  // Dispatch the DPC queued by the NotifyFunction of this instance's receive
   // event.
   //
   DispatchDpc ();
@@ -1763,7 +1763,7 @@ EfiIp6Cancel (
 
   OldTpl = gBS->RaiseTPL (TPL_CALLBACK);
 
-  if (IpInstance->State != IP6_STATE_CONFIGED) {
+  if (IpInstance->State != IP6_STATE_CONFIGURED) {
     Status = EFI_NOT_STARTED;
     goto Exit;
   }
@@ -1821,7 +1821,7 @@ EfiIp6Poll (
     return EFI_DEVICE_ERROR;
   }
 
-  if (IpInstance->State == IP6_STATE_UNCONFIGED) {
+  if (IpInstance->State == IP6_STATE_UNCONFIGURED) {
     return EFI_NOT_STARTED;
   }
 

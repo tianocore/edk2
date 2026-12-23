@@ -74,7 +74,7 @@ STATIC_ASSERT (
 //
 #define IP6_HDR_EXT_LEN(a)  (((UINT16)((UINT8)(a)) + 1) * 8)
 
-// This is the maxmimum length permissible by a extension header
+// This is the maximum length permissible by a extension header
 // Length is UINT8 of 8 octets not including the first 8 octets
 #define IP6_MAX_EXT_DATA_LENGTH  (IP6_HDR_EXT_LEN (MAX_UINT8) - sizeof(IP6_EXT_HDR))
 STATIC_ASSERT (

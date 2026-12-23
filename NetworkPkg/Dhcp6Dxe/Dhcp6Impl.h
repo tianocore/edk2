@@ -98,7 +98,7 @@ STATIC_ASSERT (
   );
 //
 // Identity Association options (both NA (Non-Temporary) and TA (Temporary Association))
-// are defined in RFC 8415 and are a deriviation of a TLV stucture
+// are defined in RFC 8415 and are a derivation of a TLV structure
 // For more information on IA_NA see Section 21.4
 // For more information on IA_TA see Section 21.5
 //

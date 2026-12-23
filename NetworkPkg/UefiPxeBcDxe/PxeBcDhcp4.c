@@ -844,7 +844,7 @@ PxeBcCacheDhcp4Offer (
       //
       // It's a proxy offer without yiaddr, including PXE10, WFM11a or BINL offer.
       //
-      Private->IsProxyRecved = TRUE;
+      Private->IsProxyReceived = TRUE;
 
       if (OfferType == PxeOfferTypeProxyBinl) {
         //
@@ -974,7 +974,7 @@ PxeBcSelectDhcp4Offer (
         continue;
       }
 
-      if (!Private->IsProxyRecved &&
+      if (!Private->IsProxyReceived &&
           (Private->OfferBuffer[Index].Dhcp4.OfferType == PxeOfferTypeDhcpOnly) &&
           (Private->OfferBuffer[Index].Dhcp4.OptList[PXEBC_DHCP4_TAG_INDEX_BOOTFILE] == NULL))
       {
@@ -1001,7 +1001,7 @@ PxeBcSelectDhcp4Offer (
   @retval     EFI_SUCCESS           Handled the DHCPv4 offer packet successfully.
   @retval     EFI_NO_RESPONSE       No response to the following request packet.
   @retval     EFI_NOT_FOUND         No boot filename received.
-  @retval     EFI_BUFFER_TOO_SMALL  Can't cache the offer pacet.
+  @retval     EFI_BUFFER_TOO_SMALL  Can't cache the offer packet.
 
 **/
 EFI_STATUS
@@ -1035,7 +1035,7 @@ PxeBcHandleDhcp4Offer (
       Status = EFI_NO_RESPONSE;
     }
   } else if (Cache4->OfferType == PxeOfferTypeDhcpOnly) {
-    if (Private->IsProxyRecved) {
+    if (Private->IsProxyReceived) {
       //
       // DhcpOnly offer is selected, so need try to request bootfile name.
       //
@@ -1717,8 +1717,8 @@ PxeBcDhcp4Dora (
   //
   // Initialize the record fields for DHCPv4 offer in private data.
   //
-  Private->IsProxyRecved = FALSE;
-  Private->OfferNum      = 0;
+  Private->IsProxyReceived = FALSE;
+  Private->OfferNum        = 0;
   ZeroMem (Private->OfferCount, sizeof (Private->OfferCount));
   ZeroMem (Private->OfferIndex, sizeof (Private->OfferIndex));
 

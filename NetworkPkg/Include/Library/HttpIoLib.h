@@ -286,7 +286,7 @@ HttpIoGetContentLength (
   @param[in]   HttpIo           The HttpIo wrapping the HTTP service.
   @param[in]   HeaderCount      Number of headers in Headers.
   @param[in]   Headers          Array containing list of HTTP headers.
-  @param[out]  ChunkListHead    A pointer to receivce list head of chunked data.
+  @param[out]  ChunkListHead    A pointer to receive list head of chunked data.
                                 Caller has to release memory of ChunkListHead
                                 and all list entries.
   @param[out]  ContentLength    Total content length

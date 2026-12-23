@@ -264,7 +264,7 @@ IScsiFillNICAndTargetSections (
     //
     // Only the valid attempts will be recorded.
     //
-    if (!Attempt->ValidiBFTPath) {
+    if (!Attempt->ValidIbftPath) {
       continue;
     }
 

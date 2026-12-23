@@ -1128,7 +1128,7 @@ PxeBcTftpWriteFile (
   @param[in]       WindowSize     Pointer to required window size.
   @param[in]       BufferPtr      Pointer to buffer.
   @param[in, out]  BufferSize     Pointer to buffer size.
-  @param[in]       DontUseBuffer  Indicatse whether to use a receive buffer.
+  @param[in]       DontUseBuffer  Indicates whether to use a receive buffer.
 
   @retval EFI_SUCCESS        Successfully obtained the data from the file included in the directory.
   @retval EFI_DEVICE_ERROR   The network device encountered an error during this operation.

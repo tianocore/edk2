@@ -255,7 +255,7 @@ MnpTokenExist (
   @retval EFI_SUCCESS       The Arg is NULL, and the token in Item is cancelled,
                             or the Arg isn't NULL, and the token in Item is
                             different from the Arg.
-  @retval EFI_ABORTED       The Arg isn't NULL, the token in Item mathces the
+  @retval EFI_ABORTED       The Arg isn't NULL, the token in Item matches the
                             Arg, and the token is cancelled.
 
 **/
@@ -360,7 +360,7 @@ MnpBuildTxPacket (
 /**
   Synchronously send out the packet.
 
-  This function places the packet buffer to SNP driver's tansmit queue. The packet
+  This function places the packet buffer to SNP driver's transmit queue. The packet
   can be considered successfully sent out once SNP accept the packet, while the
   packet buffer recycle is deferred for better performance.
 
@@ -479,7 +479,7 @@ MnpAllocTxBuf (
 
   @param[in, out]  MnpDeviceData     Pointer to the mnp device context data.
 
-  @retval EFI_SUCCESS             Successed to recycle the transmitted buffer address.
+  @retval EFI_SUCCESS             Succeeded to recycle the transmitted buffer address.
   @retval Others                  Failed to recycle the transmitted buffer address.
 
 **/

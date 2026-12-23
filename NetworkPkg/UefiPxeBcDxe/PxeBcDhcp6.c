@@ -1207,7 +1207,7 @@ PxeBcCacheDhcp6Offer (
     //
     // It's a proxy offer without yiaddr, including PXE10, WFM11a or BINL offer.
     //
-    Private->IsProxyRecved = TRUE;
+    Private->IsProxyReceived = TRUE;
 
     if (OfferType == PxeOfferTypeProxyBinl) {
       //
@@ -1325,7 +1325,7 @@ PxeBcSelectDhcp6Offer (
         continue;
       }
 
-      if (!Private->IsProxyRecved &&
+      if (!Private->IsProxyReceived &&
           (OfferType == PxeOfferTypeDhcpOnly) &&
           (Private->OfferBuffer[Index].Dhcp6.OptList[PXEBC_DHCP6_IDX_BOOT_FILE_URL] == NULL))
       {
@@ -1408,7 +1408,7 @@ PxeBcCacheDnsServerAddresses (
   @retval     EFI_SUCCESS           Handled the DHCPv6 offer packet successfully.
   @retval     EFI_NO_RESPONSE       No response to the following request packet.
   @retval     EFI_OUT_OF_RESOURCES  Failed to allocate resources.
-  @retval     EFI_BUFFER_TOO_SMALL  Can't cache the offer pacet.
+  @retval     EFI_BUFFER_TOO_SMALL  Can't cache the offer packet.
 
 **/
 EFI_STATUS
@@ -1448,7 +1448,7 @@ PxeBcHandleDhcp6Offer (
       Status = EFI_NO_RESPONSE;
     }
   } else if (Cache6->OfferType == PxeOfferTypeDhcpOnly) {
-    if (Private->IsProxyRecved) {
+    if (Private->IsProxyReceived) {
       //
       // DhcpOnly offer is selected, so need try to request bootfilename.
       //
@@ -1793,7 +1793,7 @@ PxeBcRegisterIp6Address (
     }
 
     //
-    // Check whether the IP6 address setting is successed.
+    // Check whether the IPv6 address was set successfully.
     //
     DataSize = 0;
     Status   = Ip6Cfg->GetData (
@@ -2409,9 +2409,9 @@ PxeBcDhcp6Sarr (
   //
   // Initialize the record fields for DHCPv6 offer in private data.
   //
-  Private->IsProxyRecved = FALSE;
-  Private->OfferNum      = 0;
-  Private->SelectIndex   = 0;
+  Private->IsProxyReceived = FALSE;
+  Private->OfferNum        = 0;
+  Private->SelectIndex     = 0;
   ZeroMem (Private->OfferCount, sizeof (Private->OfferCount));
   ZeroMem (Private->OfferIndex, sizeof (Private->OfferIndex));
 

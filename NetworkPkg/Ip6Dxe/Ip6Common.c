@@ -347,7 +347,7 @@ Ip6DestroyChildEntryByAddr (
   ServiceBinding = ((IP6_DESTROY_CHILD_BY_ADDR_CALLBACK_CONTEXT *)Context)->ServiceBinding;
   Address        = ((IP6_DESTROY_CHILD_BY_ADDR_CALLBACK_CONTEXT *)Context)->Address;
 
-  if ((Instance->State == IP6_STATE_CONFIGED) && EFI_IP6_EQUAL (&Instance->ConfigData.StationAddress, Address)) {
+  if ((Instance->State == IP6_STATE_CONFIGURED) && EFI_IP6_EQUAL (&Instance->ConfigData.StationAddress, Address)) {
     return ServiceBinding->DestroyChild (ServiceBinding, Instance->Handle);
   }
 
@@ -646,7 +646,7 @@ Ip6GetMulticastMac (
 }
 
 /**
-  Convert the multibyte field in IP header's byter order.
+  Convert the multibyte field in IP header's byte order.
   In spite of its name, it can also be used to convert from
   host to network byte order.
 

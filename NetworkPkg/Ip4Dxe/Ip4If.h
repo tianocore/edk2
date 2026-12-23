@@ -143,8 +143,8 @@ struct _IP4_INTERFACE {
   //
   IP4_ADDR                        Ip;
   IP4_ADDR                        SubnetMask;
-  IP4_ADDR                        SubnetBrdcast;
-  IP4_ADDR                        NetBrdcast;
+  IP4_ADDR                        SubnetBroadcast;
+  IP4_ADDR                        NetBroadcast;
   BOOLEAN                         Configured;
 
   //
