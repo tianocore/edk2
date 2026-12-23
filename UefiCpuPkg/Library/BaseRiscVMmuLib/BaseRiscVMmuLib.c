@@ -53,8 +53,8 @@ STATIC UINTN  mTableEntryCount;
   @retval FALSE The MMU not enabled.
 
 **/
-STATIC
 BOOLEAN
+EFIAPI
 RiscVMmuEnabled (
   VOID
   )
