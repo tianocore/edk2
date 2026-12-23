@@ -37,6 +37,8 @@ class HostBasedUnitTestRunner(IUefiBuildPlugin):
 
         EXPECTS:
         - Build Var 'CI_BUILD_TYPE' - If not set to 'host_unit_test', will not do anything.
+        - Build Var 'HOST_UNIT_TEST_EXECUTABLES' - Optional. Space separated base names of the
+          only test executables to run and collect coverage for; if unset or empty, all are used.
 
         UPDATES:
         - Shell Var 'CMOCKA_XML_FILE'
@@ -51,6 +53,8 @@ class HostBasedUnitTestRunner(IUefiBuildPlugin):
         path = thebuilder.env.GetValue("BUILD_OUTPUT_BASE")
 
         failure_count = 0
+        selected = self.get_selected_tests(thebuilder)
+        found = set()
 
         # Do not catch exceptions in gtest so they are handled by address sanitizer
         shell_env.set_shell_var('GTEST_CATCH_EXCEPTIONS', '0')
@@ -96,6 +100,13 @@ class HostBasedUnitTestRunner(IUefiBuildPlugin):
                 testList = glob.glob(os.path.join(cp, "*Test*.exe"))
             else:
                 raise NotImplementedError("Unsupported Operating System")
+
+            if selected is not None:
+                # Run every built instance of the selected tests, whatever their name
+                ext = ".exe" if GetHostInfo().os.upper() == "WINDOWS" else ""
+                testList = sorted(t for t in glob.glob(os.path.join(cp, "*" + ext))
+                                  if os.path.isfile(t) and self.selected_name(t, selected))
+                found |= {self.selected_name(t, selected) for t in testList}
 
             if not testList:
                 logging.warning(dedent(f"""
@@ -158,7 +169,37 @@ class HostBasedUnitTestRunner(IUefiBuildPlugin):
                 else:
                     logging.info("Skipping code coverage. Currently, support GCC, CLANG, and MSVC compiler.")
 
+        # A test the DSC builds for only some architectures is missing from the others
+        for missing in sorted((selected or set()) - found):
+            logging.error("UnitTest Executable Not Found for any architecture: " + missing)
+            failure_count += 1
+
         return failure_count
+
+    def get_selected_tests(self, thebuilder):
+        """Return the set of selected test executable base names, or None when every test runs."""
+        selected = thebuilder.env.GetValue("HOST_UNIT_TEST_EXECUTABLES", "").split()
+        return set(selected) if selected else None
+
+    def selected_name(self, path, selected):
+        """Return the selected base name the file was built from, or None.
+
+        BaseTools names the executable <BASE_NAME>, or <BASE_NAME>_<FILE_GUID> when the DSC lists the INF
+        more than once.
+        """
+        stem = os.path.basename(path)
+        stem = stem[:-4] if stem.lower().endswith(".exe") else stem
+        if stem in selected:
+            return stem
+        match = re.fullmatch(r"(.+)_[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}", stem)
+        return match.group(1) if match and match.group(1) in selected else None
+
+    def filter_selected_tests(self, thebuilder, testList):
+        """Keep only the selected test executables, when a selection is given."""
+        selected = self.get_selected_tests(thebuilder)
+        if selected is None:
+            return testList
+        return [t for t in testList if self.selected_name(t, selected)]
 
     def get_lcov_version(self):
         """Get lcov version number"""
@@ -256,6 +297,7 @@ class HostBasedUnitTestRunner(IUefiBuildPlugin):
             allTestList = glob.glob(os.path.join(workspace, "Build", "**","*Test*.exe"), recursive=True)
         else:
             raise NotImplementedError("Unsupported Operating System")
+        testList = self.filter_selected_tests(thebuilder, testList)
         if not testList:
             logging.warning("UnitTest Coverage: No test binaries found.")
             return 0
@@ -362,6 +404,7 @@ class HostBasedUnitTestRunner(IUefiBuildPlugin):
 
         buildOutputBase = thebuilder.env.GetValue("BUILD_OUTPUT_BASE")
         testList = glob.glob(os.path.join(buildOutputBase, "**","*Test*.exe"), recursive=True)
+        testList = self.filter_selected_tests(thebuilder, testList)
         workspace = thebuilder.env.GetValue("WORKSPACE")
         workspace = (workspace + os.sep) if workspace[-1] != os.sep else workspace
         workspaceBuild = os.path.join(workspace, 'Build')
