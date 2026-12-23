@@ -919,11 +919,11 @@ PlicAplicInfoParser (
       continue;
     }
 
-    if (!FdtNodeIsEnabled (Fdt, ExtIntcNode)) {
+    if (!FdtNodeIsEnabled (Fdt, ExtIntcNode, "status")) {
       continue;
     }
 
-    if ((MsiParentNode >= 0) && !FdtNodeIsEnabled (Fdt, MsiParentNode)) {
+    if ((MsiParentNode >= 0) && !FdtNodeIsEnabled (Fdt, MsiParentNode, "status")) {
       continue;
     }
 
@@ -1292,7 +1292,7 @@ ImsicInfoParser (
       continue;
     }
 
-    if (!FdtNodeIsEnabled (Fdt, ImsicNode)) {
+    if (!FdtNodeIsEnabled (Fdt, ImsicNode, "status")) {
       continue;
     }
 

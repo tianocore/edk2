@@ -192,19 +192,32 @@ FdtNodeIsCompatible (
   IN  CONST VOID   *CompatInfo
   );
 
-/** Check whether a device tree node is enabled.
+/** Check whether a device tree node is enabled for the requested access.
 
-  @param [in] Fdt   Pointer to device tree.
-  @param [in] Node  Device tree node.
+  Validation matrix is:
+    Neither specified: default to visible in both S and NS
+    secure-status = "okay";                          visible in both
+    status = "okay";                                 visible in both
+    status = "okay"; secure-status = "okay";         visible in both
+    secure-status = "disabled";                      NS-only
+    status = "okay"; secure-status = "disabled";     NS-only
+    status = "disabled"; secure-status = "okay";     S-only
+    status = "disabled";                             disabled in both
+    status = "disabled"; secure-status = "disabled"; disabled in both
 
-  @retval TRUE   Status is absent, "okay" or "ok".
-  @retval FALSE  The node is not available.
+  @param [in] Fdt           Pointer to the device tree.
+  @param [in] Node          Device tree node offset.
+  @param [in] PropertyName  Property to check: "status" or "secure-status".
+
+  @retval TRUE   The effective status is absent, "okay", or "ok".
+  @retval FALSE  Otherwise.
 **/
 BOOLEAN
 EFIAPI
 FdtNodeIsEnabled (
-  IN CONST VOID  *Fdt,
-  IN INT32       Node
+  IN CONST VOID   *Fdt,
+  IN INT32        Node,
+  IN CONST CHAR8  *PropertyName
   );
 
 /** Check whether a node has a property.

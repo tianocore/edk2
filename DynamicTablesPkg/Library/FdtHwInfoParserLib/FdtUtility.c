@@ -204,33 +204,83 @@ FdtNodeIsCompatible (
   return FALSE;
 }
 
-/** Check whether a device tree node is enabled.
+/** Check whether the status string indicates availability.
 
-  @param [in] Fdt   Pointer to device tree.
-  @param [in] Node  Device tree node.
+  @param [in] Status  Pointer to the value of the property.
+  @param [in] Len     Size of the property value in bytes, as returned by
+                      FdtGetProp().
 
-  @retval TRUE   Status is absent, "okay" or "ok".
-  @retval FALSE  The node is not available.
+  @retval TRUE   The value starts with "okay" or "ok", including the
+                 terminating null character within the first Len bytes.
+  @retval FALSE  Otherwise.
+**/
+STATIC
+BOOLEAN
+IsEnabledStatus (
+  IN CONST CHAR8  *Status,
+  IN INT32        Len
+  )
+{
+  return ((Len >= sizeof ("okay")) &&
+          (CompareMem (Status, "okay", sizeof ("okay")) == 0)) ||
+         ((Len >= sizeof ("ok")) &&
+          (CompareMem (Status, "ok", sizeof ("ok")) == 0));
+}
+
+/** Check whether a device tree node is enabled for the requested access.
+
+  Validation matrix is:
+    Neither specified: default to visible in both S and NS
+    secure-status = "okay";                          visible in both
+    status = "okay";                                 visible in both
+    status = "okay"; secure-status = "okay";         visible in both
+    secure-status = "disabled";                      NS-only
+    status = "okay"; secure-status = "disabled";     NS-only
+    status = "disabled"; secure-status = "okay";     S-only
+    status = "disabled";                             disabled in both
+    status = "disabled"; secure-status = "disabled"; disabled in both
+
+  @param [in] Fdt           Pointer to the device tree.
+  @param [in] Node          Device tree node offset.
+  @param [in] PropertyName  Property to check: "status" or "secure-status".
+
+  @retval TRUE   The effective status is absent, "okay", or "ok".
+  @retval FALSE  Otherwise.
 **/
 BOOLEAN
 EFIAPI
 FdtNodeIsEnabled (
-  IN CONST VOID  *Fdt,
-  IN INT32       Node
+  IN CONST VOID   *Fdt,
+  IN INT32        Node,
+  IN CONST CHAR8  *PropertyName
   )
 {
   CONST CHAR8  *Status;
   INT32        Len;
+
+  if ((Fdt == NULL) || (PropertyName == NULL)) {
+    return FALSE;
+  }
+
+  if (AsciiStrCmp (PropertyName, "secure-status") == 0) {
+    Status = FdtGetProp (Fdt, Node, "secure-status", &Len);
+    if (Status != NULL) {
+      return IsEnabledStatus (Status, Len);
+    }
+
+    if (Len != -FDT_ERR_NOTFOUND) {
+      return FALSE;
+    }
+  } else if (AsciiStrCmp (PropertyName, "status") != 0) {
+    return FALSE;
+  }
 
   Status = FdtGetProp (Fdt, Node, "status", &Len);
   if (Status == NULL) {
     return Len == -FDT_ERR_NOTFOUND;
   }
 
-  return ((Len >= sizeof ("okay")) &&
-          (CompareMem (Status, "okay", sizeof ("okay")) == 0)) ||
-         ((Len >= sizeof ("ok")) &&
-          (CompareMem (Status, "ok", sizeof ("ok")) == 0));
+  return IsEnabledStatus (Status, Len);
 }
 
 /** Check whether a node has a property.
