@@ -74,7 +74,33 @@ None
 
 ### edk2-stable202702: Build-System Breaking Changes
 
-None
+#### Breaking Change: RISC-V platforms must map RiscVFeatureLib
+
+- **Status**: Announced
+- **Tracking Issue**: TBA
+- **Deprecation Issue**: N/A
+- **Removal Issue**: N/A
+- **Pull Request**: TBA
+- **Type**: Build-System - New library class dependency
+
+**What changed**: The RISCV64 cache maintenance, random number generation, supervisor timer, and MMU code now
+depend on `RiscVFeatureLib`. The library discovers ISA extensions from the platform device tree and continues to
+honor `PcdRiscVFeatureOverride` as a mask that can disable detected extensions.
+
+**Why it changed**: Device-tree discovery lets firmware use only the extensions advertised by all enabled CPUs.
+
+**How to migrate**: Add the following library mapping to the platform DSC, or to a DSC include it uses:
+
+```text
+[LibraryClasses.RISCV64]
+  RiscVFeatureLib|MdePkg/Library/BaseRiscVFeatureLib/BaseRiscVFeatureLib.inf
+```
+
+Make sure `BaseLib`, `FdtLib`, `HobLib`, and `PcdLib` are mapped for the affected modules. See
+`OvmfPkg/RiscVVirt/RiscVVirt.dsc.inc` for an in-tree example.
+
+**Breaking conditions**: RISCV64 platforms that build an affected module or library without a `RiscVFeatureLib`
+mapping fail to build.
 
 ---
 
