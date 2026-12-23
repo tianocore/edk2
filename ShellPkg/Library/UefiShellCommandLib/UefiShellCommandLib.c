@@ -804,6 +804,10 @@ ShellCommandRunCommandHandler (
   //
   DynamicCommand = (EFI_SHELL_DYNAMIC_COMMAND_PROTOCOL  *)ShellCommandFindDynamicCommand (CommandString);
   if (DynamicCommand != NULL) {
+    if (CanAffectLE != NULL) {
+      *CanAffectLE = TRUE;
+    }
+
     if (RetVal != NULL) {
       *RetVal = DynamicCommand->Handler (DynamicCommand, gST, gEfiShellParametersProtocol, gEfiShellProtocol);
     } else {
