@@ -364,8 +364,8 @@ UpdateRegionMappingRecursive (
           Status = UpdateRegionMappingRecursive (
                      RegionStart & ~BlockMask,
                      (RegionStart | BlockMask) + 1,
-                     *Entry & PTE_ATTRIBUTES_MASK,
-                     PTE_ATTRIBUTES_MASK,
+                     *Entry & (PTE_ATTRIBUTES_MASK | PTE_PBMT_MASK),
+                     PTE_ATTRIBUTES_MASK | PTE_PBMT_MASK,
                      TranslationTable,
                      Level + 1,
                      FALSE
