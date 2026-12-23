@@ -178,6 +178,10 @@ config options that control HostBased test behavior:
 This option tell the test builder to run. The test builder needs to know which
 modules in this package are host-based tests, so that DSC path is provided.
 
+By default every host-based test in the DSC is built and run. To build and run
+only the tests a change can affect, see Host Test Selection in
+[HostUnitTestCompilerPlugin](Plugin/HostUnitTestCompilerPlugin/Readme.md).
+
 #### Configuring the HostBased DSC
 
 The HostBased DSC for `MdeModulePkg` is located at

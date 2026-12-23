@@ -230,6 +230,11 @@ class Settings(CiBuildSettingsManager, UpdateSettingsManager, SetupSettingsManag
         ''' get WorkspacePath '''
         return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
+    # Host test selection is opt-in: "stuart_pr_eval --host-test-selection <file>" writes the
+    # host tests each package needs, read from the DscPath of HostUnitTestCompilerPlugin in the
+    # package CI YAML, and "stuart_ci_build HOST_TEST_SELECTION=<file>" builds and runs only those.
+    # See .pytool/Plugin/HostUnitTestCompilerPlugin/Readme.md.
+
     def FilterPackagesToTest(self, changedFilesList: list, potentialPackagesList: list) -> list:
         ''' Filter potential packages to test based on changed files. '''
         build_these_packages = []
