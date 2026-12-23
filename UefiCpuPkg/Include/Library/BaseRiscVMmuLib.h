@@ -10,6 +10,19 @@
 #pragma once
 
 /**
+  Determine if the MMU enabled or not.
+
+  @retval TRUE  The MMU already enabled.
+  @retval FALSE The MMU not enabled.
+
+**/
+BOOLEAN
+EFIAPI
+RiscVMmuEnabled (
+  VOID
+  );
+
+/**
   The API to flush all local TLBs.
 
 **/
