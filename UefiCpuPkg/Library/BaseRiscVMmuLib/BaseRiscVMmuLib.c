@@ -526,6 +526,39 @@ GetDeniedPagePermissions (
 }
 
 /**
+  Get the GCD attributes that deny the permissions a RISC-V page lacks.
+
+  @param  PagePermissions   The RISC-V page permissions.
+
+  @return                   The GCD attributes.
+
+**/
+STATIC
+UINT64
+PagePermissionsToGcdAttribute (
+  IN UINT64  PagePermissions
+  )
+{
+  UINT64  GcdAttributes;
+
+  GcdAttributes = 0;
+
+  if ((PagePermissions & RISCV_PG_V) == 0) {
+    GcdAttributes |= EFI_MEMORY_RP;
+  }
+
+  if ((PagePermissions & RISCV_PG_W) == 0) {
+    GcdAttributes |= EFI_MEMORY_RO;
+  }
+
+  if ((PagePermissions & RISCV_PG_X) == 0) {
+    GcdAttributes |= EFI_MEMORY_XP;
+  }
+
+  return GcdAttributes;
+}
+
+/**
   Convert GCD attribute to RISC-V page attribute.
 
   @param  GcdAttributes   The GCD attribute.
@@ -597,6 +630,77 @@ GcdAttributeToPageAttribute (
 }
 
 /**
+  Determine if identity mapping can reach a whole region.
+
+  A virtual address is sign-extended from its highest translated bit, so only
+  the lower half of the range that the root table covers maps to itself.
+
+  @param  BaseAddress   The base address of the region.
+  @param  Length        The length of the region.
+
+  @retval TRUE    Identity mapping can reach the whole region.
+  @retval FALSE   Part of the region is beyond the reach of identity mapping.
+
+**/
+STATIC
+BOOLEAN
+IsWithinIdentityMap (
+  IN UINT64  BaseAddress,
+  IN UINT64  Length
+  )
+{
+  UINT64  IdentityMapEnd;
+
+  IdentityMapEnd = LShiftU64 (1, mMaxRootTableLevel * mBitPerLevel + RISCV_MMU_PAGE_SHIFT - 1);
+
+  return (BaseAddress < IdentityMapEnd) && (Length <= IdentityMapEnd - BaseAddress);
+}
+
+/**
+  Find the block pte that maps an address.
+
+  @param  Address     The address.
+  @param  BlockEnd    The end address of the block that the pte maps.
+
+  @return The block pte, or NULL if the address is not mapped.
+
+**/
+STATIC
+UINT64 *
+FindBlockEntry (
+  IN  UINT64  Address,
+  OUT UINT64  *BlockEnd
+  )
+{
+  UINT64  *PageTable;
+  UINT64  *Entry;
+  UINT64  BlockShift;
+  UINT64  BlockMask;
+  UINTN   Level;
+
+  PageTable = (UINT64 *)RiscVGetRootTranslateTable ();
+
+  for (Level = 0; Level < mMaxRootTableLevel; Level++) {
+    BlockShift = (mMaxRootTableLevel - Level - 1) * mBitPerLevel + RISCV_MMU_PAGE_SHIFT;
+    BlockMask  = MAX_ADDRESS >> (64 - BlockShift);
+    Entry      = &PageTable[(Address >> BlockShift) & (mTableEntryCount - 1)];
+
+    if (IsBlockEntry (*Entry)) {
+      *BlockEnd = (Address | BlockMask) + 1;
+      return Entry;
+    }
+
+    if (!IsTableEntry (*Entry)) {
+      break;
+    }
+
+    PageTable = (UINT64 *)(GetPpnfromPte (*Entry) << RISCV_MMU_PAGE_SHIFT);
+  }
+
+  return NULL;
+}
+
+/**
   The API to set a GCD attribute on an memory region.
 
   @param  BaseAddress             The base address of the region.
@@ -651,6 +755,71 @@ RiscVSetMemoryAttributes (
            (UINT64 *)RiscVGetRootTranslateTable (),
            TRUE
            );
+}
+
+/**
+  The API to get the GCD memory permission attributes of a memory region.
+
+  @param  BaseAddress             The base address of the region.
+  @param  Length                  The length of the region.
+  @param  Attributes              The memory permission attributes
+                                  (EFI_MEMORY_RP/RO/XP) of the region.
+
+  @retval EFI_INVALID_PARAMETER   The BaseAddress or Length was not valid.
+                                  Attributes is NULL.
+  @retval EFI_NO_MAPPING          Part of the region is not mapped, or its
+                                  pages do not all have the same attributes.
+  @retval EFI_SUCCESS             The operation completed successfully.
+
+**/
+EFI_STATUS
+EFIAPI
+RiscVGetMemoryAttributes (
+  IN  EFI_PHYSICAL_ADDRESS  BaseAddress,
+  IN  UINT64                Length,
+  OUT UINT64                *Attributes
+  )
+{
+  UINT64  Address;
+  UINT64  BlockEnd;
+  UINT64  *Entry;
+  UINT64  BlockAttributes;
+  UINT64  RegionAttributes;
+
+  if ((Attributes == NULL) || (Length == 0) ||
+      (((BaseAddress | Length) & EFI_PAGE_MASK) != 0))
+  {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  if (!RiscVMmuEnabled ()) {
+    *Attributes = 0;
+    return EFI_SUCCESS;
+  }
+
+  if (!IsWithinIdentityMap (BaseAddress, Length)) {
+    return EFI_NO_MAPPING;
+  }
+
+  RegionAttributes = 0;
+
+  for (Address = BaseAddress; Address < BaseAddress + Length; Address = BlockEnd) {
+    Entry = FindBlockEntry (Address, &BlockEnd);
+    if (Entry == NULL) {
+      return EFI_NO_MAPPING;
+    }
+
+    BlockAttributes = PagePermissionsToGcdAttribute (*Entry);
+    if (Address == BaseAddress) {
+      RegionAttributes = BlockAttributes;
+    } else if (BlockAttributes != RegionAttributes) {
+      return EFI_NO_MAPPING;
+    }
+  }
+
+  *Attributes = RegionAttributes;
+
+  return EFI_SUCCESS;
 }
 
 /**
