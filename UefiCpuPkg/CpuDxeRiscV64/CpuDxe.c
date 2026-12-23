@@ -307,7 +307,7 @@ CpuSetMemoryAttributes (
   IN UINT64                 Attributes
   )
 {
-  return RiscVSetMemoryAttributes (BaseAddress, Length, Attributes);
+  return RiscVSetMemoryAttributes (BaseAddress, Length, Attributes, 0);
 }
 
 /**

@@ -701,13 +701,59 @@ FindBlockEntry (
 }
 
 /**
+  Determine if a whole region is mapped.
+
+  @param  BaseAddress   The base address of the region.
+  @param  Length        The length of the region.
+
+  @retval TRUE    The whole region is mapped.
+  @retval FALSE   Part of the region is not mapped.
+
+**/
+STATIC
+BOOLEAN
+IsRegionMapped (
+  IN UINT64  BaseAddress,
+  IN UINT64  Length
+  )
+{
+  UINT64  Address;
+  UINT64  BlockEnd;
+
+  if (!IsWithinIdentityMap (BaseAddress, Length)) {
+    return FALSE;
+  }
+
+  for (Address = BaseAddress; Address < BaseAddress + Length; Address = BlockEnd) {
+    if (FindBlockEntry (Address, &BlockEnd) == NULL) {
+      return FALSE;
+    }
+  }
+
+  return TRUE;
+}
+
+/**
   The API to set a GCD attribute on an memory region.
+
+  If AttributeMask is 0, the region gets exactly the attributes in Attributes,
+  and is mapped if it was not mapped before.
+
+  Otherwise AttributeMask selects the memory permission attributes
+  (EFI_MEMORY_RP/RO/XP) to update. Each page keeps its other attributes, and
+  all attributes in Attributes must appear in AttributeMask as well.
 
   @param  BaseAddress             The base address of the region.
   @param  Length                  The length of the region.
   @param  Attributes              The GCD attributes.
+  @param  AttributeMask           The memory permission attributes to update,
+                                  or 0 to replace all attributes.
 
   @retval EFI_INVALID_PARAMETER   The BaseAddress or Length was not valid.
+                                  Invalid combination of Attributes and
+                                  AttributeMask.
+  @retval EFI_UNSUPPORTED         AttributeMask is not 0, and part of the
+                                  region is not mapped.
   @retval EFI_OUT_OF_RESOURCES    Not enough resource.
   @retval EFI_SUCCESS             The operation succesfully.
 
@@ -717,12 +763,19 @@ EFIAPI
 RiscVSetMemoryAttributes (
   IN EFI_PHYSICAL_ADDRESS  BaseAddress,
   IN UINT64                Length,
-  IN UINT64                Attributes
+  IN UINT64                Attributes,
+  IN UINT64                AttributeMask
   )
 {
   UINT64      PageAttributesSet;
   UINT64      PageAttributesClear;
   EFI_STATUS  Status;
+
+  if (((AttributeMask & ~(UINT64)EFI_MEMORY_ACCESS_MASK) != 0) ||
+      ((AttributeMask != 0) && ((Attributes & ~AttributeMask) != 0)))
+  {
+    return EFI_INVALID_PARAMETER;
+  }
 
   Status = GcdAttributeToPageAttribute (Attributes, &PageAttributesSet);
   if (EFI_ERROR (Status)) {
@@ -733,9 +786,18 @@ RiscVSetMemoryAttributes (
     return EFI_SUCCESS;
   }
 
-  PageAttributesClear = PTE_ATTRIBUTES_MASK;
-  if ((PcdGet64 (PcdRiscVFeatureOverride) & RISCV_CPU_FEATURE_PBMT_BITMASK) != 0) {
-    PageAttributesClear |= PTE_PBMT_MASK;
+  if (AttributeMask == 0) {
+    PageAttributesClear = PTE_ATTRIBUTES_MASK;
+    if ((PcdGet64 (PcdRiscVFeatureOverride) & RISCV_CPU_FEATURE_PBMT_BITMASK) != 0) {
+      PageAttributesClear |= PTE_PBMT_MASK;
+    }
+  } else {
+    PageAttributesClear = GetDeniedPagePermissions (AttributeMask);
+    PageAttributesSet  &= PageAttributesClear;
+
+    if (!IsRegionMapped (BaseAddress, Length)) {
+      return EFI_UNSUPPORTED;
+    }
   }
 
   DEBUG ((
