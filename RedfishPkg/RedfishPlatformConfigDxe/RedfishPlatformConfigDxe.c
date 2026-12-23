@@ -1775,8 +1775,9 @@ RedfishPlatformConfigSaveQuestionValue (
   @param[in]   ConfigureLang                  Configure language that refers to this statement.
   @param[in]   StatementValue                 Statement value.
 
-  @retval EFI_SUCCESS       HII value is returned successfully.
-  @retval Others            Errors occur
+  @retval EFI_SUCCESS          The HII value was set successfully.
+  @retval EFI_WRITE_PROTECTED  The question is grayed out or read-only.
+  @retval Others               Errors occur.
 
 **/
 EFI_STATUS
@@ -1795,6 +1796,7 @@ RedfishPlatformConfigSetStatementCommon (
   UINT64                                     Value;
   CHAR8                                      **CharArray;
   UINTN                                      StrLength;
+  BOOLEAN                                    ReadOnly;
 
   if ((RedfishPlatformConfigPrivate == NULL) || IS_EMPTY_STRING (Schema) || IS_EMPTY_STRING (ConfigureLang) || (StatementValue == NULL)) {
     return EFI_INVALID_PARAMETER;
@@ -1816,7 +1818,16 @@ RedfishPlatformConfigSetStatementCommon (
     return EFI_NOT_FOUND;
   }
 
-  if (TargetStatement->GrayedOut || ((TargetStatement->Flags & EFI_IFR_FLAG_READ_ONLY) != 0)) {
+  ReadOnly = (TargetStatement->Flags & EFI_IFR_FLAG_READ_ONLY) != 0;
+  if (TargetStatement->GrayedOut || ReadOnly) {
+    DEBUG ((
+      DEBUG_WARN,
+      "%a: Cannot write %s (GrayedOut=%d, ReadOnly=%d)\n",
+      __func__,
+      ConfigureLang,
+      TargetStatement->GrayedOut,
+      ReadOnly
+      ));
     return EFI_WRITE_PROTECTED;
   }
 
