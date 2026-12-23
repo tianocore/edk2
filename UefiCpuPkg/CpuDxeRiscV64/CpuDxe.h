@@ -13,6 +13,7 @@
 
 #include <Guid/RiscVSecHobData.h>
 #include <Protocol/Cpu.h>
+#include <Protocol/MemoryAttribute.h>
 #include <Protocol/RiscVBootProtocol.h>
 #include <Library/BaseRiscVSbiLib.h>
 #include <Library/BaseRiscVMmuLib.h>
@@ -200,4 +201,16 @@ CpuSetMemoryAttributes (
   IN EFI_PHYSICAL_ADDRESS   BaseAddress,
   IN UINT64                 Length,
   IN UINT64                 Attributes
+  );
+
+/**
+  Install the EFI memory attribute protocol if paging is enabled. Without
+  paging there are no page permissions for the protocol to manage.
+
+  @param  Handle  The handle to install the protocol on.
+
+**/
+VOID
+InstallMemoryAttributeProtocol (
+  IN EFI_HANDLE  Handle
   );

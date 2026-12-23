@@ -380,5 +380,8 @@ InitializeCpu (
                   NULL
                   );
   ASSERT_EFI_ERROR (Status);
+
+  InstallMemoryAttributeProtocol (mCpuHandle);
+
   return Status;
 }
