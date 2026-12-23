@@ -817,10 +817,10 @@ typedef struct {
   UINTN         Count;
 } NET_MAP;
 
-#define NET_MAP_INCREAMENT  64
+#define NET_MAP_INCREMENT  64
 
 /**
-  Initialize the netmap. Netmap is a reposity to keep the <Key, Value> pairs.
+  Initialize the netmap. Netmap is a repository to keep the <Key, Value> pairs.
 
   Initialize the forward and backward links of two head nodes donated by Map->Used
   and Map->Recycled of two doubly linked lists.

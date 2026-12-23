@@ -366,7 +366,7 @@ Udp6Groups (
   // Keep a local copy of the configured multicast IPs because IpIo receives
   // datagrams from the 0 station address IP instance and then UDP delivers to
   // the matched instance. This copy of multicast IPs is used to avoid receive
-  // the multicast datagrams destinated to multicast IPs the other instances configured.
+  // multicast datagrams destined for multicast IPs that other instances are configured for.
   //
   if (JoinFlag) {
     Status = NetMapInsertTail (&Instance->McastIps, (VOID *)McastIp, NULL);
@@ -842,7 +842,7 @@ Udp6Poll (
   Ip       = Instance->IpInfo->Ip.Ip6;
 
   //
-  // Invode the Ip instance consumed by the udp instance to do the poll operation.
+  // Invoke the Ip instance consumed by the udp instance to do the poll operation.
   //
   return Ip->Poll (Ip);
 }

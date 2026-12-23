@@ -304,7 +304,7 @@ Ip6Reassemble (
 
   //
   // Update the assemble info: increase the current length. If it is
-  // the frist fragment, update the packet's IP head and per packet
+  // the first fragment, update the packet's IP head and per packet
   // info. If it is the last fragment, update the total length.
   //
   Assemble->CurLen += This->Length;
@@ -412,7 +412,7 @@ Ip6Reassemble (
 
     NET_LIST_FOR_EACH (Cur, ListHead) {
       //
-      // Trim off the unfragment part plus the fragment header from all fragments.
+      // Trim off the unfragmentable part plus the fragment header from all fragments.
       //
       Fragment = NET_LIST_USER_STRUCT (Cur, NET_BUF, List);
       NetbufTrim (Fragment, This->HeadLen + sizeof (IP6_FRAGMENT_HEADER), TRUE);
@@ -1137,7 +1137,7 @@ Ip6CreateAssembleTable (
 {
   UINT32  Index;
 
-  for (Index = 0; Index < IP6_ASSEMLE_HASH_SIZE; Index++) {
+  for (Index = 0; Index < IP6_ASSEMBLE_HASH_SIZE; Index++) {
     InitializeListHead (&Table->Bucket[Index]);
   }
 }
@@ -1159,7 +1159,7 @@ Ip6CleanAssembleTable (
   IP6_ASSEMBLE_ENTRY  *Assemble;
   UINT32              Index;
 
-  for (Index = 0; Index < IP6_ASSEMLE_HASH_SIZE; Index++) {
+  for (Index = 0; Index < IP6_ASSEMBLE_HASH_SIZE; Index++) {
     NET_LIST_FOR_EACH_SAFE (Entry, Next, &Table->Bucket[Index]) {
       Assemble = NET_LIST_USER_STRUCT (Entry, IP6_ASSEMBLE_ENTRY, Link);
 
@@ -1302,7 +1302,7 @@ Ip6InstanceFrameAcceptable (
   //
   // Dirty trick for the Tiano UEFI network stack implementation. If
   // ReceiveTimeout == -1, the receive of the packet for this instance
-  // is disabled. The UEFI spec don't have such captibility. We add
+  // is disabled. The UEFI spec don't have such capability. We add
   // this to improve the performance because IP will make a copy of
   // the received packet for each accepting instance. Some IP instances
   // used by UDP/TCP only send packets, they don't wants to receive.
@@ -1446,7 +1446,7 @@ Ip6InstanceFrameAcceptable (
 
 **/
 EFI_STATUS
-Ip6InstanceEnquePacket (
+Ip6InstanceEnqueuePacket (
   IN IP6_PROTOCOL    *IpInstance,
   IN EFI_IP6_HEADER  *Head,
   IN NET_BUF         *Packet
@@ -1458,7 +1458,7 @@ Ip6InstanceEnquePacket (
   //
   // Check whether the packet is acceptable to this instance.
   //
-  if (IpInstance->State != IP6_STATE_CONFIGED) {
+  if (IpInstance->State != IP6_STATE_CONFIGURED) {
     return EFI_NOT_STARTED;
   }
 
@@ -1599,7 +1599,7 @@ Ip6InstanceDeliverPacket (
 
 **/
 INTN
-Ip6InterfaceEnquePacket (
+Ip6InterfaceEnqueuePacket (
   IN IP6_SERVICE     *IpSb,
   IN EFI_IP6_HEADER  *Head,
   IN NET_BUF         *Packet,
@@ -1641,7 +1641,7 @@ Ip6InterfaceEnquePacket (
     IpInstance = NET_LIST_USER_STRUCT (Entry, IP6_PROTOCOL, AddrLink);
     NET_CHECK_SIGNATURE (IpInstance, IP6_PROTOCOL_SIGNATURE);
 
-    if (Ip6InstanceEnquePacket (IpInstance, Head, Packet) == EFI_SUCCESS) {
+    if (Ip6InstanceEnqueuePacket (IpInstance, Head, Packet) == EFI_SUCCESS) {
       Enqueued++;
     }
   }
@@ -1711,7 +1711,7 @@ Ip6Demultiplex (
     IpIf = NET_LIST_USER_STRUCT (Entry, IP6_INTERFACE, Link);
 
     if (IpIf->Configured) {
-      Enqueued += Ip6InterfaceEnquePacket (IpSb, Head, Packet, IpIf);
+      Enqueued += Ip6InterfaceEnqueuePacket (IpSb, Head, Packet, IpIf);
     }
   }
 
@@ -1796,7 +1796,7 @@ Ip6PacketTimerTicking (
   // First, time out the fragments. The packet's life is counting down
   // once the first-arriving fragment of that packet was received.
   //
-  for (Index = 0; Index < IP6_ASSEMLE_HASH_SIZE; Index++) {
+  for (Index = 0; Index < IP6_ASSEMBLE_HASH_SIZE; Index++) {
     NET_LIST_FOR_EACH_SAFE (Entry, Next, &(IpSb->Assemble.Bucket[Index])) {
       Assemble = NET_LIST_USER_STRUCT (Entry, IP6_ASSEMBLE_ENTRY, Link);
 

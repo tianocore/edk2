@@ -301,7 +301,7 @@ Ip4AddRoute (
 
   //
   // All the route entries with the same netmask length are
-  // linke to the same route area
+  // link to the same route area
   //
   Head = &(RtTable->RouteArea[NetGetMaskLength (Netmask)]);
 
@@ -547,7 +547,7 @@ Ip4Route (
   //
   // Create a route cache entry, and tag it as spawned from this route entry
   // For /32 subnet mask, the default route in RtEntry will be used if failed
-  // to send the packet to driect destination address.
+  // to send the packet to direct destination address.
   //
   RtCacheEntry = Ip4CreateRouteCacheEntry (Dest, Src, NextHop, (UINTN)RtEntry);
 

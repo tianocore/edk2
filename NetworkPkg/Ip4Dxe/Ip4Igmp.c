@@ -288,7 +288,7 @@ Ip4JoinGroup (
 
   Group->Address    = Address;
   Group->RefCnt     = 1;
-  Group->DelayTime  = IGMP_UNSOLICIATED_REPORT;
+  Group->DelayTime  = IGMP_UNSOLICITED_REPORT;
   Group->ReportByUs = TRUE;
 
   Status = Ip4GetMulticastMac (Mnp, Address, &Group->Mac);

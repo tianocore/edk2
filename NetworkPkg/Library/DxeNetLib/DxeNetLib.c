@@ -92,7 +92,7 @@ GLOBAL_REMOVE_IF_UNREFERENCED UINT32  mSyslogPacketSeq  = 0xDEADBEEF;
 
 //
 // You can change mSyslogDstMac mSyslogDstIp and mSyslogSrcIp
-// here to direct the syslog packets to the syslog deamon. The
+// here to direct the syslog packets to the syslog daemon. The
 // default is broadcast to both the ethernet and IP.
 //
 GLOBAL_REMOVE_IF_UNREFERENCED UINT8   mSyslogDstMac[NET_ETHER_ADDR_LEN] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
@@ -1325,7 +1325,7 @@ NetIsInHandleBuffer (
 }
 
 /**
-  Initialize the netmap. Netmap is a reposity to keep the <Key, Value> pairs.
+  Initialize the netmap. Netmap is a repository to keep the <Key, Value> pairs.
 
   Initialize the forward and backward links of two head nodes donated by Map->Used
   and Map->Recycled of two doubly linked lists.
@@ -1468,7 +1468,7 @@ NetMapAllocItem (
   Head = &Map->Recycled;
 
   if (IsListEmpty (Head)) {
-    for (Index = 0; Index < NET_MAP_INCREAMENT; Index++) {
+    for (Index = 0; Index < NET_MAP_INCREMENT; Index++) {
       Item = AllocatePool (sizeof (NET_MAP_ITEM));
 
       if (Item == NULL) {
@@ -2657,7 +2657,7 @@ Exit:
 
   Detect media state for a network device. This routine will wait for a period of time at
   a specified checking interval when a certain network is under connecting until connection
-  process finishs or timeout. If Aip protocol is supported by low layer drivers, three kinds
+  process finishes or times out. If Aip protocol is supported by low layer drivers, three kinds
   of media states can be detected: EFI_SUCCESS, EFI_NOT_READY and EFI_NO_MEDIA, represents
   connected state, connecting state and no media state respectively. When function detects
   the current state is EFI_NOT_READY, it will loop to wait for next time's check until state

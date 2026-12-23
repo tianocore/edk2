@@ -134,9 +134,9 @@ Ip4Config2OnPolicyChanged (
   IpSb->DefaultInterface = IpIf;
   InsertHeadList (&IpSb->Interfaces, &IpIf->Link);
   IpSb->DefaultRouteTable = RouteTable;
-  Ip4ReceiveFrame (IpIf, NULL, Ip4AccpetFrame, IpSb);
+  Ip4ReceiveFrame (IpIf, NULL, Ip4AcceptFrame, IpSb);
 
-  if ((IpSb->State == IP4_SERVICE_CONFIGED) || (IpSb->State == IP4_SERVICE_STARTED)) {
+  if ((IpSb->State == IP4_SERVICE_CONFIGURED) || (IpSb->State == IP4_SERVICE_STARTED)) {
     IpSb->State = IP4_SERVICE_UNSTARTED;
   }
 
@@ -535,7 +535,7 @@ Ip4Config2SetDefaultAddr (
   ASSERT (IpIf != NULL);
 
   if ((IpIf->Ip == StationAddress) && (IpIf->SubnetMask == SubnetMask)) {
-    IpSb->State = IP4_SERVICE_CONFIGED;
+    IpSb->State = IP4_SERVICE_CONFIGURED;
     return EFI_SUCCESS;
   }
 
@@ -568,10 +568,10 @@ Ip4Config2SetDefaultAddr (
     IpSb->DefaultInterface = IpIf;
     InsertHeadList (&IpSb->Interfaces, &IpIf->Link);
     IpSb->DefaultRouteTable = RouteTable;
-    Ip4ReceiveFrame (IpIf, NULL, Ip4AccpetFrame, IpSb);
+    Ip4ReceiveFrame (IpIf, NULL, Ip4AcceptFrame, IpSb);
   }
 
-  if (IpSb->State == IP4_SERVICE_CONFIGED) {
+  if (IpSb->State == IP4_SERVICE_CONFIGURED) {
     IpSb->State = IP4_SERVICE_UNSTARTED;
   }
 
@@ -615,7 +615,7 @@ Ip4Config2SetDefaultAddr (
     IP4_ALLZERO_ADDRESS
     );
 
-  IpSb->State    = IP4_SERVICE_CONFIGED;
+  IpSb->State    = IP4_SERVICE_CONFIGURED;
   IpSb->Reconfig = FALSE;
 
   return EFI_SUCCESS;
@@ -793,7 +793,7 @@ Ip4Config2SetDnsServerWorker (
     if (OneAdded) {
       //
       // If any address in the new setting is not in the old settings, skip the
-      // comparision below.
+      // comparison below.
       //
       continue;
     }
@@ -1417,12 +1417,12 @@ Ip4Config2SetManualAddress (
     IpSb->DefaultInterface = IpIf;
     InsertHeadList (&IpSb->Interfaces, &IpIf->Link);
     IpSb->DefaultRouteTable = RouteTable;
-    Ip4ReceiveFrame (IpIf, NULL, Ip4AccpetFrame, IpSb);
+    Ip4ReceiveFrame (IpIf, NULL, Ip4AcceptFrame, IpSb);
 
     //
     // Reset the State to unstarted.
     //
-    if ((IpSb->State == IP4_SERVICE_CONFIGED) || (IpSb->State == IP4_SERVICE_STARTED)) {
+    if ((IpSb->State == IP4_SERVICE_CONFIGURED) || (IpSb->State == IP4_SERVICE_STARTED)) {
       IpSb->State = IP4_SERVICE_UNSTARTED;
     }
   }

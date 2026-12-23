@@ -622,7 +622,7 @@ Udp4LeaveGroup (
   );
 
 /**
-  This function removes all the Wrap datas in the RcvdDgramQue.
+  This function removes all the wrap entries in the RcvdDgramQue.
 
   @param[in]  Instance           Pointer to the udp instance context data.
 

@@ -109,9 +109,9 @@ TcpBuildOption (
 
   @param[in]       Tcp     Pointer to the TCP_CB of this TCP instance.
   @param[in, out]  Option  Pointer to the TCP_OPTION used to store the
-                           successfully pasrsed options.
+                           successfully parsed options.
 
-  @retval          0       The options successfully pasrsed.
+  @retval          0       The options successfully parsed.
   @retval          -1      Illegal option was found.
 
 **/

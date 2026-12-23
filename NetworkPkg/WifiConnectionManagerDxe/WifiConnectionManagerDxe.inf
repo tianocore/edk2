@@ -2,7 +2,7 @@
 #  WiFi Connection Manager.
 #
 #  This module is an example of how to make use of UEFI WiFi connection capabilities.
-#  User can scan, connect and diconnect to networks through UI operations.
+#  User can scan, connect and disconnect to networks through UI operations.
 #
 #  Supported networks include:
 #  1). Open Network

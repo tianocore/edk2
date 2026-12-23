@@ -32,7 +32,7 @@ DhcpInitRequest (
   //
   // Clear initial time to make sure that elapsed-time is set to 0 for first Discover or REQUEST message.
   //
-  DhcpSb->ActiveChild->ElaspedTime = 0;
+  DhcpSb->ActiveChild->ElapsedTime = 0;
 
   if (DhcpSb->DhcpState == Dhcp4Init) {
     DhcpSetState (DhcpSb, Dhcp4Selecting, FALSE);
@@ -1762,8 +1762,8 @@ DhcpOnTimerTick (
   //
   // 0xffff is the maximum supported value for elapsed time according to RFC.
   //
-  if ((Instance != NULL) && (Instance->ElaspedTime < 0xffff)) {
-    Instance->ElaspedTime++;
+  if ((Instance != NULL) && (Instance->ElapsedTime < 0xffff)) {
+    Instance->ElapsedTime++;
   }
 
   //
@@ -1853,7 +1853,7 @@ DhcpOnTimerTick (
       }
 
       if (Instance != NULL) {
-        Instance->ElaspedTime = 0;
+        Instance->ElapsedTime = 0;
       }
 
       Status = DhcpSendMessage (
@@ -1876,7 +1876,7 @@ DhcpOnTimerTick (
       }
 
       if (Instance != NULL) {
-        Instance->ElaspedTime = 0;
+        Instance->ElapsedTime = 0;
       }
 
       Status = DhcpSendMessage (

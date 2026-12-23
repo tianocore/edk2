@@ -22,7 +22,7 @@
   @retval     EFI_SUCCESS           Handled the DHCPv6 offer packet successfully.
   @retval     EFI_NO_RESPONSE       No response to the following request packet.
   @retval     EFI_OUT_OF_RESOURCES  Failed to allocate resources.
-  @retval     EFI_BUFFER_TOO_SMALL  Can't cache the offer pacet.
+  @retval     EFI_BUFFER_TOO_SMALL  Can't cache the offer packet.
 
 **/
 EFI_STATUS

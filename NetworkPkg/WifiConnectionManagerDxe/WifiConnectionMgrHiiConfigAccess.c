@@ -255,7 +255,7 @@ Exit:
 }
 
 /**
-  Retreive the unicode string of the AKM Suite list of a profile.
+  Retrieve the unicode string of the AKM Suite list of a profile.
   The caller is responsible for freeing the string with FreePool().
 
   @param[in]  Profile           The network profile contains a AKM suite list.
@@ -314,7 +314,7 @@ Exit:
 }
 
 /**
-  Retreive the unicode string of the Cipher Suite list of a profile.
+  Retrieve the unicode string of the Cipher Suite list of a profile.
   The caller is responsible for freeing the string with FreePool().
 
   @param[in]  Profile           The network profile contains a Cipher suite list.
@@ -1978,7 +1978,7 @@ WifiMgrDxeHiiConfigAccessCallback (
   @retval EFI_SUCCESS             The configuration form is initialized.
   @retval EFI_OUT_OF_RESOURCES    Failed to allocate memory.
   @retval EFI_INVALID_PARAMETER   Any input parameter is invalid.
-  @retval Other Erros             Returned Errors when installing protocols.
+  @retval Other Errors            Returned Errors when installing protocols.
 
 **/
 EFI_STATUS
@@ -2048,7 +2048,7 @@ WifiMgrDxeConfigFormInit (
 
   @retval EFI_SUCCESS             The configuration form is unloaded successfully.
   @retval EFI_INVALID_PARAMETER   Any input parameter is invalid.
-  @retval Other Errors            Returned Erros when uninstalling protocols.
+  @retval Other Errors            Returned Errors when uninstalling protocols.
 
 **/
 EFI_STATUS

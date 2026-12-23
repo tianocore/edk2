@@ -180,7 +180,7 @@ Ip4GetMulticastMac (
   );
 
 /**
-  Convert the multibyte field in IP header's byter order.
+  Convert the multibyte field in IP header's byte order.
   In spite of its name, it can also be used to convert from
   host to network byte order.
 

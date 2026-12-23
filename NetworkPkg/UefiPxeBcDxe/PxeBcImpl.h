@@ -161,7 +161,7 @@ struct _PXEBC_PRIVATE_DATA {
 
   BOOLEAN                                      IsAddressOk;
   BOOLEAN                                      IsOfferSorted;
-  BOOLEAN                                      IsProxyRecved;
+  BOOLEAN                                      IsProxyReceived;
   BOOLEAN                                      IsDoDiscover;
 
   EFI_IP_ADDRESS                               TmpStationIp;

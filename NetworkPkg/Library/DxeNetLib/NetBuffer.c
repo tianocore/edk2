@@ -205,7 +205,7 @@ NetbufFree (
   if (Nbuf->RefCnt == 0) {
     //
     // Update Vector only when NBuf is to be released. That is,
-    // all the sharing of Nbuf increse Vector's RefCnt by one
+    // all the sharing of Nbuf increase Vector's RefCnt by one
     //
     NetbufFreeVector (Nbuf->Vector);
     FreePool (Nbuf);
@@ -754,7 +754,7 @@ NetbufFromExt (
   //
   // Allocate an extra block if we need to:
   //  1. Allocate some header space
-  //  2. aggreate the packet header
+  //  2. aggregate the packet header
   //
   if ((HeadSpace != 0) || (HeadLen != 0)) {
     FirstBlockLen = HeadLen + HeadSpace;
@@ -804,7 +804,7 @@ NetbufFromExt (
         // Adjust the block structure to exclude the data copied,
         // So, the left-over block can be processed as other blocks.
         // But it must be recovered later. (SavedIndex > 0) always
-        // holds since we don't aggreate the header if the first block
+        // holds since we don't aggregate the header if the first block
         // is bigger enough that the header is continuous
         //
         SavedIndex               = Index;
@@ -1845,7 +1845,7 @@ NetIpSecNetbufFree (
   if (Nbuf->RefCnt == 0) {
     //
     // Update Vector only when NBuf is to be released. That is,
-    // all the sharing of Nbuf increse Vector's RefCnt by one
+    // all the sharing of Nbuf increase Vector's RefCnt by one
     //
     NET_CHECK_SIGNATURE (Nbuf->Vector, NET_VECTOR_SIGNATURE);
     ASSERT (Nbuf->Vector->RefCnt > 0);
