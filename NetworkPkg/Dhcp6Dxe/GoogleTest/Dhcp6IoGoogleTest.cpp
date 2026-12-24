@@ -2037,14 +2037,26 @@ typedef struct {
   UINTN               RcvdCount;
   EFI_DHCP6_PACKET    *RcvdReplacement;
   EFI_DHCP6_PACKET    *SelectReplacement;
+  UINTN               RcvdReplyCount;
+  EFI_DHCP6_PACKET    *ReplyReplacement;
+  EFI_DHCP6_PACKET    *RcvdReplacementPacket;
 } DHCP6_TEST_CALLBACK_CONTEXT;
 
 //
-// Build an Advertise message for TEST_SOLICIT_XID with a Client ID, a Server
-// ID of ServerIdLength octets and an IA_NA that holds one IA Address.
+// The client DUID of the Advertise selection fixture (Service.ClientId), a
+// DUID-LL of 10 octets.
+//
+static CONST UINT8  mTestClientDuid[10] = { 0x00, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
+
+//
+// Build an Advertise message for TEST_SOLICIT_XID with a Client ID of
+// ClientIdLength octets, a Server ID of ServerIdLength octets and an IA_NA
+// that holds one IA Address. The Client ID data starts with the fixture
+// client DUID. Octets past its 10 octets are zero.
 //
 static EFI_DHCP6_PACKET *
-Dhcp6TestBuildAdvertise (
+Dhcp6TestBuildAdvertiseEx (
+  UINT16  ClientIdLength,
   UINT16  ServerIdLength
   )
 {
@@ -2053,7 +2065,7 @@ Dhcp6TestBuildAdvertise (
   UINT32            Length;
   UINT32            Size;
 
-  Length = (UINT32)sizeof (EFI_DHCP6_HEADER) + (4 + 10) + (4 + ServerIdLength) + (4 + 12 + 4 + 24);
+  Length = (UINT32)sizeof (EFI_DHCP6_HEADER) + (4 + ClientIdLength) + (4 + ServerIdLength) + (4 + 12 + 4 + 24);
   Size   = (UINT32)OFFSET_OF (EFI_DHCP6_PACKET, Dhcp6) + Length;
   Packet = (EFI_DHCP6_PACKET *)AllocateZeroPool (Size);
   if (Packet == NULL) {
@@ -2070,11 +2082,10 @@ Dhcp6TestBuildAdvertise (
   // Client Identifier, DUID-LL.
   //
   WriteUnaligned16 ((UINT16 *)Cursor, HTONS (Dhcp6OptClientId));
-  WriteUnaligned16 ((UINT16 *)(Cursor + 2), HTONS (10));
-  Cursor   += 4;
-  Cursor[1] = 3;
-  Cursor[3] = 1;
-  Cursor   += 10;
+  WriteUnaligned16 ((UINT16 *)(Cursor + 2), HTONS (ClientIdLength));
+  Cursor += 4;
+  CopyMem (Cursor, mTestClientDuid, MIN ((UINTN)ClientIdLength, sizeof (mTestClientDuid)));
+  Cursor += ClientIdLength;
 
   //
   // Server Identifier.
@@ -2105,6 +2116,18 @@ Dhcp6TestBuildAdvertise (
   WriteUnaligned32 ((UINT32 *)(Cursor + 24), HTONL (400));
 
   return Packet;
+}
+
+//
+// Build an Advertise message for TEST_SOLICIT_XID with the fixture client
+// DUID, a Server ID of ServerIdLength octets and one IA Address.
+//
+static EFI_DHCP6_PACKET *
+Dhcp6TestBuildAdvertise (
+  UINT16  ServerIdLength
+  )
+{
+  return Dhcp6TestBuildAdvertiseEx ((UINT16)sizeof (mTestClientDuid), ServerIdLength);
 }
 
 //
@@ -2154,12 +2177,14 @@ Dhcp6TestAppendRawOption (
 
 //
 // On Dhcp6RcvdAdvertise, optionally replace the received advertisement with
-// a valid one whose transaction ID is RcvdReplacementXid, and return
+// RcvdReplacementPacket, or with a valid one whose transaction ID is
+// RcvdReplacementXid, record the replacement in RcvdReplacement, and return
 // RcvdStatus (EFI_SUCCESS by default, which accepts the advertisement). On
 // Dhcp6SelectAdvertise, optionally replace the selected advertisement with
 // one whose Server ID is invalid and/or whose transaction ID is
 // ReplacementXid, and return SelectStatus. On Dhcp6SendRequest, return
-// SendRequestStatus.
+// SendRequestStatus. On Dhcp6RcvdReply, optionally replace the received
+// Reply with ReplyReplacement and return EFI_SUCCESS.
 //
 // When a callback replaces the packet, Dhcp6CallbackUser() frees the
 // original, and the caller's packet pointer is updated to the replacement.
@@ -2182,7 +2207,14 @@ Dhcp6TestCallback (
   TestContext = (DHCP6_TEST_CALLBACK_CONTEXT *)Context;
   if (Dhcp6Event == Dhcp6RcvdAdvertise) {
     TestContext->RcvdCount++;
-    if ((TestContext->RcvdReplacementXid != 0) && (NewPacket != NULL)) {
+    if ((TestContext->RcvdReplacementPacket != NULL) && (NewPacket != NULL)) {
+      //
+      // The driver takes ownership of the replacement packet.
+      //
+      *NewPacket                         = TestContext->RcvdReplacementPacket;
+      TestContext->RcvdReplacement       = TestContext->RcvdReplacementPacket;
+      TestContext->RcvdReplacementPacket = NULL;
+    } else if ((TestContext->RcvdReplacementXid != 0) && (NewPacket != NULL)) {
       *NewPacket = Dhcp6TestBuildAdvertise (10);
       if (*NewPacket != NULL) {
         (*NewPacket)->Dhcp6.Header.TransactionId = TestContext->RcvdReplacementXid;
@@ -2217,6 +2249,19 @@ Dhcp6TestCallback (
 
   if (Dhcp6Event == Dhcp6SendRequest) {
     return TestContext->SendRequestStatus;
+  }
+
+  if (Dhcp6Event == Dhcp6RcvdReply) {
+    TestContext->RcvdReplyCount++;
+    if ((TestContext->ReplyReplacement != NULL) && (NewPacket != NULL)) {
+      //
+      // The driver takes ownership of the replacement packet.
+      //
+      *NewPacket                    = TestContext->ReplyReplacement;
+      TestContext->ReplyReplacement = NULL;
+    }
+
+    return EFI_SUCCESS;
   }
 
   return EFI_SUCCESS;
@@ -2296,6 +2341,18 @@ protected:
     // Frees the retry list, the cached advertisement and the unicast address.
     //
     Dhcp6CleanupSession (&Instance, EFI_ABORTED);
+    if (CallbackContext.ReplyReplacement != NULL) {
+      FreePool (CallbackContext.ReplyReplacement);
+    }
+
+    if (CallbackContext.RcvdReplacementPacket != NULL) {
+      FreePool (CallbackContext.RcvdReplacementPacket);
+    }
+
+    if (CallbackContext.SelectReplacement != NULL) {
+      FreePool (CallbackContext.SelectReplacement);
+    }
+
     FreePool (Instance.IaCb.Ia);
     FreePool (Service.ClientId);
     gRT              = SavedRuntimeServices;
@@ -3278,4 +3335,603 @@ TEST_F (Dhcp6PacketOwnershipTest, RapidCommitReplyReplacementReturned) {
   EXPECT_EQ (CallbackContext.RcvdCount, (UINTN)1);
   EXPECT_EQ (Instance.IaCb.Ia->State, Dhcp6Bound);
   EXPECT_TRUE (IsListEmpty (&Instance.TxList));
+}
+
+////////////////////////////////////////////////////////////////////////
+// Client Identifier validation (RFC 8415 Sections 16.3 and 16.10)
+////////////////////////////////////////////////////////////////////////
+
+//
+// Change the message type of Packet to Reply and return Packet.
+//
+static EFI_DHCP6_PACKET *
+Dhcp6TestToReply (
+  EFI_DHCP6_PACKET  *Packet
+  )
+{
+  if (Packet != NULL) {
+    Packet->Dhcp6.Header.MessageType = Dhcp6MsgReply;
+  }
+
+  return Packet;
+}
+
+//
+// The Advertise selection fixture, with the instance registered on the
+// service so that Dhcp6ReceivePacket() dispatches to it.
+//
+class Dhcp6ReceivePacketTest : public Dhcp6AdvertiseSelectTest {
+protected:
+  virtual void
+  SetUp (
+    )
+  {
+    Dhcp6AdvertiseSelectTest::SetUp ();
+    InitializeListHead (&Service.Child);
+    InsertTailList (&Service.Child, &Instance.Link);
+  }
+
+  virtual void
+  TearDown (
+    )
+  {
+    RemoveEntryList (&Instance.Link);
+    Dhcp6AdvertiseSelectTest::TearDown ();
+  }
+
+  VOID
+  Receive (
+    EFI_DHCP6_PACKET  *Packet
+    )
+  {
+    NET_BUF        *Wrap;
+    UDP_END_POINT  EndPoint;
+
+    ZeroMem (&EndPoint, sizeof (EndPoint));
+    Wrap = Dhcp6TestWrapPacket (Packet);
+    ASSERT_NE (Wrap, (NET_BUF *)NULL);
+    Dhcp6ReceivePacket (Wrap, &EndPoint, EFI_SUCCESS, &Service);
+  }
+};
+
+//
+// Turn the Client ID option, the first option built by
+// Dhcp6TestBuildAdvertiseEx(), into an unknown option. An unknown option is
+// ignored (RFC 8415 Section 16), so the packet has no Client ID and every
+// other offset stays the same.
+//
+static EFI_DHCP6_PACKET *
+Dhcp6TestRemoveClientId (
+  EFI_DHCP6_PACKET  *Packet
+  )
+{
+  if (Packet != NULL) {
+    WriteUnaligned16 ((UINT16 *)Packet->Dhcp6.Option, HTONS (0x7FFF));
+  }
+
+  return Packet;
+}
+
+//
+// Change the last octet of the Client ID DUID built by
+// Dhcp6TestBuildAdvertise(), which gives a different DUID of the same length.
+//
+static EFI_DHCP6_PACKET *
+Dhcp6TestChangeClientId (
+  EFI_DHCP6_PACKET  *Packet
+  )
+{
+  UINT8  *Last;
+
+  if (Packet != NULL) {
+    Last  = &Packet->Dhcp6.Option[4 + sizeof (mTestClientDuid) - 1];
+    *Last = (UINT8)(*Last ^ 0xFF);
+  }
+
+  return Packet;
+}
+
+class Dhcp6IsValidClientIdTest : public ::testing::Test {
+public:
+  EFI_DHCP6_DUID *ClientId = NULL;
+
+protected:
+  virtual void
+  SetUp (
+    )
+  {
+    ClientId = (EFI_DHCP6_DUID *)AllocateZeroPool (sizeof (EFI_DHCP6_DUID) + sizeof (mTestClientDuid));
+    ASSERT_NE (ClientId, (EFI_DHCP6_DUID *)NULL);
+    ClientId->Length = (UINT16)sizeof (mTestClientDuid);
+    CopyMem (ClientId->Duid, mTestClientDuid, sizeof (mTestClientDuid));
+  }
+
+  virtual void
+  TearDown (
+    )
+  {
+    FreePool (ClientId);
+  }
+
+  //
+  // Build a packet whose only option is a Client ID option of option-len
+  // Len. The data starts with the client DUID. Octets past it are zero. The
+  // buffer ends exactly at the end of the option, so that AddressSanitizer
+  // reports a read past the option data. Free it with free().
+  //
+  EFI_DHCP6_PACKET *
+  BuildClientIdPacket (
+    UINT16  Code,
+    UINT16  Len
+    )
+  {
+    UINT8  Raw[4 + sizeof (mTestClientDuid) + 1];
+
+    if ((UINTN)Len > sizeof (Raw) - 4) {
+      return NULL;
+    }
+
+    ZeroMem (Raw, sizeof (Raw));
+    WriteUnaligned16 ((UINT16 *)Raw, HTONS (Code));
+    WriteUnaligned16 ((UINT16 *)(Raw + 2), HTONS (Len));
+    CopyMem (Raw + 4, mTestClientDuid, MIN ((UINTN)Len, sizeof (mTestClientDuid)));
+    return Dhcp6TestExactPacket (Raw, 4 + (UINT32)Len);
+  }
+};
+
+// Test Description:
+// A Client ID option that holds exactly the client DUID is valid.
+TEST_F (Dhcp6IsValidClientIdTest, MatchExpectTrue) {
+  EFI_DHCP6_PACKET  *Packet;
+
+  Packet = BuildClientIdPacket (Dhcp6OptClientId, (UINT16)sizeof (mTestClientDuid));
+  ASSERT_NE (Packet, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_TRUE (Dhcp6IsValidClientId (Packet, ClientId));
+  free (Packet);
+}
+
+// Test Description:
+// A packet without a Client ID option is invalid (RFC 8415 Section 16.3).
+TEST_F (Dhcp6IsValidClientIdTest, MissingExpectFalse) {
+  EFI_DHCP6_PACKET  *Packet;
+
+  Packet = BuildClientIdPacket (0x7FFF, (UINT16)sizeof (mTestClientDuid));
+  ASSERT_NE (Packet, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_FALSE (Dhcp6IsValidClientId (Packet, ClientId));
+  free (Packet);
+}
+
+// Test Description:
+// A Client ID option one octet shorter than the client DUID, at the end of
+// the packet, is rejected by its length. The DUID comparison must not read
+// past the end of the option (AddressSanitizer).
+TEST_F (Dhcp6IsValidClientIdTest, ShorterLengthExpectFalse) {
+  EFI_DHCP6_PACKET  *Packet;
+
+  Packet = BuildClientIdPacket (Dhcp6OptClientId, (UINT16)(sizeof (mTestClientDuid) - 1));
+  ASSERT_NE (Packet, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_FALSE (Dhcp6IsValidClientId (Packet, ClientId));
+  free (Packet);
+}
+
+// Test Description:
+// A Client ID option one octet longer than the client DUID, which starts
+// with the client DUID, is a different DUID.
+TEST_F (Dhcp6IsValidClientIdTest, LongerSamePrefixExpectFalse) {
+  EFI_DHCP6_PACKET  *Packet;
+
+  Packet = BuildClientIdPacket (Dhcp6OptClientId, (UINT16)(sizeof (mTestClientDuid) + 1));
+  ASSERT_NE (Packet, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_FALSE (Dhcp6IsValidClientId (Packet, ClientId));
+  free (Packet);
+}
+
+// Test Description:
+// A Client ID option of the same length that holds a different DUID is
+// invalid (RFC 8415 Section 16.3).
+TEST_F (Dhcp6IsValidClientIdTest, SameLengthDifferentDuidExpectFalse) {
+  EFI_DHCP6_PACKET  *Packet;
+
+  Packet = BuildClientIdPacket (Dhcp6OptClientId, (UINT16)sizeof (mTestClientDuid));
+  ASSERT_NE (Packet, (EFI_DHCP6_PACKET *)NULL);
+  Dhcp6TestChangeClientId (Packet);
+  EXPECT_FALSE (Dhcp6IsValidClientId (Packet, ClientId));
+  free (Packet);
+}
+
+// Test Description:
+// A packet whose Length does not fit in its buffer, as a callback may
+// supply, is invalid.
+TEST_F (Dhcp6IsValidClientIdTest, LengthExceedsSizeExpectFalse) {
+  EFI_DHCP6_PACKET  *Packet;
+
+  Packet = BuildClientIdPacket (Dhcp6OptClientId, (UINT16)sizeof (mTestClientDuid));
+  ASSERT_NE (Packet, (EFI_DHCP6_PACKET *)NULL);
+  Packet->Length = Packet->Size;
+  EXPECT_FALSE (Dhcp6IsValidClientId (Packet, ClientId));
+  free (Packet);
+}
+
+// Test Description:
+// NULL parameters are rejected.
+TEST_F (Dhcp6IsValidClientIdTest, NullParametersExpectFalse) {
+  EFI_DHCP6_PACKET  *Packet;
+
+  Packet = BuildClientIdPacket (Dhcp6OptClientId, (UINT16)sizeof (mTestClientDuid));
+  ASSERT_NE (Packet, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_FALSE (Dhcp6IsValidClientId (NULL, ClientId));
+  EXPECT_FALSE (Dhcp6IsValidClientId (Packet, NULL));
+  free (Packet);
+}
+
+//
+// The Dhcp6SelectAdvertise callback replaces the advertisement with
+// Replacement, which RFC 8415 Section 16.3 says the client must discard.
+// Expect it to be discarded before the Ia is updated and the Solicit is
+// dequeued (review 261223, comment 1). Then check that the Solicit is still
+// active and a valid advertisement advances the client to Dhcp6Requesting.
+//
+static VOID
+Dhcp6TestExpectSelectReplacementRejected (
+  DHCP6_INSTANCE               *Instance,
+  DHCP6_TX_CB                  *SolicitTxCb,
+  DHCP6_TEST_CALLBACK_CONTEXT  *CallbackContext,
+  EFI_DHCP6_PACKET             *Replacement
+  )
+{
+  EFI_DHCP6_PACKET  *Advertise;
+  EFI_DHCP6_IA      *OldIa;
+  DHCP6_TX_CB       *TxCb;
+
+  ASSERT_NE (Replacement, (EFI_DHCP6_PACKET *)NULL);
+  CallbackContext->SelectReplacement = Replacement;
+  OldIa                              = Instance->IaCb.Ia;
+
+  Advertise = Dhcp6TestBuildAdvertise (10);
+  ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (Instance, &Advertise), EFI_NOT_READY);
+  FreePool (Advertise);
+
+  EXPECT_EQ (CallbackContext->SelectCount, (UINTN)1);
+  EXPECT_EQ (CallbackContext->SelectReplacement, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Instance->AdSelect, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Instance->IaCb.Ia, OldIa);
+  EXPECT_EQ (Instance->IaCb.Ia->State, Dhcp6Selecting);
+  ASSERT_FALSE (IsListEmpty (&Instance->TxList));
+  TxCb = NET_LIST_USER_STRUCT (Instance->TxList.ForwardLink, DHCP6_TX_CB, Link);
+  EXPECT_EQ (TxCb, SolicitTxCb);
+  EXPECT_EQ (TxCb->Link.ForwardLink, &Instance->TxList);
+
+  Advertise = Dhcp6TestBuildAdvertise (10);
+  ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (Instance, &Advertise), EFI_SUCCESS);
+  FreePool (Advertise);
+
+  EXPECT_EQ (CallbackContext->SelectCount, (UINTN)2);
+  EXPECT_EQ (Instance->IaCb.Ia->State, Dhcp6Requesting);
+  ASSERT_FALSE (IsListEmpty (&Instance->TxList));
+  TxCb = NET_LIST_USER_STRUCT (Instance->TxList.ForwardLink, DHCP6_TX_CB, Link);
+  EXPECT_EQ (TxCb->TxPacket->Dhcp6.Header.MessageType, (UINT32)Dhcp6MsgRequest);
+  EXPECT_EQ (TxCb->Link.ForwardLink, &Instance->TxList);
+}
+
+// Test Description:
+// A Dhcp6SelectAdvertise replacement without a Client ID is discarded.
+TEST_F (Dhcp6AdvertiseSelectTest, SelectReplacementClientIdMissingRejected) {
+  Dhcp6TestExpectSelectReplacementRejected (
+    &Instance,
+    SolicitTxCb,
+    &CallbackContext,
+    Dhcp6TestRemoveClientId (Dhcp6TestBuildAdvertise (10))
+    );
+}
+
+// Test Description:
+// A Dhcp6SelectAdvertise replacement whose Client ID is one octet shorter
+// than the client DUID is discarded.
+TEST_F (Dhcp6AdvertiseSelectTest, SelectReplacementClientIdLengthRejected) {
+  Dhcp6TestExpectSelectReplacementRejected (
+    &Instance,
+    SolicitTxCb,
+    &CallbackContext,
+    Dhcp6TestBuildAdvertiseEx ((UINT16)(sizeof (mTestClientDuid) - 1), 10)
+    );
+}
+
+// Test Description:
+// A Dhcp6SelectAdvertise replacement whose Client ID holds a different DUID
+// of the same length is discarded.
+TEST_F (Dhcp6AdvertiseSelectTest, SelectReplacementClientIdDifferentDuidRejected) {
+  Dhcp6TestExpectSelectReplacementRejected (
+    &Instance,
+    SolicitTxCb,
+    &CallbackContext,
+    Dhcp6TestChangeClientId (Dhcp6TestBuildAdvertise (10))
+    );
+}
+
+// Test Description:
+// The Dhcp6RcvdAdvertise callback replaces the received advertisement with
+// one without a Client ID and accepts it. The cached advertisement is
+// discarded at selection, the Solicit stays active, and a later valid
+// advertisement advances the client to Dhcp6Requesting.
+TEST_F (Dhcp6AdvertiseSelectTest, RcvdReplacementClientIdMissingRejected) {
+  EFI_DHCP6_PACKET  *Advertise;
+  DHCP6_TX_CB       *TxCb;
+
+  CallbackContext.RcvdReplacementPacket = Dhcp6TestRemoveClientId (Dhcp6TestBuildAdvertise (10));
+  ASSERT_NE (CallbackContext.RcvdReplacementPacket, (EFI_DHCP6_PACKET *)NULL);
+  Advertise = Dhcp6TestBuildAdvertise (10);
+  ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, &Advertise), EFI_NOT_READY);
+  EXPECT_EQ (Advertise, CallbackContext.RcvdReplacement);
+  FreePool (Advertise);
+
+  EXPECT_EQ (CallbackContext.RcvdCount, (UINTN)1);
+  EXPECT_EQ (CallbackContext.SelectCount, (UINTN)1);
+  EXPECT_EQ (Instance.AdSelect, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Instance.IaCb.Ia->State, Dhcp6Selecting);
+  ASSERT_EQ (OnlyTxCb (), SolicitTxCb);
+
+  Advertise = Dhcp6TestBuildAdvertise (10);
+  ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, &Advertise), EFI_SUCCESS);
+  FreePool (Advertise);
+
+  EXPECT_EQ (Instance.IaCb.Ia->State, Dhcp6Requesting);
+  TxCb = OnlyTxCb ();
+  ASSERT_NE (TxCb, (DHCP6_TX_CB *)NULL);
+  EXPECT_EQ (TxCb->TxPacket->Dhcp6.Header.MessageType, (UINT32)Dhcp6MsgRequest);
+}
+
+// Test Description:
+// A received Advertise without a Client ID, or whose Client ID holds a
+// different DUID, is dropped by Dhcp6HandleStateful() before any callback.
+// A later valid Advertise is still handled.
+TEST_F (Dhcp6ReceivePacketTest, ReceivedAdvertiseClientIdInvalidDropped) {
+  EFI_DHCP6_PACKET  *Advertise;
+
+  CallbackContext.RcvdStatus = EFI_NOT_READY;
+
+  Advertise = Dhcp6TestRemoveClientId (Dhcp6TestBuildAdvertise (10));
+  ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
+  Receive (Advertise);
+  FreePool (Advertise);
+
+  Advertise = Dhcp6TestChangeClientId (Dhcp6TestBuildAdvertise (10));
+  ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
+  Receive (Advertise);
+  FreePool (Advertise);
+
+  EXPECT_EQ (CallbackContext.RcvdCount, (UINTN)0);
+  EXPECT_EQ (Instance.AdSelect, (EFI_DHCP6_PACKET *)NULL);
+
+  Advertise = Dhcp6TestBuildAdvertise (10);
+  ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
+  Receive (Advertise);
+  FreePool (Advertise);
+
+  EXPECT_EQ (CallbackContext.RcvdCount, (UINTN)1);
+  EXPECT_NE (Instance.AdSelect, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Instance.IaCb.Ia->State, Dhcp6Selecting);
+  EXPECT_EQ (OnlyTxCb (), SolicitTxCb);
+}
+
+// Test Description:
+// When the timer selects a cached advertisement whose Client ID holds a
+// different DUID, it is discarded and the Solicit is retransmitted.
+TEST_F (Dhcp6AdvertiseSelectTest, TimerSelectClientIdMismatchRetransmitsSolicit) {
+  Instance.AdSelect = Dhcp6TestChangeClientId (Dhcp6TestBuildAdvertise (10));
+  ASSERT_NE (Instance.AdSelect, (EFI_DHCP6_PACKET *)NULL);
+  SolicitTxCb->TickTime = SolicitTxCb->RetryExp;
+
+  Dhcp6OnTimerTick (NULL, &Instance);
+
+  EXPECT_EQ (CallbackContext.SelectCount, (UINTN)1);
+  EXPECT_EQ (Instance.AdSelect, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Instance.AdPref, 0xFF);
+  EXPECT_EQ (Instance.IaCb.Ia->State, Dhcp6Selecting);
+  ASSERT_EQ (OnlyTxCb (), SolicitTxCb);
+  EXPECT_EQ (SolicitTxCb->RetryCnt, (UINT32)1);
+  EXPECT_TRUE (SolicitTxCb->SolicitRetry);
+}
+
+//
+// The Dhcp6RcvdReply callback replaces the Reply to a Request with
+// Replacement, which RFC 8415 Section 16.10 says the client must discard.
+// Expect the Reply to be ignored: the client stays in Dhcp6Requesting and the
+// Request stays queued for retransmission. Then a valid Reply binds.
+//
+class Dhcp6ReplyReplacementTest : public Dhcp6ReceivePacketTest {
+protected:
+  virtual void
+  SetUp (
+    )
+  {
+    Dhcp6ReceivePacketTest::SetUp ();
+    SolicitTxCb->TxPacket->Dhcp6.Header.MessageType = Dhcp6MsgRequest;
+    Instance.IaCb.Ia->State                         = Dhcp6Requesting;
+  }
+
+  VOID
+  ExpectRejected (
+    EFI_DHCP6_PACKET  *Replacement
+    )
+  {
+    EFI_DHCP6_PACKET  *Reply;
+
+    ASSERT_NE (Replacement, (EFI_DHCP6_PACKET *)NULL);
+    CallbackContext.ReplyReplacement = Dhcp6TestToReply (Replacement);
+
+    Reply = Dhcp6TestToReply (Dhcp6TestBuildAdvertise (10));
+    ASSERT_NE (Reply, (EFI_DHCP6_PACKET *)NULL);
+    Receive (Reply);
+    FreePool (Reply);
+
+    EXPECT_EQ (CallbackContext.RcvdReplyCount, (UINTN)1);
+    EXPECT_EQ (CallbackContext.ReplyReplacement, (EFI_DHCP6_PACKET *)NULL);
+    EXPECT_EQ (Instance.IaCb.Ia->State, Dhcp6Requesting);
+    EXPECT_EQ (Instance.IaCb.Ia->ReplyPacket, (EFI_DHCP6_PACKET *)NULL);
+    ASSERT_EQ (OnlyTxCb (), SolicitTxCb);
+    EXPECT_EQ (SolicitTxCb->TxPacket->Dhcp6.Header.MessageType, (UINT32)Dhcp6MsgRequest);
+
+    Reply = Dhcp6TestToReply (Dhcp6TestBuildAdvertise (10));
+    ASSERT_NE (Reply, (EFI_DHCP6_PACKET *)NULL);
+    Receive (Reply);
+    FreePool (Reply);
+
+    EXPECT_EQ (CallbackContext.RcvdReplyCount, (UINTN)2);
+    EXPECT_EQ (Instance.IaCb.Ia->State, Dhcp6Bound);
+    EXPECT_TRUE (IsListEmpty (&Instance.TxList));
+  }
+};
+
+// Test Description:
+// A Dhcp6RcvdReply replacement without a Client ID is ignored.
+TEST_F (Dhcp6ReplyReplacementTest, ClientIdMissingIgnored) {
+  ExpectRejected (Dhcp6TestRemoveClientId (Dhcp6TestBuildAdvertise (10)));
+}
+
+// Test Description:
+// A Dhcp6RcvdReply replacement whose Client ID holds a different DUID is
+// ignored.
+TEST_F (Dhcp6ReplyReplacementTest, ClientIdDifferentDuidIgnored) {
+  ExpectRejected (Dhcp6TestChangeClientId (Dhcp6TestBuildAdvertise (10)));
+}
+
+// Test Description:
+// A Dhcp6RcvdReply replacement whose Server ID is below the DUID minimum is
+// ignored.
+TEST_F (Dhcp6ReplyReplacementTest, ServerIdInvalidIgnored) {
+  ExpectRejected (Dhcp6TestBuildAdvertise (2));
+}
+
+// Test Description:
+// A Dhcp6RcvdReply replacement with another transaction ID is ignored. The
+// Request is not dequeued by the replacement's transaction ID, so the
+// session does not end.
+TEST_F (Dhcp6ReplyReplacementTest, OtherXidIgnored) {
+  EFI_DHCP6_PACKET  *Replacement;
+
+  Replacement = Dhcp6TestBuildAdvertise (10);
+  ASSERT_NE (Replacement, (EFI_DHCP6_PACKET *)NULL);
+  Replacement->Dhcp6.Header.TransactionId = TEST_SOLICIT_XID + 1;
+  ExpectRejected (Replacement);
+}
+
+//
+// Information-request exchange: Reply validation against the Client
+// Identifier sent in the request (RFC 8415 Section 16.10, review 261223,
+// comment 3).
+//
+static
+EFI_STATUS
+EFIAPI
+Dhcp6TestInfoReplyCallback (
+  IN EFI_DHCP6_PROTOCOL  *This,
+  IN VOID                *Context,
+  IN EFI_DHCP6_PACKET    *Packet
+  )
+{
+  (*(UINTN *)Context)++;
+
+  //
+  // Keep the Information-request active, so the test can check that it is
+  // still queued.
+  //
+  return EFI_NOT_READY;
+}
+
+class Dhcp6HandleStatelessTest : public Dhcp6ReceivePacketTest {
+public:
+  DHCP6_INF_CB *InfCb  = NULL;
+  UINTN InfoReplyCount = 0;
+
+protected:
+  virtual void
+  SetUp (
+    )
+  {
+    Dhcp6ReceivePacketTest::SetUp ();
+
+    //
+    // The outstanding Information-request, as Dhcp6StartInfoRequest leaves it.
+    //
+    SolicitTxCb->TxPacket->Dhcp6.Header.MessageType = Dhcp6MsgInfoRequest;
+    InfCb                                           = (DHCP6_INF_CB *)AllocateZeroPool (sizeof (DHCP6_INF_CB));
+    ASSERT_NE (InfCb, (DHCP6_INF_CB *)NULL);
+    InfCb->Xid             = TEST_SOLICIT_XID;
+    InfCb->ReplyCallback   = Dhcp6TestInfoReplyCallback;
+    InfCb->CallbackContext = &InfoReplyCount;
+    InsertTailList (&Instance.InfList, &InfCb->Link);
+  }
+
+  virtual void
+  TearDown (
+    )
+  {
+    Dhcp6CleanupRetry (&Instance, DHCP6_PACKET_STATELESS);
+    Dhcp6ReceivePacketTest::TearDown ();
+  }
+
+  //
+  // Receive Reply for an Information-request sent with or without the
+  // Client ID. Expect ReplyCallback to be called only if Accepted. In both
+  // cases the Information-request stays queued.
+  //
+  VOID
+  ExpectReply (
+    BOOLEAN           SendClientId,
+    EFI_DHCP6_PACKET  *Reply,
+    BOOLEAN           Accepted
+    )
+  {
+    ASSERT_NE (Reply, (EFI_DHCP6_PACKET *)NULL);
+    InfCb->SendClientId = SendClientId;
+    Receive (Dhcp6TestToReply (Reply));
+    FreePool (Reply);
+
+    EXPECT_EQ (InfoReplyCount, Accepted ? (UINTN)1 : (UINTN)0);
+    ASSERT_FALSE (IsListEmpty (&Instance.InfList));
+    EXPECT_EQ (NET_LIST_HEAD (&Instance.InfList, DHCP6_INF_CB, Link), InfCb);
+    EXPECT_EQ (OnlyTxCb (), SolicitTxCb);
+  }
+};
+
+// Test Description:
+// The request carried the Client ID and the Reply echoes it: accepted.
+TEST_F (Dhcp6HandleStatelessTest, SentAndMatchingAccepted) {
+  ExpectReply (TRUE, Dhcp6TestBuildAdvertise (10), TRUE);
+}
+
+// Test Description:
+// The request carried the Client ID and the Reply has none: dropped.
+TEST_F (Dhcp6HandleStatelessTest, SentAndMissingDropped) {
+  ExpectReply (TRUE, Dhcp6TestRemoveClientId (Dhcp6TestBuildAdvertise (10)), FALSE);
+}
+
+// Test Description:
+// The request carried the Client ID and the Reply's Client ID is one octet
+// shorter: dropped.
+TEST_F (Dhcp6HandleStatelessTest, SentAndLengthMismatchDropped) {
+  ExpectReply (TRUE, Dhcp6TestBuildAdvertiseEx ((UINT16)(sizeof (mTestClientDuid) - 1), 10), FALSE);
+}
+
+// Test Description:
+// The request carried the Client ID and the Reply holds another DUID of the
+// same length: dropped.
+TEST_F (Dhcp6HandleStatelessTest, SentAndDifferentDuidDropped) {
+  ExpectReply (TRUE, Dhcp6TestChangeClientId (Dhcp6TestBuildAdvertise (10)), FALSE);
+}
+
+// Test Description:
+// The request did not carry the Client ID and the Reply has none: accepted.
+TEST_F (Dhcp6HandleStatelessTest, NotSentAndAbsentAccepted) {
+  ExpectReply (FALSE, Dhcp6TestRemoveClientId (Dhcp6TestBuildAdvertise (10)), TRUE);
+}
+
+// Test Description:
+// The request did not carry the Client ID but the Reply has one: dropped.
+TEST_F (Dhcp6HandleStatelessTest, NotSentAndPresentDropped) {
+  ExpectReply (FALSE, Dhcp6TestBuildAdvertise (10), FALSE);
 }
