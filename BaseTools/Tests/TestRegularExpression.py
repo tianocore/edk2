@@ -5,10 +5,20 @@
 # SPDX-License-Identifier: BSD-2-Clause-Patent
 
 import unittest
+from unittest import mock
 from Common.DataType import TAB_VOID
 from Common.Expression import ValueExpression, ValueExpressionEx
 from Common.Misc import RemoveCComments
 from Workspace.BuildClassObject import ArrayIndex
+
+
+class TestValueExpression(unittest.TestCase):
+    def test_simple_byte_array_skips_tokenizer(self):
+        value = '{ 0X01, 0xaB,0xff }'
+
+        with mock.patch.object(ValueExpression, '_GetToken') as get_token:
+            self.assertEqual(value, ValueExpression(value)(True))
+        get_token.assert_not_called()
 
 
 class TestValueExpressionEx(unittest.TestCase):
