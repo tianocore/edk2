@@ -103,8 +103,11 @@ typedef struct {
   @param List          A list to hold all pairs of <Type, NumberOfPages>.
   @param Type          Memory type.
   @param NumberOfPages Number of pages.
+
+  @retval EFI_SUCCESS           The length was added successfully.
+  @retval EFI_OUT_OF_RESOURCES  The memory length entry could not be allocated.
 **/
-VOID
+EFI_STATUS
 AddMemoryLength (
   LIST_ENTRY  *List,
   UINT32      Type,
@@ -136,7 +139,7 @@ AddMemoryLength (
     //
     NewEntry = AllocatePool (sizeof (*NewEntry));
     if (NewEntry == NULL) {
-      return;
+      return EFI_OUT_OF_RESOURCES;
     }
 
     NewEntry->Type          = Type;
@@ -145,6 +148,7 @@ AddMemoryLength (
   }
 
   NewEntry->NumberOfPages += NumberOfPages;
+  return EFI_SUCCESS;
 }
 
 /** Parse Memory Descriptors
@@ -153,9 +157,12 @@ AddMemoryLength (
 @param[in]  Size          Size of the Descriptors array.
 @param[in]  ItemSize      Size of a Memory Descriptor.
 @param[in]  Sfo           Whether 'Standard Format Output' should be used.
+
+@retval EFI_SUCCESS           The memory map and summary were printed.
+@retval EFI_OUT_OF_RESOURCES  The OEM/OS summary could not be completed.
 **/
 STATIC
-SHELL_STATUS
+EFI_STATUS
 ParseMemoryDescriptors (
   IN  EFI_MEMORY_DESCRIPTOR  *Descriptors,
   IN  UINTN                  Size,
@@ -172,7 +179,9 @@ ParseMemoryDescriptors (
   LIST_ENTRY              MemoryList;
   LIST_ENTRY              *Link;
   MEMORY_LENGTH_ENTRY     *Entry;
+  EFI_STATUS              Status;
 
+  Status = EFI_SUCCESS;
   InitializeListHead (&MemoryList);
 
   TotalPages = 0;
@@ -222,14 +231,21 @@ ParseMemoryDescriptors (
           Walker->NumberOfPages,
           Walker->Attribute
           );
+
+        if (!EFI_ERROR (Status)) {
+          Status = AddMemoryLength (&MemoryList, Walker->Type, Walker->NumberOfPages);
+        }
       }
 
       TotalPages += Walker->NumberOfPages;
-      AddMemoryLength (&MemoryList, Walker->Type, Walker->NumberOfPages);
     }
   }
 
-  TotalPagesSize = MultU64x64 (SIZE_4KB, TotalPages);
+  if (EFI_ERROR (Status)) {
+    goto Cleanup;
+  }
+
+  TotalPagesSize = EFI_PAGES_TO_SIZE (TotalPages);
   for (Index = EfiReservedMemoryType; Index < EfiMaxMemoryType; Index++) {
     MemoryPageCount[Index].PagesSize = MultU64x64 (SIZE_4KB, MemoryPageCount[Index].Pages);
   }
@@ -283,14 +299,14 @@ ParseMemoryDescriptors (
         gShellDebug1HiiHandle,
         Entry->Type,
         Entry->NumberOfPages,
-        MultU64x64 (SIZE_4KB, Entry->NumberOfPages)
+        EFI_PAGES_TO_SIZE (Entry->NumberOfPages)
         );
     }
 
     ShellPrintHiiDefaultEx (
       STRING_TOKEN (STR_MEMMAP_LIST_SUMM2),
       gShellDebug1HiiHandle,
-      DivU64x32 (MultU64x64 (SIZE_4KB, TotalPages), SIZE_1MB),
+      DivU64x32 (TotalPagesSize, SIZE_1MB),
       TotalPagesSize
       );
   } else {
@@ -320,13 +336,14 @@ ParseMemoryDescriptors (
   //
   // Free the memory list.
   //
+Cleanup:
   for (Link = GetFirstNode (&MemoryList); !IsNull (&MemoryList, Link); ) {
     Entry = BASE_CR (Link, MEMORY_LENGTH_ENTRY, Link);
     Link  = RemoveEntryList (Link);
     FreePool (Entry);
   }
 
-  return SHELL_SUCCESS;
+  return Status;
 }
 
 /** Main function of the 'MemMap' command.
@@ -383,7 +400,11 @@ MainCmdMemMap (
       ShellPrintHiiDefaultEx (STRING_TOKEN (STR_GEN_SFO_HEADER), gShellDebug1HiiHandle, L"memmap");
     }
 
-    ParseMemoryDescriptors (Descriptors, Size, ItemSize, Sfo);
+    Status = ParseMemoryDescriptors (Descriptors, Size, ItemSize, Sfo);
+    if (Status == EFI_OUT_OF_RESOURCES) {
+      ShellStatus = SHELL_OUT_OF_RESOURCES;
+      ShellPrintHiiDefaultEx (STRING_TOKEN (STR_GEN_OUT_MEM), gShellDebug1HiiHandle, L"memmap");
+    }
   }
 
   if (Descriptors != NULL) {
