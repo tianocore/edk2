@@ -115,12 +115,18 @@ Dhcp6GetValidatedServerId (
 /**
   Handle with the Dhcp6 advertisement message.
 
-  @param[in]  Instance        The pointer to the Dhcp6 instance.
-  @param[in]  Packet          The pointer to the Dhcp6 advertisement message.
+  @param[in]      Instance        The pointer to the Dhcp6 instance.
+  @param[in, out] PacketPtr       On input, the pointer to the received Dhcp6
+                                  advertisement message. On output, the pointer
+                                  to the current packet, which the
+                                  Dhcp6RcvdAdvertise or Dhcp6RcvdReply callback
+                                  may have replaced. The caller owns this
+                                  packet and must free it.
 
   @retval EFI_SUCCESS           Processed the advertisement message successfully.
-  @retval EFI_NOT_READY         The selected advertisement message was invalid
-                                and has been discarded.
+  @retval EFI_NOT_READY         The advertisement message was cached, or the
+                                selected advertisement message was invalid and
+                                has been discarded.
   @retval EFI_OUT_OF_RESOURCES  Required system resources could not be allocated.
   @retval EFI_DEVICE_ERROR      An unexpected error.
   @retval Others                Failed to process the advertise message.
@@ -128,6 +134,6 @@ Dhcp6GetValidatedServerId (
 **/
 EFI_STATUS
 Dhcp6HandleAdvertiseMsg (
-  IN DHCP6_INSTANCE    *Instance,
-  IN EFI_DHCP6_PACKET  *Packet
+  IN     DHCP6_INSTANCE    *Instance,
+  IN OUT EFI_DHCP6_PACKET  **PacketPtr
   );
