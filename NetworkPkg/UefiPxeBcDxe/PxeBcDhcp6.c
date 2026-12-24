@@ -2327,6 +2327,7 @@ ON_ERROR:
   @param[in]  Dhcp6             The pointer to the EFI_DHCP6_PROTOCOL
 
   @retval EFI_SUCCESS           The S.A.R.R. process successfully finished.
+  @retval EFI_DEVICE_ERROR      DHCPv6 did not return a bound IA.
   @retval Others                Failed to finish the S.A.R.R. process.
 
 **/
@@ -2344,6 +2345,7 @@ PxeBcDhcp6Sarr (
   UINT8                                     Buffer[PXEBC_DHCP6_OPTION_MAX_SIZE];
   UINT32                                    OptCount;
   EFI_STATUS                                Status;
+  EFI_STATUS                                CleanupStatus;
   EFI_IP6_CONFIG_PROTOCOL                   *Ip6Cfg;
   EFI_STATUS                                TimerStatus;
   EFI_EVENT                                 Timer;
@@ -2479,25 +2481,33 @@ PxeBcDhcp6Sarr (
   //
   Status = Dhcp6->GetModeData (Dhcp6, &Mode, NULL);
   if (EFI_ERROR (Status)) {
-    Dhcp6->Stop (Dhcp6);
-    return Status;
+    goto ON_ERROR;
   }
 
-  ASSERT ((Mode.Ia != NULL) && (Mode.Ia->State == Dhcp6Bound));
-  //
-  // DHCP6 doesn't have an option to specify the router address on the subnet, the only way to get the
-  // router address in IP6 is the router discovery mechanism (the RS and RA, which only be handled when
-  // the IP policy is Automatic). So we just hold the station IP address here and leave the IP policy as
-  // Automatic, until we get the server IP address. This could let IP6 driver finish the router discovery
-  // to find a valid router address.
-  //
-  CopyMem (&Private->TmpStationIp.v6, &Mode.Ia->IaAddress[0].IpAddress, sizeof (EFI_IPv6_ADDRESS));
+  if ((Mode.Ia == NULL) || (Mode.Ia->State != Dhcp6Bound)) {
+    Status = EFI_DEVICE_ERROR;
+  } else {
+    //
+    // Keep the IP policy automatic for router discovery until the boot server
+    // address is known. DHCPv6 does not provide the subnet's router address.
+    //
+    CopyMem (&Private->TmpStationIp.v6, &Mode.Ia->IaAddress[0].IpAddress, sizeof (EFI_IPv6_ADDRESS));
+  }
+
   if (Mode.ClientId != NULL) {
     FreePool (Mode.ClientId);
   }
 
   if (Mode.Ia != NULL) {
+    if (Mode.Ia->ReplyPacket != NULL) {
+      FreePool (Mode.Ia->ReplyPacket);
+    }
+
     FreePool (Mode.Ia);
+  }
+
+  if (EFI_ERROR (Status)) {
+    goto ON_ERROR;
   }
 
   //
@@ -2505,9 +2515,24 @@ PxeBcDhcp6Sarr (
   //
   Status = PxeBcHandleDhcp6Offer (Private);
   if (EFI_ERROR (Status)) {
-    Dhcp6->Stop (Dhcp6);
-    return Status;
+    goto ON_ERROR;
   }
 
   return EFI_SUCCESS;
+
+ON_ERROR:
+  //
+  // Stop retains the configuration. Clear it so Dhcp() can retry.
+  //
+  CleanupStatus = Dhcp6->Stop (Dhcp6);
+  if (EFI_ERROR (CleanupStatus)) {
+    DEBUG ((DEBUG_WARN, "%a: Failed to stop DHCPv6: %r\n", __func__, CleanupStatus));
+  }
+
+  CleanupStatus = Dhcp6->Configure (Dhcp6, NULL);
+  if (EFI_ERROR (CleanupStatus)) {
+    DEBUG ((DEBUG_WARN, "%a: Failed to clear DHCPv6 configuration: %r\n", __func__, CleanupStatus));
+  }
+
+  return Status;
 }
