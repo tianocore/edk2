@@ -226,7 +226,11 @@ protected:
     Dhcp6.ModeStatus                      = EFI_SUCCESS;
     Dhcp6.HasIa                           = TRUE;
     Dhcp6.IaState                         = Dhcp6Bound;
-    Private.DhcpAck.Dhcp6.Packet.Ack.Size = sizeof (EFI_DHCP6_HEADER);
+    // Size is the capacity of the whole EFI_DHCP6_PACKET, including
+    // the header offset before the Dhcp6 payload, not just the
+    // payload length.
+    Private.DhcpAck.Dhcp6.Packet.Ack.Size =
+      OFFSET_OF (EFI_DHCP6_PACKET, Dhcp6) + sizeof (EFI_DHCP6_HEADER);
 
     EXPECT_EQ (PxeBcDhcp6Sarr (&Private, &Dhcp6), EFI_SUCCESS);
     EXPECT_TRUE (Dhcp6.Configured);
