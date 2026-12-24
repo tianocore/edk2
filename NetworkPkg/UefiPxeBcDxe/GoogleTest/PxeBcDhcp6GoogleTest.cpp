@@ -223,9 +223,9 @@ protected:
   ExpectSuccessfulRetry (
     )
   {
-    Dhcp6.ModeStatus                      = EFI_SUCCESS;
-    Dhcp6.HasIa                           = TRUE;
-    Dhcp6.IaState                         = Dhcp6Bound;
+    Dhcp6.ModeStatus = EFI_SUCCESS;
+    Dhcp6.HasIa      = TRUE;
+    Dhcp6.IaState    = Dhcp6Bound;
     // Size is the capacity of the whole EFI_DHCP6_PACKET, including
     // the header offset before the Dhcp6 payload, not just the
     // payload length.
