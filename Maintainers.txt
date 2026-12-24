@@ -104,6 +104,7 @@ F: */RiscV64/
 F: */RiscV/
 M: Sunil V L <sunilvl@oss.qualcomm.com> [vlsunil]
 R: Andrei Warkentin <andyw@imsa.edu> [andreiw]
+R: Tuan Phan <tuan.phan@oss.qualcomm.com> [tphan-qualcomm]
 
 LOONGARCH64
 F: */LoongArch64/
@@ -602,6 +603,7 @@ OvmfPkg: RISC-V Qemu Virt Platform
 F: OvmfPkg/RiscVVirt
 M: Sunil V L <sunilvl@oss.qualcomm.com> [vlsunil]
 R: Andrei Warkentin <andyw@imsa.edu> [andreiw]
+R: Tuan Phan <tuan.phan@oss.qualcomm.com> [tphan-qualcomm]
 
 OvmfPkg: LOONGARCH Qemu Virt Platform
 F: OvmfPkg/LoongArchVirt
