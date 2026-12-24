@@ -568,7 +568,8 @@ ON_EXIT:
   The caller must fill in the Token.Event field in the completion token, and
   this field cannot be NULL. When the receive operation completes, the MNP
   updates the Token.Status and Token.RxData fields and the Token.Event is
-  signaled.
+  signaled. If delivery is temporarily blocked by a lack of resources, the
+  queued token remains pending and Receive() returns EFI_SUCCESS.
 
   @param[in]  This      Pointer to the EFI_MANAGED_NETWORK_PROTOCOL instance.
   @param[in]  Token     Pointer to a token associated with the receive
@@ -584,7 +585,7 @@ ON_EXIT:
                                  * This is NULL.
                                  * Token is NULL.
                                  * Token.Event is NULL
-  @retval EFI_OUT_OF_RESOURCES   The transmit data could not be queued due to a
+  @retval EFI_OUT_OF_RESOURCES   The receive token could not be queued due to a
                                  lack of system resources (usually memory).
   @retval EFI_DEVICE_ERROR       An unexpected system or network error occurred.
                                  The MNP child driver instance has been reset to
@@ -635,7 +636,9 @@ MnpReceive (
     //
     // Try to deliver any buffered packets.
     //
-    Status = MnpInstanceDeliverPacket (Instance);
+    if (EFI_ERROR (MnpInstanceDeliverPacket (Instance))) {
+      DEBUG ((DEBUG_WARN, "MnpReceive: Packet delivery deferred; receive token remains queued.\n"));
+    }
 
     //
     // Dispatch the DPC queued by the NotifyFunction of Token->Event.

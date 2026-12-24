@@ -66,6 +66,7 @@
 
 [Guids]
   gEfiEventBeforeExitBootServicesGuid           ## SOMETIMES_CONSUMES ## Event
+  gSnpNetworkInitializedEventGuid               ## SOMETIMES_PRODUCES ## Event
 
 [Protocols]
   gEfiSimpleNetworkProtocolGuid                 ## BY_START

@@ -195,6 +195,9 @@
   ArmCcaRsiLib|Include/Library/ArmCcaRsiLib.h
 
 [Guids]
+  ## Include/Guid/ReservedMemoryReportingHob.h
+  gEdkiiRmemRecordHobGuid        = { 0x089dcec6, 0x097b, 0x4dbf, { 0x8d, 0xb4, 0x68, 0x23, 0x61, 0xc8, 0x4a, 0x1e }}
+
   ## MdeModule package token space guid
   # Include/Guid/MdeModulePkgTokenSpace.h
   gEfiMdeModulePkgTokenSpaceGuid       = { 0xA1AFF049, 0xFDEB, 0x442a, { 0xB3, 0x20, 0x13, 0xAB, 0x4C, 0xB7, 0x2B, 0xBC }}
@@ -436,6 +439,10 @@
   # {da383315-906b-486f-80db-847f268451e4}
   gNVMeEnableCompleteEventGroupGuid = { 0xda383315, 0x906b, 0x486f, { 0x80, 0xdb, 0x84, 0x7f, 0x26, 0x84, 0x51, 0xe4 } }
 
+  ## Include/Guid/NxCompatibilityModeActivatedEvent.h
+  # This GUID is used to trigger the event group when NX compatibility mode is activated.
+  gNxCompatibilityModeActivatedEventGuid = { 0x209BA820, 0xCE32, 0x49E1, { 0x95, 0xAE, 0x39, 0x43, 0x3D, 0xEF, 0xD5, 0xEE } }
+
   ## Used (similar to Variable Services) to communicate policies to the enforcement engine.
   # {DA1B0D11-D1A7-46C4-9DC9-F3714875C6EB}
   gVarCheckPolicyLibMmiHandlerGuid = { 0xda1b0d11, 0xd1a7, 0x46c4, { 0x9d, 0xc9, 0xf3, 0x71, 0x48, 0x75, 0xc6, 0xeb }}
@@ -604,6 +611,9 @@
   gEdkiiPeiMigrateTempRamPpiGuid            = { 0xc79dc53b, 0xafcd, 0x4a6a, { 0xad, 0x94, 0xa7, 0x6a, 0x3f, 0xa9, 0xe9, 0xc2 } }
 
 [Protocols]
+  ## Include/Protocol/ReservedMemoryReporting.h
+  gEdkiiRmemRegistrationProtocolGuid = { 0x0cb661d3, 0x3c81, 0x4074, { 0xa6, 0xa8, 0xc9, 0x75, 0x9c, 0xc5, 0x12, 0x07 }}
+
   ## Load File protocol provides capability to load and unload EFI image into memory and execute it.
   #  Include/Protocol/LoadPe32Image.h
   #  This protocol is deprecated. Native EDKII module should NOT use this protocol to load/unload image.
@@ -773,6 +783,9 @@
 
   ## Include/Protocol/CxlIo.h
   gEdkiiCxlIoProtocolGuid = { 0x8FAC60B2, 0xBBC1, 0x41DE, {0xA7, 0x97, 0x98, 0x75, 0xCD, 0xD3, 0xA8, 0xF8 } }
+
+  ## Include/Protocol/PciHostBridgeFixedResource.h
+  gEdkiiPciHostBridgeFixedResourceProtocolGuid = { 0xbb465aea, 0x5165, 0x4fdf, { 0xb4, 0xb0, 0xfd, 0x3a, 0x1d, 0x4c, 0xc6, 0xd8 } }
 
 [PcdsFeatureFlag]
   ## Indicates if the platform can support update capsule across a system reset.<BR><BR>
@@ -1018,6 +1031,14 @@
   # This PCD defaults to FALSE to follow the same behavior prior to the PEI memory bins feature being introduced.
   # See MdeModulePkg/Core/MemoryBins.md for more details.
   gEfiMdeModulePkgTokenSpaceGuid.PcdPeiMemoryBinsEnable|FALSE|BOOLEAN|0x00010080
+
+  ## Indicates if the platform should allow NX compatibility mode to be entered or not. This
+  #  defaults to TRUE, allowing NX compatibility mode, which is required to enable strict memory protections but still
+  #  boot bootloaders that will crash with memory protections enabled.
+  #   TRUE  - NX compatibility mode is allowed.
+  #   FALSE - NX compatibility mode is not allowed. EFI_APPLICATIONs without the NX_COMPAT flag
+  #           will still be loaded, but memory protections will not be disabled.
+  gEfiMdeModulePkgTokenSpaceGuid.PcdAllowNxCompatibilityMode|TRUE|BOOLEAN|0x00010081
 
 [PcdsFeatureFlag.IA32, PcdsFeatureFlag.AARCH64, PcdsFeatureFlag.LOONGARCH64]
   gEfiMdeModulePkgTokenSpaceGuid.PcdPciDegradeResourceForOptionRom|FALSE|BOOLEAN|0x0001003a
@@ -2383,6 +2404,13 @@
   #  Platforms requiring CRS retry support should set a non-zero value.
   # @Prompt PCI CRS timeout in seconds.
   gEfiMdeModulePkgTokenSpaceGuid.PcdPciCrsTimeoutSeconds|0|UINT32|0x1000002B
+
+  ## GUID of the FFS file containing the BMP logo used by LogoDxe.
+  #  When set to all zeros (default), LogoDxe uses the embedded HII logo.
+  #  When set to a non-zero GUID, LogoDxe loads the logo from the specified
+  #  FFS file in the firmware volume.<BR><BR>
+  # @Prompt Logo FFS file GUID.
+  gEfiMdeModulePkgTokenSpaceGuid.PcdLogoFileGuid|{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}|VOID*|0x1000002C
 
 [PcdsPatchableInModule]
   ## Specify memory size with page number for PEI code when

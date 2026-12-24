@@ -24,6 +24,10 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 // Disable warning when last field of data structure is a zero sized array.
 //
   #pragma warning ( disable : 4200 )
+//
+// Allow header-only objects whose flexible array member is intentionally empty.
+//
+  #pragma warning ( disable : 4815 )
 #endif
 
 //
@@ -767,7 +771,7 @@ typedef UINTN *BASE_LIST;
 #endif
 
 #ifndef OFFSET_OF
-#define OFFSET_OF(TYPE, Field)  ((UINTN) &(((TYPE *)0)->Field))
+#define OFFSET_OF(TYPE, Field)  ((UINTN)(UINT64) &(((TYPE *)0)->Field))
 #endif
 
 /**

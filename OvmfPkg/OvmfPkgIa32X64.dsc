@@ -586,6 +586,11 @@
   #
   gUefiCpuPkgTokenSpaceGuid.PcdFirstTimeWakeUpAPsBySipi|FALSE
 
+!if $(SMM_REQUIRE) == TRUE
+  # KVM drops a Start-up IPI that reaches a vCPU in SMM.
+  gUefiCpuPkgTokenSpaceGuid.PcdCpuApSipiResendIntervalInMicroSeconds|10000
+!endif
+
   gEfiMdePkgTokenSpaceGuid.PcdFSBClock|1000000000
 
 [PcdsFixedAtBuild.IA32]
@@ -824,6 +829,7 @@
   OvmfPkg/VirtioSerialDxe/VirtioSerial.inf
   OvmfPkg/VirtioInputDxe/VirtioInput.inf
   MdeModulePkg/Universal/WatchdogTimerDxe/WatchdogTimer.inf
+  MdeModulePkg/Universal/TimestampDxe/TimestampDxe.inf
   MdeModulePkg/Universal/MonotonicCounterRuntimeDxe/MonotonicCounterRuntimeDxe.inf
   MdeModulePkg/Universal/CapsuleRuntimeDxe/CapsuleRuntimeDxe.inf
   MdeModulePkg/Universal/Console/ConPlatformDxe/ConPlatformDxe.inf

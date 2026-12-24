@@ -357,6 +357,10 @@ Ip6ConfigReadConfigData (
   UINTN                   Index;
   IP6_CONFIG_DATA_RECORD  DataRecord;
   CHAR8                   *Data;
+  UINTN                   RecordArraySize;
+  UINTN                   DataOffset;
+
+  Variable = NULL;
 
   //
   // Try to read the configuration variable.
@@ -394,7 +398,52 @@ Ip6ConfigReadConfigData (
     }
 
     //
-    // Get the IAID we use.
+    // Validate the header and DataRecord array fit in the returned buffer
+    // before using DataRecordCount as a loop bound.
+    //
+    if (VarSize < OFFSET_OF (IP6_CONFIG_VARIABLE, DataRecord)) {
+      goto Error;
+    }
+
+    RecordArraySize = VarSize - OFFSET_OF (IP6_CONFIG_VARIABLE, DataRecord);
+    if (Variable->DataRecordCount > RecordArraySize / sizeof (IP6_CONFIG_DATA_RECORD)) {
+      goto Error;
+    }
+
+    DataOffset = OFFSET_OF (IP6_CONFIG_VARIABLE, DataRecord) +
+                 Variable->DataRecordCount * sizeof (IP6_CONFIG_DATA_RECORD);
+
+    for (Index = 0; Index < Variable->DataRecordCount; Index++) {
+      CopyMem (&DataRecord, &Variable->DataRecord[Index], sizeof (DataRecord));
+
+      if ((UINT32)DataRecord.DataType >= Ip6ConfigDataTypeMaximum) {
+        goto Error;
+      }
+
+      if ((DataRecord.Offset < DataOffset) ||
+          (DataRecord.Offset > VarSize) ||
+          (DataRecord.DataSize > VarSize - DataRecord.Offset))
+      {
+        goto Error;
+      }
+
+      DataItem = &Instance->DataItem[DataRecord.DataType];
+      if (DATA_ATTRIB_SET (DataItem->Attribute, DATA_ATTRIB_VOLATILE)) {
+        goto Error;
+      }
+
+      if (DATA_ATTRIB_SET (DataItem->Attribute, DATA_ATTRIB_SIZE_FIXED) &&
+          (DataItem->DataSize != DataRecord.DataSize)
+          )
+      {
+        goto Error;
+      }
+    }
+
+    //
+    // Apply records only after the entire variable has been validated so a
+    // later corrupt record cannot leave Instance->DataItem[] half-updated
+    // before Error: deletes the variable and returns EFI_NOT_FOUND.
     //
     Instance->IaId = Variable->IaId;
 
@@ -415,12 +464,7 @@ Ip6ConfigReadConfigData (
       if (!DATA_ATTRIB_SET (DataItem->Attribute, DATA_ATTRIB_SIZE_FIXED)) {
         //
         // This data item has variable length data.
-        // Check that the length is contained within the variable before allocating.
         //
-        if (DataRecord.DataSize > VarSize - DataRecord.Offset) {
-          goto Error;
-        }
-
         DataItem->Data.Ptr = AllocatePool (DataRecord.DataSize);
         if (DataItem->Data.Ptr == NULL) {
           //
@@ -808,6 +852,7 @@ Ip6ManualAddrDadCallback (
   IP6_CONFIG_DATA_ITEM           *Item;
   EFI_IP6_CONFIG_MANUAL_ADDRESS  *ManualAddr;
   EFI_IP6_CONFIG_MANUAL_ADDRESS  *PassedAddr;
+  EFI_IP6_CONFIG_MANUAL_ADDRESS  *OriginalAddr;
   UINTN                          DadPassCount;
   UINTN                          DadFailCount;
   IP6_SERVICE                    *IpSb;
@@ -850,7 +895,7 @@ Ip6ManualAddrDadCallback (
       //
       // There is at least one duplicate address.
       //
-      FreePool (Item->Data.Ptr);
+      OriginalAddr = Item->Data.ManualAddress;
 
       Item->DataSize = DadPassCount * sizeof (EFI_IP6_CONFIG_MANUAL_ADDRESS);
       if (Item->DataSize == 0) {
@@ -865,20 +910,26 @@ Ip6ManualAddrDadCallback (
         // data with those passed.
         //
         PassedAddr = (EFI_IP6_CONFIG_MANUAL_ADDRESS *)AllocatePool (Item->DataSize);
-        ASSERT (PassedAddr != NULL);
+        if (PassedAddr == NULL) {
+          ASSERT (PassedAddr != NULL);
+          Item->Data.Ptr = NULL;
+          Item->Status   = EFI_OUT_OF_RESOURCES;
+        } else {
+          Item->Data.Ptr = PassedAddr;
+          Item->Status   = EFI_SUCCESS;
 
-        Item->Data.Ptr = PassedAddr;
-        Item->Status   = EFI_SUCCESS;
+          while (!NetMapIsEmpty (&Instance->DadPassedMap)) {
+            ManualAddr = (EFI_IP6_CONFIG_MANUAL_ADDRESS *)NetMapRemoveHead (&Instance->DadPassedMap, NULL);
+            CopyMem (PassedAddr, ManualAddr, sizeof (EFI_IP6_CONFIG_MANUAL_ADDRESS));
 
-        while (!NetMapIsEmpty (&Instance->DadPassedMap)) {
-          ManualAddr = (EFI_IP6_CONFIG_MANUAL_ADDRESS *)NetMapRemoveHead (&Instance->DadPassedMap, NULL);
-          CopyMem (PassedAddr, ManualAddr, sizeof (EFI_IP6_CONFIG_MANUAL_ADDRESS));
+            PassedAddr++;
+          }
 
-          PassedAddr++;
+          ASSERT ((UINTN)PassedAddr - (UINTN)Item->Data.Ptr == Item->DataSize);
         }
-
-        ASSERT ((UINTN)PassedAddr - (UINTN)Item->Data.Ptr == Item->DataSize);
       }
+
+      FreePool (OriginalAddr);
     } else {
       //
       // All addresses are valid.

@@ -72,7 +72,9 @@ typedef enum StdSmbiosTableGeneratorId {
   EStdSmbiosTableIdType42,
   EStdSmbiosTableIdType43,
   EStdSmbiosTableIdType44,
-  // IDs 45 - 125 are reserved
+  EStdSmbiosTableIdType45,
+  EStdSmbiosTableIdType46,
+  // IDs 47 - 125 are reserved
   EStdSmbiosTableIdType126 = (EStdSmbiosTableIdType00 + 126),
   EStdSmbiosTableIdType127,
   EStdSmbiosTableIdMax

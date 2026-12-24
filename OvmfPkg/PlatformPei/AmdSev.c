@@ -144,7 +144,7 @@ AmdSevSnpInitialize (
   // Iterate through the system RAM and validate it.
   //
   for (Hob.Raw = GetHobList (); !END_OF_HOB_LIST (Hob); Hob.Raw = GET_NEXT_HOB (Hob)) {
-    if ((Hob.Raw != NULL) && (GET_HOB_TYPE (Hob) == EFI_HOB_TYPE_RESOURCE_DESCRIPTOR)) {
+    if ((Hob.Raw != NULL) && IS_RESOURCE_DESCRIPTOR_HOB (Hob)) {
       ResourceHob = Hob.ResourceDescriptor;
 
       if (ResourceHob->ResourceType == EFI_RESOURCE_SYSTEM_MEMORY) {
@@ -170,6 +170,11 @@ AmdSevSnpInitialize (
       }
     }
   }
+
+  // Quirk: The linux kernel accesses the zero page even if it is not in listed
+  // the memory map (in reserve_bios_regions()).  Accept it to avoid #VC being
+  // triggered.
+  MemEncryptSevSnpPreValidateSystemRam (0, 1);
 
   //
   // Retrieve the APIC IDs if the hypervisor supports it. These will be used

@@ -1296,8 +1296,8 @@ NetLibDetectMedia (
   of media states can be detected: EFI_SUCCESS, EFI_NOT_READY and EFI_NO_MEDIA, represents
   connected state, connecting state and no media state respectively. When function detects
   the current state is EFI_NOT_READY, it will loop to wait for next time's check until state
-  turns to be EFI_SUCCESS or EFI_NO_MEDIA. If Aip protocol is not supported, function will
-  call NetLibDetectMedia() and return state directly.
+  turns to be EFI_SUCCESS or EFI_NO_MEDIA. If AIP is unavailable or its media-state query
+  fails, call NetLibDetectMedia() and return its status without waiting further.
 
   @param[in]   ServiceHandle    The handle where network service binding protocols are
                                 installed on.
@@ -1308,7 +1308,10 @@ NetLibDetectMedia (
 
   @retval EFI_SUCCESS           Media detection success.
   @retval EFI_INVALID_PARAMETER ServiceHandle is not a valid network device handle or
-                                MediaState pointer is NULL.
+                                MediaState pointer is NULL. When returned because no SNP
+                                handle is found, *MediaState is set to EFI_NO_MEDIA.
+  @retval EFI_UNSUPPORTED       Media detection is not supported. *MediaState is set to
+                                EFI_SUCCESS so that callers can try network access.
   @retval EFI_DEVICE_ERROR      A device error occurred.
   @retval EFI_TIMEOUT           Network is connecting but timeout.
 

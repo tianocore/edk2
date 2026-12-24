@@ -89,15 +89,15 @@ X509ConstructCertificate (
 
   mbedtls_x509_crt_init (MbedTlsCert);
 
-  *SingleX509Cert = (UINT8 *)(VOID *)MbedTlsCert;
-  Ret             = mbedtls_x509_crt_parse_der (MbedTlsCert, Cert, CertSize);
-  if (Ret == 0) {
-    return TRUE;
-  } else {
+  Ret = mbedtls_x509_crt_parse_der (MbedTlsCert, Cert, CertSize);
+  if (Ret != 0) {
     mbedtls_x509_crt_free (MbedTlsCert);
     FreePool (MbedTlsCert);
     return FALSE;
   }
+
+  *SingleX509Cert = (UINT8 *)(VOID *)MbedTlsCert;
+  return TRUE;
 }
 
 /**
@@ -158,6 +158,7 @@ X509ConstructCertificateStackV (
 
     CertSize = VA_ARG (Args, UINTN);
     if (CertSize == 0) {
+      Ret = -1;
       break;
     }
 
@@ -252,6 +253,7 @@ X509StackFree (
   }
 
   mbedtls_x509_crt_free (X509Stack);
+  FreePool (X509Stack);
 }
 
 /**
@@ -620,6 +622,10 @@ RsaGetPublicKeyFromX509 (
   mbedtls_x509_crt     Crt;
   mbedtls_rsa_context  *Rsa;
   INT32                Ret;
+
+  if ((Cert == NULL) || (RsaContext == NULL)) {
+    return FALSE;
+  }
 
   mbedtls_x509_crt_init (&Crt);
 

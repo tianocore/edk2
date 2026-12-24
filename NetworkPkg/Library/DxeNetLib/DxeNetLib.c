@@ -2661,8 +2661,8 @@ Exit:
   of media states can be detected: EFI_SUCCESS, EFI_NOT_READY and EFI_NO_MEDIA, represents
   connected state, connecting state and no media state respectively. When function detects
   the current state is EFI_NOT_READY, it will loop to wait for next time's check until state
-  turns to be EFI_SUCCESS or EFI_NO_MEDIA. If Aip protocol is not supported, function will
-  call NetLibDetectMedia() and return state directly.
+  turns to be EFI_SUCCESS or EFI_NO_MEDIA. If AIP is unavailable or its media-state query
+  fails, call NetLibDetectMedia() and return its status without waiting further.
 
   @param[in]   ServiceHandle    The handle where network service binding protocols are
                                 installed on.
@@ -2673,7 +2673,10 @@ Exit:
 
   @retval EFI_SUCCESS           Media detection success.
   @retval EFI_INVALID_PARAMETER ServiceHandle is not a valid network device handle or
-                                MediaState pointer is NULL.
+                                MediaState pointer is NULL. When returned because no SNP
+                                handle is found, *MediaState is set to EFI_NO_MEDIA.
+  @retval EFI_UNSUPPORTED       Media detection is not supported. *MediaState is set to
+                                EFI_SUCCESS so that callers can try network access.
   @retval EFI_DEVICE_ERROR      A device error occurred.
   @retval EFI_TIMEOUT           Network is connecting but timeout.
 
@@ -2696,12 +2699,13 @@ NetLibDetectMediaWaitTimeout (
   EFI_STATUS                        TimerStatus;
   EFI_EVENT                         Timer;
   UINT64                            TimeRemained;
+  EFI_TPL                           OldTpl;
 
   if (MediaState == NULL) {
     return EFI_INVALID_PARAMETER;
   }
 
-  *MediaState = EFI_SUCCESS;
+  *MediaState = EFI_NOT_READY;
   MediaInfo   = NULL;
 
   //
@@ -2710,6 +2714,7 @@ NetLibDetectMediaWaitTimeout (
   Snp       = NULL;
   SnpHandle = NetLibGetSnpHandle (ServiceHandle, &Snp);
   if (SnpHandle == NULL) {
+    *MediaState = EFI_NO_MEDIA;
     return EFI_INVALID_PARAMETER;
   }
 
@@ -2719,20 +2724,7 @@ NetLibDetectMediaWaitTimeout (
                   (VOID *)&Aip
                   );
   if (EFI_ERROR (Status)) {
-    MediaPresent = TRUE;
-    Status       = NetLibDetectMedia (ServiceHandle, &MediaPresent);
-    if (!EFI_ERROR (Status)) {
-      if (MediaPresent) {
-        *MediaState = EFI_SUCCESS;
-      } else {
-        *MediaState = EFI_NO_MEDIA;
-      }
-    }
-
-    //
-    // NetLibDetectMedia doesn't support EFI_NOT_READY status, return now!
-    //
-    return Status;
+    goto SnpFallback;
   }
 
   Status = Aip->GetInformation (
@@ -2741,35 +2733,14 @@ NetLibDetectMediaWaitTimeout (
                   (VOID **)&MediaInfo,
                   &DataSize
                   );
-  if (!EFI_ERROR (Status)) {
-    *MediaState = MediaInfo->MediaState;
-    FreePool (MediaInfo);
-    if ((*MediaState != EFI_NOT_READY) || (Timeout < MEDIA_STATE_DETECT_TIME_INTERVAL)) {
-      return EFI_SUCCESS;
-    }
-  } else {
-    if (MediaInfo != NULL) {
-      FreePool (MediaInfo);
-    }
+  if (EFI_ERROR (Status)) {
+    goto SnpFallback;
+  }
 
-    if (Status == EFI_UNSUPPORTED) {
-      //
-      // If gEfiAdapterInfoMediaStateGuid is not supported, call NetLibDetectMedia to get media state!
-      //
-      MediaPresent = TRUE;
-      Status       = NetLibDetectMedia (ServiceHandle, &MediaPresent);
-      if (!EFI_ERROR (Status)) {
-        if (MediaPresent) {
-          *MediaState = EFI_SUCCESS;
-        } else {
-          *MediaState = EFI_NO_MEDIA;
-        }
-      }
-
-      return Status;
-    }
-
-    return Status;
+  *MediaState = MediaInfo->MediaState;
+  FreePool (MediaInfo);
+  if ((*MediaState != EFI_NOT_READY) || (Timeout < MEDIA_STATE_DETECT_TIME_INTERVAL)) {
+    return EFI_SUCCESS;
   }
 
   //
@@ -2798,23 +2769,20 @@ NetLibDetectMediaWaitTimeout (
       TimerStatus = gBS->CheckEvent (Timer);
       if (!EFI_ERROR (TimerStatus)) {
         TimeRemained -= MEDIA_STATE_DETECT_TIME_INTERVAL;
+        MediaInfo     = NULL;
         Status        = Aip->GetInformation (
                                Aip,
                                &gEfiAdapterInfoMediaStateGuid,
                                (VOID **)&MediaInfo,
                                &DataSize
                                );
-        if (!EFI_ERROR (Status)) {
-          *MediaState = MediaInfo->MediaState;
-          FreePool (MediaInfo);
-        } else {
-          if (MediaInfo != NULL) {
-            FreePool (MediaInfo);
-          }
-
+        if (EFI_ERROR (Status)) {
           gBS->CloseEvent (Timer);
-          return Status;
+          goto SnpFallback;
         }
+
+        *MediaState = MediaInfo->MediaState;
+        FreePool (MediaInfo);
       }
     } while (TimerStatus == EFI_NOT_READY);
   } while (*MediaState == EFI_NOT_READY && TimeRemained >= MEDIA_STATE_DETECT_TIME_INTERVAL);
@@ -2825,6 +2793,23 @@ NetLibDetectMediaWaitTimeout (
   } else {
     return EFI_SUCCESS;
   }
+
+SnpFallback:
+  if (MediaInfo != NULL) {
+    FreePool (MediaInfo);
+  }
+
+  OldTpl       = gBS->RaiseTPL (TPL_CALLBACK);
+  MediaPresent = TRUE;
+  Status       = NetLibDetectMedia (ServiceHandle, &MediaPresent);
+  if (!EFI_ERROR (Status)) {
+    *MediaState = MediaPresent ? EFI_SUCCESS : EFI_NO_MEDIA;
+  } else if (Status == EFI_UNSUPPORTED) {
+    *MediaState = EFI_SUCCESS;
+  }
+
+  gBS->RestoreTPL (OldTpl);
+  return Status;
 }
 
 /**

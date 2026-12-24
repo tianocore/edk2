@@ -154,7 +154,8 @@ PxeInit (
   This function allocates the transmit and receive buffers required by the network
   interface. If this allocation fails, then EFI_OUT_OF_RESOURCES is returned.
   If the allocation succeeds and the network interface is successfully initialized,
-  then EFI_SUCCESS will be returned.
+  then EFI_SUCCESS will be returned. If initialization is successful, this
+  function signals gSnpNetworkInitializedEventGuid.
 
   @param This               A pointer to the EFI_SIMPLE_NETWORK_PROTOCOL instance.
 
@@ -191,6 +192,7 @@ SnpUndi32Initialize (
   EFI_STATUS  StnAddrStatus;
   SNP_DRIVER  *Snp;
   EFI_TPL     OldTpl;
+  EFI_STATUS  EventStatus;
 
   if (This == NULL) {
     return EFI_INVALID_PARAMETER;
@@ -286,6 +288,10 @@ SnpUndi32Initialize (
 
 ON_EXIT:
   gBS->RestoreTPL (OldTpl);
+  if (!EFI_ERROR (EfiStatus)) {
+    EventStatus = EfiNamedEventSignal (&gSnpNetworkInitializedEventGuid);
+    ASSERT_EFI_ERROR (EventStatus);
+  }
 
   return EfiStatus;
 }

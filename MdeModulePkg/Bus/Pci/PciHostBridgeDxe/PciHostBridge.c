@@ -255,7 +255,8 @@ FreeIoSpaceMap:
                                  space map may have been updated, for
                                  continuity within the aperture.
   @retval EFI_INVALID_PARAMETER  The descriptor is incompatible.
-  @return                        Error codes from gDS->AddMemorySpace().
+  @return                        Error codes from gDS->AddMemorySpace() or
+                                 gDS->SetMemorySpaceCapabilities
 **/
 EFI_STATUS
 IntersectMemoryDescriptor (
@@ -302,6 +303,30 @@ IntersectMemoryDescriptor (
       __func__,
       IntersectionBase,
       IntersectionEnd,
+      Status
+      ));
+    return Status;
+  }
+
+  if (Descriptor->GcdMemoryType == EfiGcdMemoryTypeMemoryMappedIo) {
+    //
+    // The descriptor is already a MMIO region, but it doesn't have the
+    // required capabilities. Add the missing capabilities.
+    //
+    Status = gDS->SetMemorySpaceCapabilities (
+                    IntersectionBase,
+                    IntersectionEnd - IntersectionBase,
+                    Descriptor->Capabilities | Capabilities
+                    );
+
+    DEBUG ((
+      EFI_ERROR (Status) ? DEBUG_ERROR : DEBUG_VERBOSE,
+      "%a: %a: set capabilities [%Lx, %Lx) to %Lx: %r\n",
+      gEfiCallerBaseName,
+      __func__,
+      IntersectionBase,
+      IntersectionEnd,
+      Descriptor->Capabilities | Capabilities,
       Status
       ));
     return Status;
@@ -399,6 +424,140 @@ FreeMemorySpaceMap:
   return Status;
 }
 
+//
+// The memory types that may be assigned to an MMIO aperture
+//
+#define MMIO_MEMORY_TYPE_MASK  (EFI_MEMORY_UC | EFI_MEMORY_WC | EFI_MEMORY_WT | \
+                                EFI_MEMORY_WB | EFI_MEMORY_UCE)
+
+/**
+  Select the memory attributes for mapping an MMIO aperture.
+
+  If (parts of) the aperture are already covered by MMIO descriptors in the GCD
+  memory space map that have a memory type assigned, e.g., because the platform
+  added and mapped them before this driver was dispatched, retain that memory
+  type, provided that it is the same for all such descriptors, and permitted by
+  the capabilities of the existing MMIO descriptors that have no memory type
+  assigned yet. Use EFI_MEMORY_UC if this is not the case.
+
+  Otherwise, use EFI_MEMORY_WB or EFI_MEMORY_WC, in this order of preference, if
+  the platform requested it via the attributes of the root bridge, and if doing
+  so is permitted by the capabilities of the existing MMIO descriptors that
+  cover (parts of) the aperture. Use EFI_MEMORY_UC otherwise.
+
+  Gaps in the GCD memory space map (EfiGcdMemoryTypeNonExistent) impose no
+  constraints, as they will be added as MMIO space with the capabilities that
+  correspond with the selected attributes. Descriptors of any other type
+  conflict with the aperture regardless.
+
+  @param[in] Base                 Base address of the aperture.
+  @param[in] Length               Length of the aperture.
+  @param[in] RequestedAttributes  The memory attributes requested by the
+                                  platform: zero or more of EFI_MEMORY_WB and
+                                  EFI_MEMORY_WC.
+
+  @return  The memory type already assigned to the aperture, or EFI_MEMORY_WB,
+           EFI_MEMORY_WC or EFI_MEMORY_UC.
+**/
+UINT64
+SelectMmioApertureAttributes (
+  IN  UINT64  Base,
+  IN  UINT64  Length,
+  IN  UINT64  RequestedAttributes
+  )
+{
+  EFI_STATUS                       Status;
+  UINTN                            Index;
+  UINTN                            NumberOfDescriptors;
+  EFI_GCD_MEMORY_SPACE_DESCRIPTOR  *MemorySpaceMap;
+  EFI_GCD_MEMORY_SPACE_DESCRIPTOR  *Descriptor;
+  UINT64                           Capabilities;
+  UINT64                           CurrentType;
+  UINT64                           PreferredType;
+  UINT64                           Attributes;
+  BOOLEAN                          Conflict;
+
+  if (RequestedAttributes == 0) {
+    return EFI_MEMORY_UC;
+  }
+
+  Status = gDS->GetMemorySpaceMap (&NumberOfDescriptors, &MemorySpaceMap);
+  if (EFI_ERROR (Status)) {
+    return EFI_MEMORY_UC;
+  }
+
+  Capabilities = MAX_UINT64;
+  CurrentType  = 0;
+  Conflict     = FALSE;
+  for (Index = 0; Index < NumberOfDescriptors; Index++) {
+    Descriptor = &MemorySpaceMap[Index];
+    if ((Descriptor->GcdMemoryType == EfiGcdMemoryTypeNonExistent) ||
+        (Descriptor->BaseAddress >= Base + Length) ||
+        (Descriptor->BaseAddress + Descriptor->Length <= Base))
+    {
+      continue;
+    }
+
+    //
+    // Descriptors of any other type conflict with the aperture, and will be
+    // rejected by AddMemoryMappedIoSpace() as well.
+    //
+    ASSERT (Descriptor->GcdMemoryType == EfiGcdMemoryTypeMemoryMappedIo);
+    if (Descriptor->GcdMemoryType != EfiGcdMemoryTypeMemoryMappedIo) {
+      Conflict = TRUE;
+      break;
+    }
+
+    if ((Descriptor->Attributes & MMIO_MEMORY_TYPE_MASK) != 0) {
+      CurrentType |= Descriptor->Attributes & MMIO_MEMORY_TYPE_MASK;
+    } else {
+      Capabilities &= Descriptor->Capabilities;
+    }
+  }
+
+  FreePool (MemorySpaceMap);
+
+  if (Conflict) {
+    Attributes = EFI_MEMORY_UC;
+  } else if (CurrentType != 0) {
+    //
+    // (Parts of) the aperture have been mapped already: retain the memory type
+    // if it is unambiguous, and permitted for the remainder of the aperture.
+    //
+    if (((CurrentType & (CurrentType - 1)) == 0) &&
+        ((CurrentType & Capabilities) != 0))
+    {
+      Attributes = CurrentType;
+    } else {
+      Attributes = EFI_MEMORY_UC;
+    }
+  } else if ((RequestedAttributes & Capabilities & EFI_MEMORY_WB) != 0) {
+    Attributes = EFI_MEMORY_WB;
+  } else if ((RequestedAttributes & Capabilities & EFI_MEMORY_WC) != 0) {
+    Attributes = EFI_MEMORY_WC;
+  } else {
+    Attributes = EFI_MEMORY_UC;
+  }
+
+  PreferredType = ((RequestedAttributes & EFI_MEMORY_WB) != 0) ? EFI_MEMORY_WB
+                                                                : EFI_MEMORY_WC;
+  if (Attributes != PreferredType) {
+    DEBUG ((
+      DEBUG_INFO,
+      "%a: %a: using memory type 0x%Lx instead of 0x%Lx for MMIO aperture "
+      "[%Lx, %Lx) due to existing GCD memory space descriptors\n",
+      gEfiCallerBaseName,
+      __func__,
+      Attributes,
+      PreferredType,
+      Base,
+      Base + Length
+      ));
+  }
+
+  return Attributes;
+}
+
 /**
   Event notification that is fired when IOMMU protocol is installed.
 
@@ -450,6 +609,8 @@ InitializePciHostBridge (
   BOOLEAN                   ResourceAssigned;
   LIST_ENTRY                *Link;
   UINT64                    HostAddress;
+  UINT64                    RequestedAttributes;
+  UINT64                    MemAttributes;
 
   RootBridges = PciHostBridgeGetRootBridges (&RootBridgeCount);
   if ((RootBridges == NULL) || (RootBridgeCount == 0)) {
@@ -532,6 +693,23 @@ InitializePciHostBridge (
     MemApertures[2] = &RootBridges[Index].PMem;
     MemApertures[3] = &RootBridges[Index].PMemAbove4G;
 
+    //
+    // The platform may request EFI_MEMORY_WB and/or EFI_MEMORY_WC mappings of
+    // the MMIO apertures instead of EFI_MEMORY_UC, by setting the MEMORY_CACHED
+    // and/or MEMORY_WRITE_COMBINE attributes on the root bridge. Apertures that
+    // have been mapped already retain their current memory type, and existing
+    // GCD memory space descriptors that do not permit the requested memory
+    // types take precedence - see SelectMmioApertureAttributes().
+    //
+    RequestedAttributes = 0;
+    if ((RootBridges[Index].Attributes & EFI_PCI_ATTRIBUTE_MEMORY_CACHED) != 0) {
+      RequestedAttributes |= EFI_MEMORY_WB;
+    }
+
+    if ((RootBridges[Index].Attributes & EFI_PCI_ATTRIBUTE_MEMORY_WRITE_COMBINE) != 0) {
+      RequestedAttributes |= EFI_MEMORY_WC;
+    }
+
     for (MemApertureIndex = 0; MemApertureIndex < ARRAY_SIZE (MemApertures); MemApertureIndex++) {
       if (MemApertures[MemApertureIndex]->Base <= MemApertures[MemApertureIndex]->Limit) {
         //
@@ -542,19 +720,29 @@ InitializePciHostBridge (
                         MemApertures[MemApertureIndex]->Base,
                         MemApertures[MemApertureIndex]->Translation
                         );
+        MemAttributes = SelectMmioApertureAttributes (
+                          HostAddress,
+                          MemApertures[MemApertureIndex]->Limit - MemApertures[MemApertureIndex]->Base + 1,
+                          RequestedAttributes
+                          );
         Status = AddMemoryMappedIoSpace (
                    HostAddress,
                    MemApertures[MemApertureIndex]->Limit - MemApertures[MemApertureIndex]->Base + 1,
-                   EFI_MEMORY_UC
+                   MemAttributes | EFI_MEMORY_XP
                    );
         ASSERT_EFI_ERROR (Status);
         Status = gDS->SetMemorySpaceAttributes (
                         HostAddress,
                         MemApertures[MemApertureIndex]->Limit - MemApertures[MemApertureIndex]->Base + 1,
-                        EFI_MEMORY_UC
+                        MemAttributes | EFI_MEMORY_XP
                         );
         if (EFI_ERROR (Status)) {
-          DEBUG ((DEBUG_WARN, "PciHostBridge driver failed to set EFI_MEMORY_UC to MMIO aperture - %r.\n", Status));
+          DEBUG ((
+            DEBUG_WARN,
+            "PciHostBridge driver failed to set attributes 0x%Lx on MMIO aperture - %r.\n",
+            MemAttributes | EFI_MEMORY_XP,
+            Status
+            ));
         }
 
         if (ResourceAssigned) {
@@ -592,10 +780,14 @@ InitializePciHostBridge (
     HostBridge->ResAlloc.GetProposedResources = GetProposedResources;
     HostBridge->ResAlloc.PreprocessController = PreprocessController;
 
+    HostBridge->FixedRes.SubmitFixedResources = SubmitFixedResources;
+
     Status = gBS->InstallMultipleProtocolInterfaces (
                     &HostBridge->Handle,
                     &gEfiPciHostBridgeResourceAllocationProtocolGuid,
                     &HostBridge->ResAlloc,
+                    &gEdkiiPciHostBridgeFixedResourceProtocolGuid,
+                    &HostBridge->FixedRes,
                     NULL
                     );
     ASSERT_EFI_ERROR (Status);
@@ -809,6 +1001,119 @@ AllocateResource (
 }
 
 /**
+  Claim the fixed ranges that were submitted for a root bridge in GCD, so that
+  the subsequent allocation of the root bridge windows steers clear of them.
+
+  Failure to claim a range is not fatal: the platform may have reserved the
+  range already, e.g., because it was described as such by PciHostBridgeLib or
+  by an earlier driver.
+
+  @param RootBridge  The root bridge instance.
+**/
+STATIC
+VOID
+ClaimFixedResources (
+  IN  PCI_ROOT_BRIDGE_INSTANCE  *RootBridge
+  )
+{
+  PCI_FIXED_RES_NODE  *Node;
+  UINTN               Index;
+  UINT64              HostBase;
+  EFI_STATUS          Status;
+
+  for (Index = 0; Index < RootBridge->FixedResCount; Index++) {
+    Node = &RootBridge->FixedRes[Index];
+    if (Node->Claimed) {
+      continue;
+    }
+
+    HostBase = TO_HOST_ADDRESS (Node->DeviceBase, Node->Translation);
+    if (Node->Type == TypeIo) {
+      Status = gDS->AllocateIoSpace (
+                      EfiGcdAllocateAddress,
+                      EfiGcdIoTypeIo,
+                      0,
+                      Node->Length,
+                      &HostBase,
+                      gImageHandle,
+                      NULL
+                      );
+    } else {
+      Status = gDS->AllocateMemorySpace (
+                      EfiGcdAllocateAddress,
+                      EfiGcdMemoryTypeMemoryMappedIo,
+                      0,
+                      Node->Length,
+                      &HostBase,
+                      gImageHandle,
+                      NULL
+                      );
+    }
+
+    DEBUG ((
+      EFI_ERROR (Status) ? DEBUG_WARN : DEBUG_INFO,
+      "  %s: Fixed Base/Length = %lx/%lx - %r%a\n",
+      mPciResourceTypeStr[Node->Type],
+      HostBase,
+      Node->Length,
+      Status,
+      EFI_ERROR (Status) ? " (assuming reserved by platform)" : ""
+      ));
+
+    Node->Claimed = !EFI_ERROR (Status);
+  }
+}
+
+/**
+  Release the fixed ranges of a root bridge that were claimed in GCD, and
+  forget about all submitted fixed ranges.
+
+  @param RootBridge  The root bridge instance.
+
+  @retval EFI_SUCCESS  All claimed ranges were released.
+  @retval other        A GCD error occurred while releasing a range.
+**/
+STATIC
+EFI_STATUS
+FreeFixedResources (
+  IN  PCI_ROOT_BRIDGE_INSTANCE  *RootBridge
+  )
+{
+  PCI_FIXED_RES_NODE  *Node;
+  UINTN               Index;
+  UINT64              HostBase;
+  EFI_STATUS          Status;
+  EFI_STATUS          ReturnStatus;
+
+  ReturnStatus = EFI_SUCCESS;
+  for (Index = 0; Index < RootBridge->FixedResCount; Index++) {
+    Node = &RootBridge->FixedRes[Index];
+    if (!Node->Claimed) {
+      continue;
+    }
+
+    HostBase = TO_HOST_ADDRESS (Node->DeviceBase, Node->Translation);
+    if (Node->Type == TypeIo) {
+      Status = gDS->FreeIoSpace (HostBase, Node->Length);
+    } else {
+      Status = gDS->FreeMemorySpace (HostBase, Node->Length);
+    }
+
+    if (EFI_ERROR (Status)) {
+      ReturnStatus = Status;
+    }
+  }
+
+  if (RootBridge->FixedRes != NULL) {
+    FreePool (RootBridge->FixedRes);
+  }
+
+  RootBridge->FixedRes      = NULL;
+  RootBridge->FixedResCount = 0;
+  return ReturnStatus;
+}
+
+/**
 
   Enter a certain phase of the PCI enumeration process.
 
@@ -867,6 +1172,8 @@ NotifyPhase (
 
           RootBridge->ResourceSubmitted = FALSE;
         }
+
+        FreeFixedResources (RootBridge);
       }
 
       HostBridge->CanRestarted = TRUE;
@@ -909,6 +1216,19 @@ NotifyPhase (
       }
 
       DEBUG ((DEBUG_INFO, "PciHostBridge: NotifyPhase (AllocateResources)\n"));
+
+      //
+      // Claim the fixed ranges of all root bridges first, so that none of the
+      // root bridge windows allocated below will overlap with them.
+      //
+      for (Link = GetFirstNode (&HostBridge->RootBridges)
+           ; !IsNull (&HostBridge->RootBridges, Link)
+           ; Link = GetNextNode (&HostBridge->RootBridges, Link)
+           )
+      {
+        ClaimFixedResources (ROOT_BRIDGE_FROM_LINK (Link));
+      }
+
       for (Link = GetFirstNode (&HostBridge->RootBridges)
            ; !IsNull (&HostBridge->RootBridges, Link)
            ; Link = GetNextNode (&HostBridge->RootBridges, Link)
@@ -1170,6 +1490,11 @@ NotifyPhase (
         }
 
         RootBridge->ResourceSubmitted = FALSE;
+
+        Status = FreeFixedResources (RootBridge);
+        if (EFI_ERROR (Status)) {
+          ReturnStatus = Status;
+        }
       }
 
       HostBridge->CanRestarted = TRUE;
@@ -1588,6 +1913,216 @@ SubmitResources (
   }
 
   return EFI_INVALID_PARAMETER;
+}
+
+/**
+  Check whether a device address range is covered by a root bridge aperture.
+
+  @param Aperture  The aperture.
+  @param Base      The device address of the start of the range.
+  @param Length    The size of the range.
+
+  @retval TRUE   The range is covered by the aperture.
+  @retval FALSE  The range is not covered by the aperture.
+**/
+STATIC
+BOOLEAN
+IsRangeInAperture (
+  IN  PCI_ROOT_BRIDGE_APERTURE  *Aperture,
+  IN  UINT64                    Base,
+  IN  UINT64                    Length
+  )
+{
+  return (Aperture->Base <= Aperture->Limit) &&
+         (Base >= Aperture->Base) &&
+         (Base + Length - 1 <= Aperture->Limit);
+}
+
+/**
+  Submit the fixed I/O and memory ranges decoded by devices below the
+  specified PCI root bridge.
+
+  @param[in] This              The EDKII_PCI_HOST_BRIDGE_FIXED_RESOURCE_PROTOCOL
+                               instance.
+  @param[in] RootBridgeHandle  The PCI root bridge below which the fixed ranges
+                               are decoded.
+  @param[in] Configuration     A list of ACPI QWORD address space descriptors,
+                               terminated by an end tag descriptor.
+
+  @retval EFI_SUCCESS            The fixed ranges were accepted.
+  @retval EFI_INVALID_PARAMETER  RootBridgeHandle or Configuration is invalid.
+  @retval EFI_ACCESS_DENIED      Fixed ranges were already claimed for this root
+                                 bridge, and have not been released yet.
+  @retval EFI_OUT_OF_RESOURCES   Memory allocation failed.
+
+**/
+EFI_STATUS
+EFIAPI
+SubmitFixedResources (
+  IN EDKII_PCI_HOST_BRIDGE_FIXED_RESOURCE_PROTOCOL  *This,
+  IN EFI_HANDLE                                     RootBridgeHandle,
+  IN VOID                                           *Configuration
+  )
+{
+  LIST_ENTRY                         *Link;
+  PCI_HOST_BRIDGE_INSTANCE           *HostBridge;
+  PCI_ROOT_BRIDGE_INSTANCE           *RootBridge;
+  EFI_ACPI_ADDRESS_SPACE_DESCRIPTOR  *Descriptor;
+  PCI_FIXED_RES_NODE                 *FixedRes;
+  UINTN                              Count;
+  UINTN                              Index;
+  UINTN                              BufferSize;
+  VOID                               *ConfigBuffer;
+  BOOLEAN                            Prefetchable;
+
+  if (Configuration == NULL) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  HostBridge = PCI_HOST_BRIDGE_FROM_FIXED_RES (This);
+  RootBridge = NULL;
+  for (Link = GetFirstNode (&HostBridge->RootBridges)
+       ; !IsNull (&HostBridge->RootBridges, Link)
+       ; Link = GetNextNode (&HostBridge->RootBridges, Link)
+       )
+  {
+    RootBridge = ROOT_BRIDGE_FROM_LINK (Link);
+    if (RootBridge->Handle == RootBridgeHandle) {
+      break;
+    }
+
+    RootBridge = NULL;
+  }
+
+  if (RootBridge == NULL) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  for (Index = 0; Index < RootBridge->FixedResCount; Index++) {
+    if (RootBridge->FixedRes[Index].Claimed) {
+      return EFI_ACCESS_DENIED;
+    }
+  }
+
+  DEBUG ((DEBUG_INFO, "PciHostBridge: SubmitFixedResources for %s\n", RootBridge->DevicePathStr));
+
+  //
+  // Count and sanity check the descriptors
+  //
+  Count = 0;
+  for (Descriptor = (EFI_ACPI_ADDRESS_SPACE_DESCRIPTOR *)Configuration;
+       Descriptor->Desc == ACPI_ADDRESS_SPACE_DESCRIPTOR;
+       Descriptor++)
+  {
+    if (((Descriptor->ResType != ACPI_ADDRESS_SPACE_TYPE_MEM) &&
+         (Descriptor->ResType != ACPI_ADDRESS_SPACE_TYPE_IO)) ||
+        (Descriptor->AddrLen == 0) ||
+        (Descriptor->AddrRangeMin + Descriptor->AddrLen - 1 < Descriptor->AddrRangeMin))
+    {
+      return EFI_INVALID_PARAMETER;
+    }
+
+    Count++;
+  }
+
+  if (Descriptor->Desc != ACPI_END_TAG_DESCRIPTOR) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  FixedRes = NULL;
+  if (Count > 0) {
+    FixedRes = AllocateZeroPool (Count * sizeof (PCI_FIXED_RES_NODE));
+    if (FixedRes == NULL) {
+      return EFI_OUT_OF_RESOURCES;
+    }
+  }
+
+  //
+  // Match each range with the aperture that covers it. Prefetchable ranges
+  // may reside in a non-prefetchable aperture, but not the other way around.
+  //
+  for (Index = 0, Descriptor = (EFI_ACPI_ADDRESS_SPACE_DESCRIPTOR *)Configuration;
+       Index < Count;
+       Index++, Descriptor++)
+  {
+    FixedRes[Index].DeviceBase = Descriptor->AddrRangeMin;
+    FixedRes[Index].Length     = Descriptor->AddrLen;
+    FixedRes[Index].Type       = TypeMax;
+
+    if (Descriptor->ResType == ACPI_ADDRESS_SPACE_TYPE_IO) {
+      if (IsRangeInAperture (&RootBridge->Io, Descriptor->AddrRangeMin, Descriptor->AddrLen)) {
+        FixedRes[Index].Type        = TypeIo;
+        FixedRes[Index].Translation = RootBridge->Io.Translation;
+      }
+    } else {
+      Prefetchable = (Descriptor->SpecificFlag &
+                      EFI_ACPI_MEMORY_RESOURCE_SPECIFIC_FLAG_CACHEABLE_PREFETCHABLE) != 0;
+
+      if (Prefetchable &&
+          IsRangeInAperture (&RootBridge->PMem, Descriptor->AddrRangeMin, Descriptor->AddrLen))
+      {
+        FixedRes[Index].Type        = TypePMem32;
+        FixedRes[Index].Translation = RootBridge->PMem.Translation;
+      } else if (Prefetchable &&
+                 IsRangeInAperture (&RootBridge->PMemAbove4G, Descriptor->AddrRangeMin, Descriptor->AddrLen))
+      {
+        FixedRes[Index].Type        = TypePMem64;
+        FixedRes[Index].Translation = RootBridge->PMemAbove4G.Translation;
+      } else if (IsRangeInAperture (&RootBridge->Mem, Descriptor->AddrRangeMin, Descriptor->AddrLen)) {
+        FixedRes[Index].Type        = TypeMem32;
+        FixedRes[Index].Translation = RootBridge->Mem.Translation;
+      } else if (IsRangeInAperture (&RootBridge->MemAbove4G, Descriptor->AddrRangeMin, Descriptor->AddrLen)) {
+        FixedRes[Index].Type        = TypeMem64;
+        FixedRes[Index].Translation = RootBridge->MemAbove4G.Translation;
+      }
+    }
+
+    if (FixedRes[Index].Type == TypeMax) {
+      DEBUG ((
+        DEBUG_ERROR,
+        " %s: Fixed range %lx/%lx not covered by any aperture\n",
+        mAcpiAddressSpaceTypeStr[Descriptor->ResType],
+        Descriptor->AddrRangeMin,
+        Descriptor->AddrLen
+        ));
+      FreePool (FixedRes);
+      return EFI_INVALID_PARAMETER;
+    }
+
+    DEBUG ((
+      DEBUG_INFO,
+      " %s: Fixed Base/Length = %lx/%lx\n",
+      mPciResourceTypeStr[FixedRes[Index].Type],
+      FixedRes[Index].DeviceBase,
+      FixedRes[Index].Length
+      ));
+  }
+
+  //
+  // Make sure the buffer returned by Configuration () is large enough to
+  // describe the fixed ranges in addition to the allocated windows.
+  //
+  if (Count > RootBridge->FixedResCapacity) {
+    BufferSize = (TypeMax + Count) * sizeof (EFI_ACPI_ADDRESS_SPACE_DESCRIPTOR) +
+                 sizeof (EFI_ACPI_END_TAG_DESCRIPTOR);
+    ConfigBuffer = AllocatePool (BufferSize);
+    if (ConfigBuffer == NULL) {
+      if (FixedRes != NULL) {
+        FreePool (FixedRes);
+      }
+
+      return EFI_OUT_OF_RESOURCES;
+    }
+
+    FreePool (RootBridge->ConfigBuffer);
+    RootBridge->ConfigBuffer     = ConfigBuffer;
+    RootBridge->FixedResCapacity = Count;
+  }
+
+  FreeFixedResources (RootBridge);
+  RootBridge->FixedRes      = FixedRes;
+  RootBridge->FixedResCount = Count;
+  return EFI_SUCCESS;
 }
 
 /**
