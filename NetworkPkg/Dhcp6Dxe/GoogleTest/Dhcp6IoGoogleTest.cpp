@@ -2161,10 +2161,9 @@ Dhcp6TestAppendRawOption (
 // ReplacementXid, and return SelectStatus. On Dhcp6SendRequest, return
 // SendRequestStatus.
 //
-// Note: when the Dhcp6RcvdAdvertise callback replaces the packet,
-// Dhcp6CallbackUser() frees the original advertisement. The replacement is
-// copied into the cache and not freed by the driver, so the test frees
-// RcvdReplacement itself.
+// When a callback replaces the packet, Dhcp6CallbackUser() frees the
+// original, and the caller's packet pointer is updated to the replacement.
+// The caller frees the current packet once (EFI_DHCP6_CALLBACK).
 //
 static
 EFI_STATUS
@@ -2329,7 +2328,7 @@ TEST_F (Dhcp6AdvertiseSelectTest, RejectModifiedAdvertiseThenAcceptValid) {
   CallbackContext.ReplaceWithInvalidServerId = TRUE;
   Advertise                                  = Dhcp6TestBuildAdvertise (10);
   ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
-  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, Advertise), EFI_NOT_READY);
+  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, &Advertise), EFI_NOT_READY);
   FreePool (Advertise);
 
   EXPECT_EQ (CallbackContext.SelectCount, (UINTN)1);
@@ -2341,7 +2340,7 @@ TEST_F (Dhcp6AdvertiseSelectTest, RejectModifiedAdvertiseThenAcceptValid) {
   CallbackContext.ReplaceWithInvalidServerId = FALSE;
   Advertise                                  = Dhcp6TestBuildAdvertise (10);
   ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
-  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, Advertise), EFI_SUCCESS);
+  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, &Advertise), EFI_SUCCESS);
   FreePool (Advertise);
 
   EXPECT_EQ (CallbackContext.SelectCount, (UINTN)2);
@@ -2361,7 +2360,7 @@ TEST_F (Dhcp6AdvertiseSelectTest, RejectAfterFirstRtKeepsSelectAny) {
   CallbackContext.ReplaceWithInvalidServerId = TRUE;
   Advertise                                  = Dhcp6TestBuildAdvertise (10);
   ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
-  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, Advertise), EFI_NOT_READY);
+  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, &Advertise), EFI_NOT_READY);
   FreePool (Advertise);
 
   EXPECT_EQ (Instance.AdSelect, (EFI_DHCP6_PACKET *)NULL);
@@ -2401,7 +2400,7 @@ TEST_F (Dhcp6AdvertiseSelectTest, RejectReplacementWithOtherXidKeepsSelectAny) {
   CallbackContext.ReplacementXid             = TEST_SOLICIT_XID + 1;
   Advertise                                  = Dhcp6TestBuildAdvertise (10);
   ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
-  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, Advertise), EFI_NOT_READY);
+  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, &Advertise), EFI_NOT_READY);
   FreePool (Advertise);
 
   EXPECT_EQ (Instance.AdSelect, (EFI_DHCP6_PACKET *)NULL);
@@ -2421,7 +2420,7 @@ TEST_F (Dhcp6AdvertiseSelectTest, RejectValidReplacementWithOtherXidThenAcceptVa
   CallbackContext.ReplacementXid = TEST_SOLICIT_XID + 1;
   Advertise                      = Dhcp6TestBuildAdvertise (10);
   ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
-  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, Advertise), EFI_NOT_READY);
+  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, &Advertise), EFI_NOT_READY);
   FreePool (Advertise);
 
   EXPECT_EQ (CallbackContext.SelectCount, (UINTN)1);
@@ -2435,7 +2434,7 @@ TEST_F (Dhcp6AdvertiseSelectTest, RejectValidReplacementWithOtherXidThenAcceptVa
   CallbackContext.ReplacementXid = 0;
   Advertise                      = Dhcp6TestBuildAdvertise (10);
   ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
-  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, Advertise), EFI_SUCCESS);
+  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, &Advertise), EFI_SUCCESS);
   FreePool (Advertise);
 
   EXPECT_EQ (CallbackContext.SelectCount, (UINTN)2);
@@ -2481,11 +2480,14 @@ TEST_F (Dhcp6AdvertiseSelectTest, RejectRcvdReplacementWithOtherXidThenAcceptVal
   Advertise                          = Dhcp6TestBuildAdvertise (10);
   ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
   //
-  // Dhcp6CallbackUser() frees Advertise when the callback replaces it.
+  // Dhcp6CallbackUser() frees the original advertisement when the callback
+  // replaces it, and hands the replacement back to the caller, which frees it
+  // once.
   //
-  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, Advertise), EFI_NOT_READY);
+  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, &Advertise), EFI_NOT_READY);
   ASSERT_NE (CallbackContext.RcvdReplacement, (EFI_DHCP6_PACKET *)NULL);
-  FreePool (CallbackContext.RcvdReplacement);
+  EXPECT_EQ (Advertise, CallbackContext.RcvdReplacement);
+  FreePool (Advertise);
   CallbackContext.RcvdReplacement = NULL;
 
   EXPECT_EQ (CallbackContext.RcvdCount, (UINTN)1);
@@ -2499,7 +2501,7 @@ TEST_F (Dhcp6AdvertiseSelectTest, RejectRcvdReplacementWithOtherXidThenAcceptVal
   CallbackContext.RcvdReplacementXid = 0;
   Advertise                          = Dhcp6TestBuildAdvertise (10);
   ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
-  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, Advertise), EFI_SUCCESS);
+  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, &Advertise), EFI_SUCCESS);
   FreePool (Advertise);
 
   EXPECT_EQ (CallbackContext.SelectCount, (UINTN)2);
@@ -2548,7 +2550,7 @@ TEST_F (Dhcp6AdvertiseSelectTest, SelectWithoutSolicitExpectDeviceError) {
   //
   Advertise = Dhcp6TestBuildAdvertise (10);
   ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
-  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, Advertise), EFI_DEVICE_ERROR);
+  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, &Advertise), EFI_DEVICE_ERROR);
   FreePool (Advertise);
 
   EXPECT_EQ (CallbackContext.SelectCount, (UINTN)0);
@@ -2573,7 +2575,7 @@ TEST_F (Dhcp6AdvertiseSelectTest, ServerUnicastLenZeroAtEndIgnored) {
 
   Advertise = Dhcp6TestAppendRawOption (Dhcp6TestBuildAdvertise (10), Dhcp6OptServerUnicast, 0, NULL);
   ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
-  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, Advertise), EFI_SUCCESS);
+  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, &Advertise), EFI_SUCCESS);
   FreePool (Advertise);
 
   EXPECT_EQ (Instance.IaCb.Ia->State, Dhcp6Requesting);
@@ -2587,7 +2589,7 @@ TEST_F (Dhcp6AdvertiseSelectTest, ServerUnicastLenShortIgnored) {
 
   Advertise = Dhcp6TestAppendRawOption (Dhcp6TestBuildAdvertise (10), Dhcp6OptServerUnicast, 15, mTestUnicastAddr);
   ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
-  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, Advertise), EFI_SUCCESS);
+  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, &Advertise), EFI_SUCCESS);
   FreePool (Advertise);
 
   EXPECT_EQ (Instance.IaCb.Ia->State, Dhcp6Requesting);
@@ -2604,7 +2606,7 @@ TEST_F (Dhcp6AdvertiseSelectTest, ServerUnicastLenLongIgnored) {
   Data[16]  = 0x01;
   Advertise = Dhcp6TestAppendRawOption (Dhcp6TestBuildAdvertise (10), Dhcp6OptServerUnicast, 17, Data);
   ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
-  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, Advertise), EFI_SUCCESS);
+  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, &Advertise), EFI_SUCCESS);
   FreePool (Advertise);
 
   EXPECT_EQ (Instance.IaCb.Ia->State, Dhcp6Requesting);
@@ -2619,7 +2621,7 @@ TEST_F (Dhcp6AdvertiseSelectTest, ServerUnicastValidUsed) {
 
   Advertise = Dhcp6TestAppendRawOption (Dhcp6TestBuildAdvertise (10), Dhcp6OptServerUnicast, 16, mTestUnicastAddr);
   ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
-  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, Advertise), EFI_SUCCESS);
+  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, &Advertise), EFI_SUCCESS);
   FreePool (Advertise);
 
   EXPECT_EQ (Instance.IaCb.Ia->State, Dhcp6Requesting);
@@ -2656,7 +2658,7 @@ TEST_F (Dhcp6AdvertiseSelectTest, SelectReplacementIaStatusCodeLenOneRejected) {
 
   Advertise = Dhcp6TestBuildAdvertise (10);
   ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
-  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, Advertise), EFI_NOT_READY);
+  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, &Advertise), EFI_NOT_READY);
   FreePool (Advertise);
 
   EXPECT_EQ (CallbackContext.SelectCount, (UINTN)1);
@@ -2696,7 +2698,7 @@ Dhcp6TestExpectNoUsableIaDiscarded (
   ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
   OldIa = Instance->IaCb.Ia;
 
-  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (Instance, Advertise), EFI_NOT_READY);
+  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (Instance, &Advertise), EFI_NOT_READY);
   FreePool (Advertise);
 
   EXPECT_EQ (CallbackContext->SelectCount, (UINTN)1);
@@ -2712,7 +2714,7 @@ Dhcp6TestExpectNoUsableIaDiscarded (
 
   Advertise = Dhcp6TestBuildAdvertise (10);
   ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
-  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (Instance, Advertise), EFI_SUCCESS);
+  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (Instance, &Advertise), EFI_SUCCESS);
   FreePool (Advertise);
 
   EXPECT_EQ (CallbackContext->SelectCount, (UINTN)2);
@@ -2814,7 +2816,7 @@ TEST_F (Dhcp6AdvertiseSelectTest, PreferenceLenZeroTreatedAsAbsent) {
   CallbackContext.RcvdStatus = EFI_NOT_READY;
   Advertise                  = Dhcp6TestAppendRawOption (Dhcp6TestBuildAdvertise (10), Dhcp6OptPreference, 0, NULL);
   ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
-  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, Advertise), EFI_NOT_READY);
+  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, &Advertise), EFI_NOT_READY);
   FreePool (Advertise);
 
   EXPECT_NE (Instance.AdSelect, (EFI_DHCP6_PACKET *)NULL);
@@ -2834,7 +2836,7 @@ TEST_F (Dhcp6AdvertiseSelectTest, PreferenceLenTwoTreatedAsAbsent) {
   CallbackContext.RcvdStatus = EFI_NOT_READY;
   Advertise                  = Dhcp6TestAppendRawOption (Dhcp6TestBuildAdvertise (10), Dhcp6OptPreference, 2, Data);
   ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
-  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, Advertise), EFI_NOT_READY);
+  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, &Advertise), EFI_NOT_READY);
   FreePool (Advertise);
 
   EXPECT_NE (Instance.AdSelect, (EFI_DHCP6_PACKET *)NULL);
@@ -2853,7 +2855,7 @@ TEST_F (Dhcp6AdvertiseSelectTest, PreferenceValid255SelectsAtOnce) {
   CallbackContext.RcvdStatus = EFI_NOT_READY;
   Advertise                  = Dhcp6TestAppendRawOption (Dhcp6TestBuildAdvertise (10), Dhcp6OptPreference, 1, Data);
   ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
-  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, Advertise), EFI_SUCCESS);
+  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, &Advertise), EFI_SUCCESS);
   FreePool (Advertise);
 
   EXPECT_EQ (CallbackContext.SelectCount, (UINTN)1);
@@ -2918,4 +2920,362 @@ TEST_F (Dhcp6AdvertiseSelectTest, TimerTransmitNotReadyEndsSession) {
   EXPECT_EQ (Instance.AdSelect, (EFI_DHCP6_PACKET *)NULL);
   EXPECT_EQ (Instance.IaCb.Ia->State, Dhcp6Init);
   EXPECT_EQ (Instance.UdpSts, EFI_DEVICE_ERROR);
+}
+
+////////////////////////////////////////////////////////////////////////
+// Packet ownership after a callback replacement (EFI_DHCP6_CALLBACK)
+////////////////////////////////////////////////////////////////////////
+
+#define TEST_OWN_XID   0x00123456
+#define TEST_OWN_IAID  0x55667788
+
+//
+// Fixed system time for the code under test, which reads gRT->GetTime ().
+//
+static
+EFI_STATUS
+EFIAPI
+Dhcp6OwnTestGetTime (
+  OUT EFI_TIME               *Time,
+  OUT EFI_TIME_CAPABILITIES  *Capabilities OPTIONAL
+  )
+{
+  ZeroMem (Time, sizeof (EFI_TIME));
+  Time->Year  = 2026;
+  Time->Month = 12;
+  Time->Day   = 24;
+  return EFI_SUCCESS;
+}
+
+//
+// Build a message of MessageType for TEST_OWN_XID with a Client ID that
+// holds the fixture client DUID (a 10-octet DUID-LL), a 10-octet Server ID
+// and an IA_NA that holds one IA Address. With RapidCommit, a Rapid Commit
+// option follows.
+//
+static EFI_DHCP6_PACKET *
+Dhcp6OwnTestBuildMessage (
+  UINT8    MessageType,
+  BOOLEAN  RapidCommit
+  )
+{
+  EFI_DHCP6_PACKET  *Packet;
+  UINT8             *Cursor;
+  UINT32            Length;
+  UINT32            Size;
+
+  Length = (UINT32)sizeof (EFI_DHCP6_HEADER) + (4 + 10) + (4 + 10) + (4 + 12 + 4 + 24) + (RapidCommit ? 4 : 0);
+  Size   = (UINT32)OFFSET_OF (EFI_DHCP6_PACKET, Dhcp6) + Length;
+  Packet = (EFI_DHCP6_PACKET *)AllocateZeroPool (Size);
+  if (Packet == NULL) {
+    return NULL;
+  }
+
+  Packet->Size                       = Size;
+  Packet->Length                     = Length;
+  Packet->Dhcp6.Header.MessageType   = MessageType;
+  Packet->Dhcp6.Header.TransactionId = TEST_OWN_XID;
+  Cursor                             = Packet->Dhcp6.Option;
+
+  //
+  // Client Identifier, DUID-LL.
+  //
+  WriteUnaligned16 ((UINT16 *)Cursor, HTONS (Dhcp6OptClientId));
+  WriteUnaligned16 ((UINT16 *)(Cursor + 2), HTONS (10));
+  Cursor   += 4;
+  Cursor[1] = 3;
+  Cursor[3] = 1;
+  Cursor   += 10;
+
+  //
+  // Server Identifier.
+  //
+  WriteUnaligned16 ((UINT16 *)Cursor, HTONS (Dhcp6OptServerId));
+  WriteUnaligned16 ((UINT16 *)(Cursor + 2), HTONS (10));
+  Cursor += 4;
+  SetMem (Cursor, 10, 0xA5);
+  Cursor += 10;
+
+  //
+  // IA_NA: IAID, T1, T2, then one IA Address option.
+  //
+  WriteUnaligned16 ((UINT16 *)Cursor, HTONS (Dhcp6OptIana));
+  WriteUnaligned16 ((UINT16 *)(Cursor + 2), HTONS (12 + 4 + 24));
+  WriteUnaligned32 ((UINT32 *)(Cursor + 4), HTONL (TEST_OWN_IAID));
+  WriteUnaligned32 ((UINT32 *)(Cursor + 8), HTONL (100));
+  WriteUnaligned32 ((UINT32 *)(Cursor + 12), HTONL (200));
+  Cursor += 16;
+  WriteUnaligned16 ((UINT16 *)Cursor, HTONS (Dhcp6OptIaAddr));
+  WriteUnaligned16 ((UINT16 *)(Cursor + 2), HTONS (24));
+  Cursor[4]  = 0x20;
+  Cursor[5]  = 0x01;
+  Cursor[6]  = 0x0D;
+  Cursor[7]  = 0xB8;
+  Cursor[19] = 0x01;
+  WriteUnaligned32 ((UINT32 *)(Cursor + 20), HTONL (300));
+  WriteUnaligned32 ((UINT32 *)(Cursor + 24), HTONL (400));
+  Cursor += 4 + 24;
+
+  if (RapidCommit) {
+    WriteUnaligned16 ((UINT16 *)Cursor, HTONS (Dhcp6OptRapidCommit));
+    WriteUnaligned16 ((UINT16 *)(Cursor + 2), HTONS (0));
+  }
+
+  return Packet;
+}
+
+typedef struct {
+  EFI_STATUS          RcvdStatus;
+  UINTN               RcvdCount;
+  EFI_DHCP6_PACKET    *Replacement;
+  EFI_DHCP6_PACKET    *ReplacementGiven;
+} DHCP6_OWN_TEST_CONTEXT;
+
+//
+// On Dhcp6RcvdAdvertise and Dhcp6RcvdReply, optionally replace the received
+// packet with Replacement, record it in ReplacementGiven, and return
+// RcvdStatus. The driver takes ownership of the replacement.
+//
+static
+EFI_STATUS
+EFIAPI
+Dhcp6OwnTestCallback (
+  IN  EFI_DHCP6_PROTOCOL  *This,
+  IN  VOID                *Context,
+  IN  EFI_DHCP6_STATE     CurrentState,
+  IN  EFI_DHCP6_EVENT     Dhcp6Event,
+  IN  EFI_DHCP6_PACKET    *Packet,
+  OUT EFI_DHCP6_PACKET    **NewPacket OPTIONAL
+  )
+{
+  DHCP6_OWN_TEST_CONTEXT  *TestContext;
+
+  TestContext = (DHCP6_OWN_TEST_CONTEXT *)Context;
+  if ((Dhcp6Event != Dhcp6RcvdAdvertise) && (Dhcp6Event != Dhcp6RcvdReply)) {
+    return EFI_SUCCESS;
+  }
+
+  TestContext->RcvdCount++;
+  if ((TestContext->Replacement != NULL) && (NewPacket != NULL)) {
+    *NewPacket                    = TestContext->Replacement;
+    TestContext->ReplacementGiven = TestContext->Replacement;
+    TestContext->Replacement      = NULL;
+  }
+
+  return TestContext->RcvdStatus;
+}
+
+//
+// Free the data block of a NET_BUF built by Dhcp6TestWrapPacket().
+//
+static
+VOID
+EFIAPI
+Dhcp6TestFreeWrapData (
+  IN VOID  *Arg
+  )
+{
+  FreePool (Arg);
+}
+
+//
+// Return a NET_BUF that holds the DHCPv6 message of Packet, as UdpIo hands
+// it to Dhcp6ReceivePacket(). Dhcp6ReceivePacket() frees the NET_BUF. The
+// data block is an external fragment, so that it is freed with FreePool()
+// and not through the boot services table, which is a mock here.
+//
+static NET_BUF *
+Dhcp6TestWrapPacket (
+  EFI_DHCP6_PACKET  *Packet
+  )
+{
+  NET_BUF       *Nbuf;
+  NET_FRAGMENT  Fragment;
+  UINT8         *Data;
+
+  Data = (UINT8 *)AllocateCopyPool (Packet->Length, &Packet->Dhcp6);
+  if (Data == NULL) {
+    return NULL;
+  }
+
+  Fragment.Bulk = Data;
+  Fragment.Len  = Packet->Length;
+  Nbuf          = NetbufFromExt (&Fragment, 1, 0, 0, Dhcp6TestFreeWrapData, Data);
+  if (Nbuf == NULL) {
+    FreePool (Data);
+  }
+
+  return Nbuf;
+}
+
+//
+// A stateful instance registered on its service, with one outstanding
+// Solicit, so that Dhcp6ReceivePacket() dispatches a message for
+// TEST_OWN_XID to it.
+//
+class Dhcp6PacketOwnershipTest : public ::testing::Test {
+public:
+  DHCP6_INSTANCE Instance                    = { 0 };
+  DHCP6_SERVICE Service                      = { 0 };
+  EFI_DHCP6_CONFIG_DATA Config               = { 0 };
+  EFI_RUNTIME_SERVICES RuntimeServices       = { 0 };
+  EFI_RUNTIME_SERVICES *SavedRuntimeServices = NULL;
+  DHCP6_OWN_TEST_CONTEXT CallbackContext     = { 0 };
+  DHCP6_TX_CB *TxCb                          = NULL;
+
+protected:
+  virtual void
+  SetUp (
+    )
+  {
+    EFI_DHCP6_PACKET  *TxPacket;
+
+    SavedRuntimeServices    = gRT;
+    RuntimeServices.GetTime = Dhcp6OwnTestGetTime;
+    gRT                     = &RuntimeServices;
+
+    Service.ClientId = (EFI_DHCP6_DUID *)AllocateZeroPool (sizeof (EFI_DHCP6_DUID) + 10);
+    ASSERT_NE (Service.ClientId, (EFI_DHCP6_DUID *)NULL);
+    Service.ClientId->Length  = 10;
+    Service.ClientId->Duid[1] = 3;
+    Service.ClientId->Duid[3] = 1;
+    InitializeListHead (&Service.Child);
+
+    Config.IaDescriptor.Type = Dhcp6OptIana;
+    Config.IaDescriptor.IaId = TEST_OWN_IAID;
+    Config.Dhcp6Callback     = Dhcp6OwnTestCallback;
+    Config.CallbackContext   = &CallbackContext;
+
+    Instance.Service = &Service;
+    Instance.Config  = &Config;
+    InitializeListHead (&Instance.TxList);
+    InitializeListHead (&Instance.InfList);
+    InsertTailList (&Service.Child, &Instance.Link);
+
+    Instance.IaCb.Ia = (EFI_DHCP6_IA *)AllocateZeroPool (sizeof (EFI_DHCP6_IA));
+    ASSERT_NE (Instance.IaCb.Ia, (EFI_DHCP6_IA *)NULL);
+    Instance.IaCb.Ia->Descriptor = Config.IaDescriptor;
+    Instance.IaCb.Ia->State      = Dhcp6Selecting;
+
+    TxPacket = (EFI_DHCP6_PACKET *)AllocateZeroPool (DHCP6_BASE_PACKET_SIZE);
+    ASSERT_NE (TxPacket, (EFI_DHCP6_PACKET *)NULL);
+    TxPacket->Size                       = DHCP6_BASE_PACKET_SIZE;
+    TxPacket->Length                     = sizeof (EFI_DHCP6_HEADER);
+    TxPacket->Dhcp6.Header.MessageType   = Dhcp6MsgSolicit;
+    TxPacket->Dhcp6.Header.TransactionId = TEST_OWN_XID;
+
+    TxCb = (DHCP6_TX_CB *)AllocateZeroPool (sizeof (DHCP6_TX_CB));
+    ASSERT_NE (TxCb, (DHCP6_TX_CB *)NULL);
+    TxCb->TxPacket = TxPacket;
+    TxCb->Xid      = TEST_OWN_XID;
+    TxCb->RetryExp = 1;
+    InsertTailList (&Instance.TxList, &TxCb->Link);
+  }
+
+  virtual void
+  TearDown (
+    )
+  {
+    RemoveEntryList (&Instance.Link);
+
+    //
+    // Frees the retry list, the cached advertisement and the stored Reply.
+    //
+    Dhcp6CleanupSession (&Instance, EFI_ABORTED);
+    if (CallbackContext.Replacement != NULL) {
+      FreePool (CallbackContext.Replacement);
+    }
+
+    FreePool (Instance.IaCb.Ia);
+    FreePool (Service.ClientId);
+    gRT = SavedRuntimeServices;
+  }
+
+  //
+  // Hand Packet to Dhcp6ReceivePacket() as a received datagram.
+  //
+  VOID
+  Receive (
+    EFI_DHCP6_PACKET  *Packet
+    )
+  {
+    NET_BUF        *Wrap;
+    UDP_END_POINT  EndPoint;
+
+    ZeroMem (&EndPoint, sizeof (EndPoint));
+    Wrap = Dhcp6TestWrapPacket (Packet);
+    ASSERT_NE (Wrap, (NET_BUF *)NULL);
+    Dhcp6ReceivePacket (Wrap, &EndPoint, EFI_SUCCESS, &Service);
+  }
+};
+
+// Test Description:
+// The Dhcp6RcvdAdvertise callback replaces the received advertisement and
+// asks to collect more. The driver frees the received packet once, caches a
+// copy of the replacement, and frees the replacement once. Before the fix,
+// the received packet was freed twice and the replacement leaked.
+TEST_F (Dhcp6PacketOwnershipTest, RcvdAdvertiseReplacementFreedOnce) {
+  EFI_DHCP6_PACKET  *Advertise;
+
+  CallbackContext.RcvdStatus  = EFI_NOT_READY;
+  CallbackContext.Replacement = Dhcp6OwnTestBuildMessage (Dhcp6MsgAdvertise, FALSE);
+  ASSERT_NE (CallbackContext.Replacement, (EFI_DHCP6_PACKET *)NULL);
+  Advertise = Dhcp6OwnTestBuildMessage (Dhcp6MsgAdvertise, FALSE);
+  ASSERT_NE (Advertise, (EFI_DHCP6_PACKET *)NULL);
+
+  Receive (Advertise);
+  FreePool (Advertise);
+
+  EXPECT_EQ (CallbackContext.RcvdCount, (UINTN)1);
+  EXPECT_EQ (CallbackContext.Replacement, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_NE (Instance.AdSelect, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_NE (Instance.AdSelect, CallbackContext.ReplacementGiven);
+  EXPECT_EQ (Instance.IaCb.Ia->State, Dhcp6Selecting);
+  EXPECT_FALSE (IsListEmpty (&Instance.TxList));
+}
+
+// Test Description:
+// The Dhcp6RcvdReply callback replaces the Reply to a Request. The driver
+// frees the received packet once and the replacement once, and binds with
+// the replacement.
+TEST_F (Dhcp6PacketOwnershipTest, RcvdReplyReplacementFreedOnce) {
+  EFI_DHCP6_PACKET  *Reply;
+
+  TxCb->TxPacket->Dhcp6.Header.MessageType = Dhcp6MsgRequest;
+  Instance.IaCb.Ia->State                  = Dhcp6Requesting;
+  CallbackContext.Replacement              = Dhcp6OwnTestBuildMessage (Dhcp6MsgReply, FALSE);
+  ASSERT_NE (CallbackContext.Replacement, (EFI_DHCP6_PACKET *)NULL);
+  Reply = Dhcp6OwnTestBuildMessage (Dhcp6MsgReply, FALSE);
+  ASSERT_NE (Reply, (EFI_DHCP6_PACKET *)NULL);
+
+  Receive (Reply);
+  FreePool (Reply);
+
+  EXPECT_EQ (CallbackContext.RcvdCount, (UINTN)1);
+  EXPECT_EQ (CallbackContext.Replacement, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_EQ (Instance.IaCb.Ia->State, Dhcp6Bound);
+  EXPECT_NE (Instance.IaCb.Ia->ReplyPacket, (EFI_DHCP6_PACKET *)NULL);
+  EXPECT_TRUE (IsListEmpty (&Instance.TxList));
+}
+
+// Test Description:
+// With Rapid Commit, a Reply in the Selecting state is handled through
+// Dhcp6HandleAdvertiseMsg(). When the Dhcp6RcvdReply callback replaces it,
+// the caller gets the replacement back and frees it once.
+TEST_F (Dhcp6PacketOwnershipTest, RapidCommitReplyReplacementReturned) {
+  EFI_DHCP6_PACKET  *Reply;
+
+  Config.RapidCommit          = TRUE;
+  CallbackContext.Replacement = Dhcp6OwnTestBuildMessage (Dhcp6MsgReply, TRUE);
+  ASSERT_NE (CallbackContext.Replacement, (EFI_DHCP6_PACKET *)NULL);
+  Reply = Dhcp6OwnTestBuildMessage (Dhcp6MsgReply, TRUE);
+  ASSERT_NE (Reply, (EFI_DHCP6_PACKET *)NULL);
+
+  EXPECT_EQ (Dhcp6HandleAdvertiseMsg (&Instance, &Reply), EFI_SUCCESS);
+  EXPECT_EQ (Reply, CallbackContext.ReplacementGiven);
+  FreePool (Reply);
+
+  EXPECT_EQ (CallbackContext.RcvdCount, (UINTN)1);
+  EXPECT_EQ (Instance.IaCb.Ia->State, Dhcp6Bound);
+  EXPECT_TRUE (IsListEmpty (&Instance.TxList));
 }

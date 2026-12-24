@@ -2505,8 +2505,12 @@ ON_ERROR:
 /**
   Handle with the Dhcp6 reply message.
 
-  @param[in]  Instance        The pointer to Dhcp6 instance.
-  @param[in]  Packet          The pointer to the Dhcp6 reply message.
+  @param[in]      Instance        The pointer to Dhcp6 instance.
+  @param[in, out] PacketPtr       On input, the pointer to the received Dhcp6
+                                  reply message. On output, the pointer to the
+                                  current packet, which the Dhcp6RcvdReply
+                                  callback may have replaced. The caller owns
+                                  this packet and must free it.
 
   @retval EFI_SUCCESS           Processed the reply message successfully.
   @retval EFI_OUT_OF_RESOURCES  Required system resources could not be allocated.
@@ -2516,17 +2520,21 @@ ON_ERROR:
 **/
 EFI_STATUS
 Dhcp6HandleReplyMsg (
-  IN DHCP6_INSTANCE    *Instance,
-  IN EFI_DHCP6_PACKET  *Packet
+  IN     DHCP6_INSTANCE    *Instance,
+  IN OUT EFI_DHCP6_PACKET  **PacketPtr
   )
 {
-  EFI_STATUS  Status;
-  UINT8       *Option;
-  UINT16      StsCode;
+  EFI_STATUS        Status;
+  EFI_DHCP6_PACKET  *Packet;
+  UINT8             *Option;
+  UINT16            StsCode;
 
   ASSERT (Instance->Config != NULL);
   ASSERT (Instance->IaCb.Ia != NULL);
-  ASSERT (Packet != NULL);
+  ASSERT (PacketPtr != NULL);
+  ASSERT (*PacketPtr != NULL);
+
+  Packet = *PacketPtr;
 
   if (Packet->Dhcp6.Header.MessageType != Dhcp6MsgReply) {
     return EFI_DEVICE_ERROR;
@@ -2569,8 +2577,12 @@ Dhcp6HandleReplyMsg (
 
   //
   // Callback to user with the received packet and check the user's feedback.
+  // The callback may replace the packet, and Dhcp6CallbackUser() then frees
+  // the original. Pass the caller's pointer, so that the caller always holds
+  // the current packet and frees it once (EFI_DHCP6_CALLBACK).
   //
-  Status = Dhcp6CallbackUser (Instance, Dhcp6RcvdReply, &Packet);
+  Status = Dhcp6CallbackUser (Instance, Dhcp6RcvdReply, PacketPtr);
+  Packet = *PacketPtr;
 
   if (EFI_ERROR (Status)) {
     return Status;
@@ -3001,8 +3013,13 @@ ON_DISCARD:
 /**
   Handle with the Dhcp6 advertisement message.
 
-  @param[in]  Instance        The pointer to the Dhcp6 instance.
-  @param[in]  Packet          The pointer to the Dhcp6 advertisement message.
+  @param[in]      Instance        The pointer to the Dhcp6 instance.
+  @param[in, out] PacketPtr       On input, the pointer to the received Dhcp6
+                                  advertisement message. On output, the pointer
+                                  to the current packet, which the
+                                  Dhcp6RcvdAdvertise or Dhcp6RcvdReply callback
+                                  may have replaced. The caller owns this
+                                  packet and must free it.
 
   @retval EFI_SUCCESS           Processed the advertisement message successfully.
   @retval EFI_NOT_READY         The advertisement message was cached, or the
@@ -3015,17 +3032,21 @@ ON_DISCARD:
 **/
 EFI_STATUS
 Dhcp6HandleAdvertiseMsg (
-  IN DHCP6_INSTANCE    *Instance,
-  IN EFI_DHCP6_PACKET  *Packet
+  IN     DHCP6_INSTANCE    *Instance,
+  IN OUT EFI_DHCP6_PACKET  **PacketPtr
   )
 {
-  EFI_STATUS  Status;
-  UINT8       *Option;
-  BOOLEAN     Timeout;
+  EFI_STATUS        Status;
+  EFI_DHCP6_PACKET  *Packet;
+  UINT8             *Option;
+  BOOLEAN           Timeout;
 
   ASSERT (Instance->Config);
   ASSERT (Instance->IaCb.Ia);
+  ASSERT (PacketPtr != NULL);
+  ASSERT (*PacketPtr != NULL);
 
+  Packet  = *PacketPtr;
   Timeout = FALSE;
 
   //
@@ -3037,7 +3058,7 @@ Dhcp6HandleAdvertiseMsg (
   Option = Dhcp6SeekPacketOption (Packet, Dhcp6OptRapidCommit);
 
   if ((Option != NULL) && Instance->Config->RapidCommit && (Packet->Dhcp6.Header.MessageType == Dhcp6MsgReply)) {
-    return Dhcp6HandleReplyMsg (Instance, Packet);
+    return Dhcp6HandleReplyMsg (Instance, PacketPtr);
   }
 
   if (Packet->Dhcp6.Header.MessageType != Dhcp6MsgAdvertise) {
@@ -3061,8 +3082,13 @@ Dhcp6HandleAdvertiseMsg (
 
   //
   // Callback to user with the received packet and check the user's feedback.
+  // The callback may replace the packet, and Dhcp6CallbackUser() then frees
+  // the original. Pass the caller's pointer, so that the caller always holds
+  // the current packet and frees it once (EFI_DHCP6_CALLBACK). The cached
+  // advertisement below is a copy.
   //
-  Status = Dhcp6CallbackUser (Instance, Dhcp6RcvdAdvertise, &Packet);
+  Status = Dhcp6CallbackUser (Instance, Dhcp6RcvdAdvertise, PacketPtr);
+  Packet = *PacketPtr;
 
   if (!EFI_ERROR (Status)) {
     //
@@ -3158,23 +3184,32 @@ Dhcp6HandleAdvertiseMsg (
 /**
   The Dhcp6 stateful exchange process routine.
 
-  @param[in]  Instance        The pointer to the Dhcp6 instance.
-  @param[in]  Packet          The pointer to the received Dhcp6 message.
+  @param[in]      Instance        The pointer to the Dhcp6 instance.
+  @param[in, out] PacketPtr       On input, the pointer to the received Dhcp6
+                                  message. On output, the pointer to the
+                                  current packet, which a user callback may
+                                  have replaced. The caller owns this packet
+                                  and must free it.
 
 **/
 VOID
 Dhcp6HandleStateful (
-  IN DHCP6_INSTANCE    *Instance,
-  IN EFI_DHCP6_PACKET  *Packet
+  IN     DHCP6_INSTANCE    *Instance,
+  IN OUT EFI_DHCP6_PACKET  **PacketPtr
   )
 {
-  EFI_STATUS      Status;
-  EFI_DHCP6_DUID  *ClientId;
-  EFI_DHCP6_DUID  *ServerId;
-  DHCP6_SERVICE   *Service;
-  UINT8           *Option;
-  UINT16          OptLen;
+  EFI_STATUS        Status;
+  EFI_DHCP6_PACKET  *Packet;
+  EFI_DHCP6_DUID    *ClientId;
+  EFI_DHCP6_DUID    *ServerId;
+  DHCP6_SERVICE     *Service;
+  UINT8             *Option;
+  UINT16            OptLen;
 
+  ASSERT (PacketPtr != NULL);
+  ASSERT (*PacketPtr != NULL);
+
+  Packet   = *PacketPtr;
   Service  = Instance->Service;
   ClientId = Service->ClientId;
   Status   = EFI_SUCCESS;
@@ -3233,13 +3268,17 @@ Dhcp6HandleStateful (
     goto ON_CONTINUE;
   }
 
+  //
+  // The handlers below may replace the packet through a user callback and
+  // update *PacketPtr. Do not use Packet after them.
+  //
   switch (Instance->IaCb.Ia->State) {
     case Dhcp6Selecting:
       //
       // Handle the advertisement message when in the Dhcp6Selecting state.
       // Do not need check return status, if failed, just continue to the next.
       //
-      Dhcp6HandleAdvertiseMsg (Instance, Packet);
+      Dhcp6HandleAdvertiseMsg (Instance, PacketPtr);
       break;
 
     case Dhcp6Requesting:
@@ -3253,7 +3292,7 @@ Dhcp6HandleStateful (
       // Dhcp6Rebinding, Dhcp6Releasing and Dhcp6Declining state.
       // If failed here, it should reset the current session.
       //
-      Status = Dhcp6HandleReplyMsg (Instance, Packet);
+      Status = Dhcp6HandleReplyMsg (Instance, PacketPtr);
       if (EFI_ERROR (Status)) {
         goto ON_EXIT;
       }
@@ -3490,9 +3529,11 @@ Dhcp6ReceivePacket (
   }
 
   //
-  // Skip this packet if not dispatched to any instance.
+  // Skip this packet if not dispatched to any instance. Instance is set
+  // whenever the packet is dispatched. Check it as well, so that the code
+  // does not rely on the flag alone before Instance is used.
   //
-  if (!IsDispatched) {
+  if (!IsDispatched || (Instance == NULL)) {
     goto ON_CONTINUE;
   }
 
@@ -3502,7 +3543,12 @@ Dhcp6ReceivePacket (
   if (IsStateless) {
     Dhcp6HandleStateless (Instance, Packet);
   } else {
-    Dhcp6HandleStateful (Instance, Packet);
+    //
+    // The stateful handlers may replace the packet through a user callback.
+    // Pass Packet by reference, so that it always holds the current packet,
+    // which is freed once below (EFI_DHCP6_CALLBACK).
+    //
+    Dhcp6HandleStateful (Instance, &Packet);
   }
 
 ON_CONTINUE:
