@@ -271,6 +271,7 @@ struct _DHCP6_INF_CB {
   EFI_DHCP6_INFO_CALLBACK    ReplyCallback;
   VOID                       *CallbackContext;
   EFI_EVENT                  TimeoutEvent;
+  BOOLEAN                    SendClientId;
 };
 
 //

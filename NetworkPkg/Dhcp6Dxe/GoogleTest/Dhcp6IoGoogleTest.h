@@ -113,6 +113,24 @@ Dhcp6GetValidatedServerId (
   );
 
 /**
+  Check that a packet has a Client Identifier option that holds the client's
+  DUID (RFC 8415 Sections 16.3 and 16.10).
+
+  @param[in]  Packet          The pointer to the packet to check.
+  @param[in]  ClientId        The pointer to the client's DUID.
+
+  @retval TRUE   The packet has a Client Identifier option that lies inside
+                 the packet and holds exactly the client's DUID.
+  @retval FALSE  Packet or ClientId is NULL, or the option is missing, lies
+                 outside the packet, or does not hold the client's DUID.
+**/
+BOOLEAN
+Dhcp6IsValidClientId (
+  IN EFI_DHCP6_PACKET  *Packet,
+  IN EFI_DHCP6_DUID    *ClientId
+  );
+
+/**
   Handle with the Dhcp6 advertisement message.
 
   @param[in]      Instance        The pointer to the Dhcp6 instance.

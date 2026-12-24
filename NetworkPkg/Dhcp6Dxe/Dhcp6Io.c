@@ -967,6 +967,50 @@ Dhcp6GetValidatedServerId (
 }
 
 /**
+  Check that a packet has a Client Identifier option that holds the client's
+  DUID (RFC 8415 Sections 16.3 and 16.10).
+
+  @param[in]  Packet          The pointer to the packet to check.
+  @param[in]  ClientId        The pointer to the client's DUID.
+
+  @retval TRUE   The packet has a Client Identifier option that lies inside
+                 the packet and holds exactly the client's DUID.
+  @retval FALSE  Packet or ClientId is NULL, or the option is missing, lies
+                 outside the packet, or does not hold the client's DUID.
+**/
+BOOLEAN
+Dhcp6IsValidClientId (
+  IN EFI_DHCP6_PACKET  *Packet,
+  IN EFI_DHCP6_DUID    *ClientId
+  )
+{
+  UINT8   *Option;
+  UINT16  OptLen;
+
+  if ((Packet == NULL) || (ClientId == NULL)) {
+    return FALSE;
+  }
+
+  Option = Dhcp6SeekPacketOption (Packet, Dhcp6OptClientId);
+  if (Option == NULL) {
+    return FALSE;
+  }
+
+  //
+  // RFC 8415 Section 21.2: option-len is the length of the DUID. Check it
+  // against the client's DUID length before comparing, so the comparison
+  // cannot read past the end of the option.
+  //
+  if (EFI_ERROR (Dhcp6GetValidatedOptionLen (Packet, Option, &OptLen)) ||
+      (OptLen != ClientId->Length))
+  {
+    return FALSE;
+  }
+
+  return (BOOLEAN)(CompareMem (DHCP6_OFFSET_OF_OPT_DATA (Option), ClientId->Duid, ClientId->Length) == 0);
+}
+
+/**
   Seek StatusCode Option in package. A Status Code option may appear in the
   options field of a DHCP message and/or in the options field of another option.
   See details in section 22.13, RFC3315.
@@ -2148,6 +2192,11 @@ Dhcp6StartInfoRequest (
   InfCb->ReplyCallback   = ReplyCallback;
   InfCb->CallbackContext = CallbackContext;
   InfCb->TimeoutEvent    = TimeoutEvent;
+  //
+  // Record whether the Information-request carries the Client Identifier,
+  // which decides how the Reply is validated (RFC 8415 Section 16.10).
+  //
+  InfCb->SendClientId = SendClientId;
 
   InsertTailList (&Instance->InfList, &InfCb->Link);
 
@@ -2526,8 +2575,10 @@ Dhcp6HandleReplyMsg (
 {
   EFI_STATUS        Status;
   EFI_DHCP6_PACKET  *Packet;
+  EFI_DHCP6_DUID    *ServerId;
   UINT8             *Option;
   UINT16            StsCode;
+  UINT32            Xid;
 
   ASSERT (Instance->Config != NULL);
   ASSERT (Instance->IaCb.Ia != NULL);
@@ -2535,6 +2586,13 @@ Dhcp6HandleReplyMsg (
   ASSERT (*PacketPtr != NULL);
 
   Packet = *PacketPtr;
+
+  //
+  // Dhcp6ReceivePacket() dispatched the received Reply by this transaction
+  // ID, so it is the value used in the original message. Record it before
+  // the callback can replace the packet.
+  //
+  Xid = Packet->Dhcp6.Header.TransactionId;
 
   if (Packet->Dhcp6.Header.MessageType != Dhcp6MsgReply) {
     return EFI_DEVICE_ERROR;
@@ -2586,6 +2644,27 @@ Dhcp6HandleReplyMsg (
 
   if (EFI_ERROR (Status)) {
     return Status;
+  }
+
+  //
+  // RFC 8415 Section 16.10: the client must discard a Reply without a valid
+  // Server Identifier, or whose transaction ID does not match the value used
+  // in the original message. The client sends its Client Identifier in every
+  // stateful message, so the Reply must also hold a Client Identifier that
+  // matches the client's DUID. The callback may have replaced the packet
+  // that Dhcp6HandleStateful() checked, so check it again. Ignore an invalid
+  // Reply, so the original message keeps being retransmitted.
+  //
+  Option = NULL;
+  if (Packet->Dhcp6.Header.TransactionId == Xid) {
+    Option = Dhcp6SeekPacketOption (Packet, Dhcp6OptServerId);
+  }
+
+  if ((Option == NULL) ||
+      EFI_ERROR (Dhcp6GetValidatedServerId (Packet, Option, &ServerId)) ||
+      !Dhcp6IsValidClientId (Packet, Instance->Service->ClientId))
+  {
+    return EFI_SUCCESS;
   }
 
   //
@@ -2773,7 +2852,7 @@ ON_EXIT:
   if (!EFI_ERROR (Status)) {
     Status = Dhcp6DequeueRetry (
                Instance,
-               Packet->Dhcp6.Header.TransactionId,
+               Xid,
                FALSE
                );
   }
@@ -2788,11 +2867,12 @@ ON_EXIT:
   @param[in]  AdSelect        The pointer to the selected Dhcp6 advertisement message.
 
   @retval EFI_SUCCESS           Selected the right advertisement message successfully.
-  @retval EFI_NOT_READY         The selected advertisement message is invalid,
-                                or it has no usable IA (RFC 8415 Section
-                                18.2.9). It was discarded and the Solicit
-                                retransmission is still active. This status is
-                                returned only in this case.
+  @retval EFI_NOT_READY         The selected advertisement message is invalid
+                                (RFC 8415 Section 16.3), or it has no usable
+                                IA (RFC 8415 Section 18.2.9). It was discarded
+                                and the Solicit retransmission is still
+                                active. This status is returned only in this
+                                case.
   @retval EFI_OUT_OF_RESOURCES  Required system resources could not be allocated.
                                 If the Solicit was already dequeued, the session
                                 has been cleaned up.
@@ -2872,17 +2952,22 @@ Dhcp6SelectAdvertiseMsg (
 
   //
   // RFC 8415 Section 16.3: the client must discard an Advertise without a
-  // valid Server Identifier, or whose transaction ID does not match the
-  // value the client used in its Solicit. The packet may have been replaced
-  // by the Dhcp6RcvdAdvertise callback or by the Dhcp6SelectAdvertise
-  // callback above, so check it here, before the Solicit is dequeued.
+  // valid Server Identifier, without a Client Identifier that matches the
+  // client's DUID, or whose transaction ID does not match the value the
+  // client used in its Solicit. The packet may have been replaced by the
+  // Dhcp6RcvdAdvertise callback or by the Dhcp6SelectAdvertise callback
+  // above, so check it here, before the Ia is updated and the Solicit is
+  // dequeued.
   //
   Option = NULL;
   if (AdSelect->Dhcp6.Header.TransactionId == SolicitXid) {
     Option = Dhcp6SeekPacketOption (AdSelect, Dhcp6OptServerId);
   }
 
-  if ((Option == NULL) || EFI_ERROR (Dhcp6GetValidatedServerId (AdSelect, Option, &ServerId))) {
+  if ((Option == NULL) ||
+      EFI_ERROR (Dhcp6GetValidatedServerId (AdSelect, Option, &ServerId)) ||
+      !Dhcp6IsValidClientId (AdSelect, Instance->Service->ClientId))
+  {
     goto ON_DISCARD;
   }
 
@@ -3204,7 +3289,6 @@ Dhcp6HandleStateful (
   EFI_DHCP6_DUID    *ServerId;
   DHCP6_SERVICE     *Service;
   UINT8             *Option;
-  UINT16            OptLen;
 
   ASSERT (PacketPtr != NULL);
   ASSERT (*PacketPtr != NULL);
@@ -3230,24 +3314,11 @@ Dhcp6HandleStateful (
   }
 
   //
-  // Check whether include client Id or not.
+  // RFC 8415 Sections 16.3 and 16.10: discard the message unless it has a
+  // Client Identifier option that matches this client's DUID. The client
+  // always sends its Client Identifier in stateful exchanges.
   //
-  Option = Dhcp6SeekPacketOption (Packet, Dhcp6OptClientId);
-
-  if (Option == NULL) {
-    goto ON_CONTINUE;
-  }
-
-  //
-  // RFC 8415 Section 16.3 and 16.10: discard the message unless the Client
-  // Identifier matches this client's DUID. Verify the received option length
-  // before comparing, so the comparison cannot read past the end of the
-  // packet.
-  //
-  if (EFI_ERROR (Dhcp6GetValidatedOptionLen (Packet, Option, &OptLen)) ||
-      (OptLen != ClientId->Length) ||
-      (CompareMem (DHCP6_OFFSET_OF_OPT_DATA (Option), ClientId->Duid, ClientId->Length) != 0))
-  {
+  if (!Dhcp6IsValidClientId (Packet, ClientId)) {
     goto ON_CONTINUE;
   }
 
@@ -3361,7 +3432,11 @@ Dhcp6HandleStateless (
     }
   }
 
-  if (!IsMatched) {
+  //
+  // InfCb is set whenever a match is found. Check it as well, so that the
+  // code does not rely on the flag alone before InfCb is used below.
+  //
+  if (!IsMatched || (InfCb == NULL)) {
     goto ON_EXIT;
   }
 
@@ -3379,6 +3454,21 @@ Dhcp6HandleStateless (
   // ON_EXIT re-arms the receive, so the packet is dropped and receiving continues.
   //
   if (EFI_ERROR (Dhcp6GetValidatedServerId (Packet, Option, &ServerId))) {
+    goto ON_EXIT;
+  }
+
+  //
+  // RFC 8415 Section 16.10: if the Information-request included a Client
+  // Identifier option, the Reply must include one that matches the client's
+  // DUID. If it did not, the Reply must not include one. Drop the Reply
+  // otherwise. ON_EXIT re-arms the receive, and the Information-request keeps
+  // being retransmitted.
+  //
+  if (InfCb->SendClientId) {
+    if (!Dhcp6IsValidClientId (Packet, Service->ClientId)) {
+      goto ON_EXIT;
+    }
+  } else if (Dhcp6SeekPacketOption (Packet, Dhcp6OptClientId) != NULL) {
     goto ON_EXIT;
   }
 
