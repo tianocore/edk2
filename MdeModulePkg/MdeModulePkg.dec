@@ -1877,7 +1877,7 @@
   # @Prompt Boot Discovery Policy
   gEfiMdeModulePkgTokenSpaceGuid.PcdBootDiscoveryPolicy|2|UINT32|0x4000000f
 
-[PcdsFixedAtBuild.AARCH64, PcdsPatchableInModule.AARCH64]
+[PcdsFixedAtBuild.AARCH64, PcdsFixedAtBuild.RISCV64, PcdsPatchableInModule.AARCH64, PcdsPatchableInModule.RISCV64]
   gEfiMdeModulePkgTokenSpaceGuid.PcdAcpiExposedTableVersions|0x20|UINT32|0x0001004c
 
 [PcdsFixedAtBuild, PcdsPatchableInModule, PcdsDynamic, PcdsDynamicEx]
