@@ -116,6 +116,149 @@ QueueDpc (
 }
 
 ///////////////////////////////////////////////////////////////////////////////
+// PxeBcDhcp6SarrTest Tests
+///////////////////////////////////////////////////////////////////////////////
+
+class PxeBcDhcp6SarrTest : public ::testing::Test {
+protected:
+  struct Dhcp6Child : EFI_DHCP6_PROTOCOL {
+    PXEBC_PRIVATE_DATA    *Private;
+    EFI_STATUS            ModeStatus = EFI_SUCCESS;
+    EFI_DHCP6_STATE       IaState    = Dhcp6Bound;
+    BOOLEAN               HasIa      = FALSE;
+    BOOLEAN               Configured = FALSE;
+    BOOLEAN               Started    = FALSE;
+  };
+
+  PXEBC_PRIVATE_DATA Private = { };
+  Dhcp6Child Dhcp6           = { };
+
+  static EFI_STATUS
+  EFIAPI
+  ConfigureChild (
+    EFI_DHCP6_PROTOCOL     *This,
+    EFI_DHCP6_CONFIG_DATA  *Config
+    )
+  {
+    Dhcp6Child  *Child = static_cast<Dhcp6Child *> (This);
+
+    if (Config == NULL) {
+      if (Child->Started) {
+        return EFI_ACCESS_DENIED;
+      }
+
+      Child->Configured = FALSE;
+    } else {
+      if (Child->Configured) {
+        return EFI_INVALID_PARAMETER;
+      }
+
+      Child->Configured = TRUE;
+    }
+
+    return EFI_SUCCESS;
+  }
+
+  static EFI_STATUS
+  EFIAPI
+  StartChild (
+    EFI_DHCP6_PROTOCOL  *This
+    )
+  {
+    Dhcp6Child  *Child = static_cast<Dhcp6Child *> (This);
+
+    Child->Started              = TRUE;
+    Child->Private->SelectIndex = 1;
+    return EFI_SUCCESS;
+  }
+
+  static EFI_STATUS
+  EFIAPI
+  StopChild (
+    EFI_DHCP6_PROTOCOL  *This
+    )
+  {
+    static_cast<Dhcp6Child *> (This)->Started = FALSE;
+    return EFI_SUCCESS;
+  }
+
+  static EFI_STATUS
+  EFIAPI
+  GetChildMode (
+    EFI_DHCP6_PROTOCOL     *This,
+    EFI_DHCP6_MODE_DATA    *Mode,
+    EFI_DHCP6_CONFIG_DATA  *Config
+    )
+  {
+    Dhcp6Child  *Child = static_cast<Dhcp6Child *> (This);
+
+    if (!EFI_ERROR (Child->ModeStatus) && Child->HasIa) {
+      Mode->Ia = static_cast<EFI_DHCP6_IA *> (AllocateZeroPool (sizeof (EFI_DHCP6_IA)));
+      if (Mode->Ia == NULL) {
+        return EFI_OUT_OF_RESOURCES;
+      }
+
+      Mode->Ia->IaAddressCount = 1;
+      Mode->Ia->State          = Child->IaState;
+    }
+
+    return Child->ModeStatus;
+  }
+
+  void
+  SetUp (
+    ) override
+  {
+    Dhcp6.Private                           = &Private;
+    Dhcp6.Configure                         = ConfigureChild;
+    Dhcp6.Start                             = StartChild;
+    Dhcp6.Stop                              = StopChild;
+    Dhcp6.GetModeData                       = GetChildMode;
+    Private.PxeBc.Mode                      = &Private.Mode;
+    Private.OfferBuffer[0].Dhcp6.OfferType  = PxeOfferTypeDhcpPxe10;
+    Private.DhcpAck.Dhcp6.Packet.Ack.Length = sizeof (EFI_DHCP6_HEADER);
+  }
+
+  void
+  ExpectSuccessfulRetry (
+    )
+  {
+    Dhcp6.ModeStatus                      = EFI_SUCCESS;
+    Dhcp6.HasIa                           = TRUE;
+    Dhcp6.IaState                         = Dhcp6Bound;
+    Private.DhcpAck.Dhcp6.Packet.Ack.Size = sizeof (EFI_DHCP6_HEADER);
+
+    EXPECT_EQ (PxeBcDhcp6Sarr (&Private, &Dhcp6), EFI_SUCCESS);
+    EXPECT_TRUE (Dhcp6.Configured);
+    EXPECT_TRUE (Dhcp6.Started);
+  }
+};
+
+TEST_F (PxeBcDhcp6SarrTest, RetriesAfterMissingIa) {
+  ASSERT_EQ (PxeBcDhcp6Sarr (&Private, &Dhcp6), EFI_DEVICE_ERROR);
+  ExpectSuccessfulRetry ();
+}
+
+TEST_F (PxeBcDhcp6SarrTest, RetriesAfterUnboundIa) {
+  Dhcp6.HasIa   = TRUE;
+  Dhcp6.IaState = Dhcp6Requesting;
+  ASSERT_EQ (PxeBcDhcp6Sarr (&Private, &Dhcp6), EFI_DEVICE_ERROR);
+  ExpectSuccessfulRetry ();
+}
+
+TEST_F (PxeBcDhcp6SarrTest, RetriesAfterModeDataError) {
+  Dhcp6.ModeStatus = EFI_OUT_OF_RESOURCES;
+  ASSERT_EQ (PxeBcDhcp6Sarr (&Private, &Dhcp6), EFI_OUT_OF_RESOURCES);
+  ExpectSuccessfulRetry ();
+}
+
+TEST_F (PxeBcDhcp6SarrTest, RetriesAfterOfferError) {
+  Dhcp6.HasIa = TRUE;
+  ASSERT_EQ (PxeBcDhcp6Sarr (&Private, &Dhcp6), EFI_BUFFER_TOO_SMALL);
+  ExpectSuccessfulRetry ();
+}
+
+///////////////////////////////////////////////////////////////////////////////
 // PxeBcHandleDhcp6OfferTest Tests
 ///////////////////////////////////////////////////////////////////////////////
 

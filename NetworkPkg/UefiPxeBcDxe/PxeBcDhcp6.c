@@ -1207,7 +1207,7 @@ PxeBcCacheDhcp6Offer (
     //
     // It's a proxy offer without yiaddr, including PXE10, WFM11a or BINL offer.
     //
-    Private->IsProxyRecved = TRUE;
+    Private->IsProxyReceived = TRUE;
 
     if (OfferType == PxeOfferTypeProxyBinl) {
       //
@@ -1325,7 +1325,7 @@ PxeBcSelectDhcp6Offer (
         continue;
       }
 
-      if (!Private->IsProxyRecved &&
+      if (!Private->IsProxyReceived &&
           (OfferType == PxeOfferTypeDhcpOnly) &&
           (Private->OfferBuffer[Index].Dhcp6.OptList[PXEBC_DHCP6_IDX_BOOT_FILE_URL] == NULL))
       {
@@ -1408,7 +1408,7 @@ PxeBcCacheDnsServerAddresses (
   @retval     EFI_SUCCESS           Handled the DHCPv6 offer packet successfully.
   @retval     EFI_NO_RESPONSE       No response to the following request packet.
   @retval     EFI_OUT_OF_RESOURCES  Failed to allocate resources.
-  @retval     EFI_BUFFER_TOO_SMALL  Can't cache the offer pacet.
+  @retval     EFI_BUFFER_TOO_SMALL  Can't cache the offer packet.
 
 **/
 EFI_STATUS
@@ -1448,7 +1448,7 @@ PxeBcHandleDhcp6Offer (
       Status = EFI_NO_RESPONSE;
     }
   } else if (Cache6->OfferType == PxeOfferTypeDhcpOnly) {
-    if (Private->IsProxyRecved) {
+    if (Private->IsProxyReceived) {
       //
       // DhcpOnly offer is selected, so need try to request bootfilename.
       //
@@ -1793,7 +1793,7 @@ PxeBcRegisterIp6Address (
     }
 
     //
-    // Check whether the IP6 address setting is successed.
+    // Check whether the IPv6 address was set successfully.
     //
     DataSize = 0;
     Status   = Ip6Cfg->GetData (
@@ -2327,6 +2327,7 @@ ON_ERROR:
   @param[in]  Dhcp6             The pointer to the EFI_DHCP6_PROTOCOL
 
   @retval EFI_SUCCESS           The S.A.R.R. process successfully finished.
+  @retval EFI_DEVICE_ERROR      DHCPv6 did not return a bound IA.
   @retval Others                Failed to finish the S.A.R.R. process.
 
 **/
@@ -2344,12 +2345,26 @@ PxeBcDhcp6Sarr (
   UINT8                                     Buffer[PXEBC_DHCP6_OPTION_MAX_SIZE];
   UINT32                                    OptCount;
   EFI_STATUS                                Status;
+  EFI_STATUS                                CleanupStatus;
   EFI_IP6_CONFIG_PROTOCOL                   *Ip6Cfg;
   EFI_STATUS                                TimerStatus;
   EFI_EVENT                                 Timer;
   UINT64                                    GetMappingTimeOut;
   UINTN                                     DataSize;
   EFI_IP6_CONFIG_DUP_ADDR_DETECT_TRANSMITS  DadXmits;
+  UINT32                                    MaximumRetransmissionCount;
+  UINT32                                    MaximumRetransmissionDuration;
+
+  MaximumRetransmissionCount    = PcdGet32 (PcdPxeDhcp6SolicitMaximumRetransmissionCount);
+  MaximumRetransmissionDuration = PcdGet32 (PcdPxeDhcp6SolicitMaximumRetransmissionDuration);
+
+  //
+  // The EFI_DHCP6_PROTOCOL requires at least one retransmission limit.
+  //
+  if ((MaximumRetransmissionCount == 0) && (MaximumRetransmissionDuration == 0)) {
+    DEBUG ((DEBUG_ERROR, "%a: DHCPv6 Solicit MRC and MRD must not both be zero\n", __func__));
+    return EFI_INVALID_PARAMETER;
+  }
 
   PxeMode = Private->PxeBc.Mode;
   Ip6Cfg  = Private->Ip6Cfg;
@@ -2379,10 +2394,10 @@ PxeBcDhcp6Sarr (
   Config.IaDescriptor.IaId     = Private->IaId;
   Config.IaDescriptor.Type     = EFI_DHCP6_IA_TYPE_NA;
   Config.SolicitRetransmission = Retransmit;
-  Retransmit->Irt              = 4;
-  Retransmit->Mrc              = 4;
-  Retransmit->Mrt              = 32;
-  Retransmit->Mrd              = 60;
+  Retransmit->Irt              = PcdGet32 (PcdPxeDhcp6SolicitInitialRetransmissionTime);
+  Retransmit->Mrc              = MaximumRetransmissionCount;
+  Retransmit->Mrt              = PcdGet32 (PcdPxeDhcp6SolicitMaximumRetransmissionTime);
+  Retransmit->Mrd              = MaximumRetransmissionDuration;
 
   //
   // Configure the DHCPv6 instance for PXE boot.
@@ -2396,9 +2411,9 @@ PxeBcDhcp6Sarr (
   //
   // Initialize the record fields for DHCPv6 offer in private data.
   //
-  Private->IsProxyRecved = FALSE;
-  Private->OfferNum      = 0;
-  Private->SelectIndex   = 0;
+  Private->IsProxyReceived = FALSE;
+  Private->OfferNum        = 0;
+  Private->SelectIndex     = 0;
   ZeroMem (Private->OfferCount, sizeof (Private->OfferCount));
   ZeroMem (Private->OfferIndex, sizeof (Private->OfferIndex));
 
@@ -2466,25 +2481,33 @@ PxeBcDhcp6Sarr (
   //
   Status = Dhcp6->GetModeData (Dhcp6, &Mode, NULL);
   if (EFI_ERROR (Status)) {
-    Dhcp6->Stop (Dhcp6);
-    return Status;
+    goto ON_ERROR;
   }
 
-  ASSERT ((Mode.Ia != NULL) && (Mode.Ia->State == Dhcp6Bound));
-  //
-  // DHCP6 doesn't have an option to specify the router address on the subnet, the only way to get the
-  // router address in IP6 is the router discovery mechanism (the RS and RA, which only be handled when
-  // the IP policy is Automatic). So we just hold the station IP address here and leave the IP policy as
-  // Automatic, until we get the server IP address. This could let IP6 driver finish the router discovery
-  // to find a valid router address.
-  //
-  CopyMem (&Private->TmpStationIp.v6, &Mode.Ia->IaAddress[0].IpAddress, sizeof (EFI_IPv6_ADDRESS));
+  if ((Mode.Ia == NULL) || (Mode.Ia->State != Dhcp6Bound)) {
+    Status = EFI_DEVICE_ERROR;
+  } else {
+    //
+    // Keep the IP policy automatic for router discovery until the boot server
+    // address is known. DHCPv6 does not provide the subnet's router address.
+    //
+    CopyMem (&Private->TmpStationIp.v6, &Mode.Ia->IaAddress[0].IpAddress, sizeof (EFI_IPv6_ADDRESS));
+  }
+
   if (Mode.ClientId != NULL) {
     FreePool (Mode.ClientId);
   }
 
   if (Mode.Ia != NULL) {
+    if (Mode.Ia->ReplyPacket != NULL) {
+      FreePool (Mode.Ia->ReplyPacket);
+    }
+
     FreePool (Mode.Ia);
+  }
+
+  if (EFI_ERROR (Status)) {
+    goto ON_ERROR;
   }
 
   //
@@ -2492,9 +2515,24 @@ PxeBcDhcp6Sarr (
   //
   Status = PxeBcHandleDhcp6Offer (Private);
   if (EFI_ERROR (Status)) {
-    Dhcp6->Stop (Dhcp6);
-    return Status;
+    goto ON_ERROR;
   }
 
   return EFI_SUCCESS;
+
+ON_ERROR:
+  //
+  // Stop retains the configuration. Clear it so Dhcp() can retry.
+  //
+  CleanupStatus = Dhcp6->Stop (Dhcp6);
+  if (EFI_ERROR (CleanupStatus)) {
+    DEBUG ((DEBUG_WARN, "%a: Failed to stop DHCPv6: %r\n", __func__, CleanupStatus));
+  }
+
+  CleanupStatus = Dhcp6->Configure (Dhcp6, NULL);
+  if (EFI_ERROR (CleanupStatus)) {
+    DEBUG ((DEBUG_WARN, "%a: Failed to clear DHCPv6 configuration: %r\n", __func__, CleanupStatus));
+  }
+
+  return Status;
 }

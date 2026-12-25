@@ -50,7 +50,7 @@ typedef struct {
   //
   // Caller provided buffer to load the file in.
   //
-  UINTN                      CopyedSize;
+  UINTN                      CopiedSize;
   UINTN                      BufferSize;
   UINT8                      *Buffer;
 

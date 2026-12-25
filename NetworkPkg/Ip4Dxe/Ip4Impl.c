@@ -329,7 +329,7 @@ EfiIp4Poll (
   );
 
 EFI_IP4_PROTOCOL
-  mEfiIp4ProtocolTemplete = {
+  mEfiIp4ProtocolTemplate = {
   EfiIp4GetModeData,
   EfiIp4Configure,
   EfiIp4Groups,
@@ -387,7 +387,7 @@ EfiIp4GetModeData (
     // IsStarted is "whether the EfiIp4Configure has been called".
     // IsConfigured is "whether the station address has been configured"
     //
-    Ip4ModeData->IsStarted = (BOOLEAN)(IpInstance->State == IP4_STATE_CONFIGED);
+    Ip4ModeData->IsStarted = (BOOLEAN)(IpInstance->State == IP4_STATE_CONFIGURED);
     CopyMem (&Ip4ModeData->ConfigData, &IpInstance->ConfigData, sizeof (Ip4ModeData->ConfigData));
     Ip4ModeData->IsConfigured = FALSE;
 
@@ -447,7 +447,7 @@ EfiIp4GetModeData (
   Config the MNP parameter used by IP. The IP driver use one MNP
   child to transmit/receive frames. By default, it configures MNP
   to receive unicast/multicast/broadcast. And it will enable/disable
-  the promiscous receive according to whether there is IP child
+  the promiscuous receive according to whether there is IP child
   enable that or not. If Force is FALSE, it will iterate through
   all the IP children to check whether the promiscuous receive
   setting has been changed. If it hasn't been changed, it won't
@@ -539,8 +539,8 @@ Ip4InitProtocol (
   ZeroMem (IpInstance, sizeof (IP4_PROTOCOL));
 
   IpInstance->Signature = IP4_PROTOCOL_SIGNATURE;
-  CopyMem (&IpInstance->Ip4Proto, &mEfiIp4ProtocolTemplete, sizeof (IpInstance->Ip4Proto));
-  IpInstance->State     = IP4_STATE_UNCONFIGED;
+  CopyMem (&IpInstance->Ip4Proto, &mEfiIp4ProtocolTemplate, sizeof (IpInstance->Ip4Proto));
+  IpInstance->State     = IP4_STATE_UNCONFIGURED;
   IpInstance->InDestroy = FALSE;
   IpInstance->Service   = IpSb;
 
@@ -597,7 +597,7 @@ Ip4ConfigProtocol (
   // User is changing packet filters. It must be stopped
   // before the station address can be changed.
   //
-  if (IpInstance->State == IP4_STATE_CONFIGED) {
+  if (IpInstance->State == IP4_STATE_CONFIGURED) {
     //
     // Cancel all the pending transmit/receive from upper layer
     //
@@ -728,7 +728,7 @@ Ip4ConfigProtocol (
   InsertTailList (&IpIf->IpInstances, &IpInstance->AddrLink);
 
   CopyMem (&IpInstance->ConfigData, Config, sizeof (IpInstance->ConfigData));
-  IpInstance->State = IP4_STATE_CONFIGED;
+  IpInstance->State = IP4_STATE_CONFIGURED;
 
   //
   // Although EFI_NO_MAPPING is an error code, the IP child has been
@@ -915,7 +915,7 @@ EfiIp4Configure (
     // If it wants to change the station address, it must configure(NULL)
     // the instance first.
     //
-    if (IpInstance->State == IP4_STATE_CONFIGED) {
+    if (IpInstance->State == IP4_STATE_CONFIGURED) {
       Current = &IpInstance->ConfigData;
 
       if (Current->UseDefaultAddress != IpConfigData->UseDefaultAddress) {
@@ -948,11 +948,11 @@ EfiIp4Configure (
 
     //
     // Consider the following valid sequence: Mnp is unloaded-->Ip Stopped-->Udp Stopped,
-    // Configure (ThisIp, NULL). If the state is changed to UNCONFIGED,
+    // Configure (ThisIp, NULL). If the state is changed to UNCONFIGURED,
     // the unload fails miserably.
     //
-    if (IpInstance->State == IP4_STATE_CONFIGED) {
-      IpInstance->State = IP4_STATE_UNCONFIGED;
+    if (IpInstance->State == IP4_STATE_CONFIGURED) {
+      IpInstance->State = IP4_STATE_UNCONFIGURED;
     }
   }
 
@@ -1122,7 +1122,7 @@ EfiIp4Groups (
   IpInstance = IP4_INSTANCE_FROM_PROTOCOL (This);
   OldTpl     = gBS->RaiseTPL (TPL_CALLBACK);
 
-  if (IpInstance->State != IP4_STATE_CONFIGED) {
+  if (IpInstance->State != IP4_STATE_CONFIGURED) {
     Status = EFI_NOT_STARTED;
     goto ON_EXIT;
   }
@@ -1219,7 +1219,7 @@ EfiIp4Routes (
   IpInstance = IP4_INSTANCE_FROM_PROTOCOL (This);
   OldTpl     = gBS->RaiseTPL (TPL_CALLBACK);
 
-  if (IpInstance->State != IP4_STATE_CONFIGED) {
+  if (IpInstance->State != IP4_STATE_CONFIGURED) {
     Status = EFI_NOT_STARTED;
     goto ON_EXIT;
   }
@@ -1590,7 +1590,7 @@ EfiIp4Transmit (
 
   IpInstance = IP4_INSTANCE_FROM_PROTOCOL (This);
 
-  if (IpInstance->State != IP4_STATE_CONFIGED) {
+  if (IpInstance->State != IP4_STATE_CONFIGURED) {
     return EFI_NOT_STARTED;
   }
 
@@ -1859,7 +1859,7 @@ EfiIp4Receive (
 
   OldTpl = gBS->RaiseTPL (TPL_CALLBACK);
 
-  if (IpInstance->State != IP4_STATE_CONFIGED) {
+  if (IpInstance->State != IP4_STATE_CONFIGURED) {
     Status = EFI_NOT_STARTED;
     goto ON_EXIT;
   }
@@ -1886,7 +1886,7 @@ EfiIp4Receive (
   Status = Ip4InstanceDeliverPacket (IpInstance);
 
   //
-  // Dispatch the DPC queued by the NotifyFunction of this instane's receive
+  // Dispatch the DPC queued by the NotifyFunction of this instance's receive
   // event.
   //
   DispatchDpc ();
@@ -2122,7 +2122,7 @@ EfiIp4Cancel (
 
   OldTpl = gBS->RaiseTPL (TPL_CALLBACK);
 
-  if (IpInstance->State != IP4_STATE_CONFIGED) {
+  if (IpInstance->State != IP4_STATE_CONFIGURED) {
     Status = EFI_NOT_STARTED;
     goto ON_EXIT;
   }
@@ -2181,7 +2181,7 @@ EfiIp4Poll (
 
   IpInstance = IP4_INSTANCE_FROM_PROTOCOL (This);
 
-  if (IpInstance->State == IP4_STATE_UNCONFIGED) {
+  if (IpInstance->State == IP4_STATE_UNCONFIGURED) {
     return EFI_NOT_STARTED;
   }
 
@@ -2294,7 +2294,7 @@ Ip4TimerReconfigChecking (
 
   IpSb->MediaPresent = SnpModeData.MediaPresent;
   //
-  // Media transimit Unpresent to Present means new link movement is detected.
+  // A media transition from Unpresent to Present indicates a new link.
   //
   if (!OldMediaPresent && IpSb->MediaPresent && (IpSb->Ip4Config2Instance.Policy == Ip4Config2PolicyDhcp)) {
     //

@@ -81,7 +81,7 @@ TcpFastRecover (
   if (Seg->Ack == Tcb->SndUna) {
     //
     // Step 3: Fast Recovery,
-    // If this is a duplicated ACK, increse Cwnd by SMSS.
+    // If this is a duplicated ACK, increase Cwnd by SMSS.
     //
 
     // Step 4 is skipped here only to be executed later
@@ -118,7 +118,7 @@ TcpFastRecover (
     } else {
       //
       // Step 5 - Partial ACK:
-      // fast retransmit the first unacknowledge field
+      // fast retransmit the first unacknowledged field
       // , then deflate the CWnd
       //
       TcpRetransmit (Tcb, Seg->Ack);
@@ -179,7 +179,7 @@ TcpFastLossRecover (
     } else {
       //
       // Partial ACK:
-      // fast retransmit the first unacknowledge field.
+      // fast retransmit the first unacknowledged field.
       //
       TcpRetransmit (Tcb, Seg->Ack);
       DEBUG (
@@ -734,11 +734,13 @@ TcpInput (
   Parent = NULL;
   Tcb    = NULL;
 
-  Head = (TCP_HEAD *)NetbufGetByte (Nbuf, 0, NULL);
-  ASSERT (Head != NULL);
-
   if (Nbuf->TotalSize < sizeof (TCP_HEAD)) {
     DEBUG ((DEBUG_NET, "TcpInput: received a malformed packet\n"));
+    goto DISCARD;
+  }
+
+  Head = (TCP_HEAD *)NetbufGetByte (Nbuf, 0, NULL);
+  if (Head == NULL) {
     goto DISCARD;
   }
 
@@ -794,6 +796,9 @@ TcpInput (
   }
 
   Seg = TcpFormatNetbuf (Tcb, Nbuf);
+  if (Seg == NULL) {
+    goto DISCARD;
+  }
 
   //
   // RFC1122 recommended reaction to illegal option
@@ -834,7 +839,7 @@ TcpInput (
 
     //
     // Second step: Check ACK.
-    // Any ACK sent to TCP in LISTEN is reseted.
+    // Any ACK sent to TCP in LISTEN is reset.
     //
     if (TCP_FLG_ON (Seg->Flag, TCP_FLG_ACK)) {
       DEBUG (
@@ -1596,7 +1601,10 @@ TcpIcmpInput (
   }
 
   Head = (TCP_HEAD *)NetbufGetByte (Nbuf, 0, NULL);
-  ASSERT (Head != NULL);
+  if (Head == NULL) {
+    ASSERT (Head != NULL);
+    goto CLEAN_EXIT;
+  }
 
   Tcb = TcpLocateTcb (
           Head->DstPort,

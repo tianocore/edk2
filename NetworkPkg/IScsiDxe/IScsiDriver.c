@@ -512,7 +512,7 @@ IScsiStart (
   }
 
   //
-  // If there is already a successul attempt, check whether this attempt is the
+  // If there is already a successful attempt, check whether this attempt is the
   // first "enabled for MPIO" attempt. If not, still try the first attempt.
   // In single path mode, try all attempts.
   //
@@ -772,9 +772,9 @@ IScsiStart (
           mPrivate->ValidSinglePathCount--;
         }
 
-        AttemptConfigData->ValidiBFTPath = FALSE;
+        AttemptConfigData->ValidIbftPath = FALSE;
       } else {
-        AttemptConfigData->ValidiBFTPath = TRUE;
+        AttemptConfigData->ValidIbftPath = TRUE;
       }
 
       //

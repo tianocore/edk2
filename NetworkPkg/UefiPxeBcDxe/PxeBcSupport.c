@@ -320,7 +320,7 @@ PxeBcIcmpErrorDpcHandle (
       (Type != ICMP_PARAMETER_PROBLEM))
   {
     //
-    // The type of the receveid ICMP message should be ICMP_ERROR_MESSAGE.
+    // The type of the received ICMP message should be ICMP_ERROR_MESSAGE.
     //
     goto ON_RECYCLE;
   }
@@ -445,7 +445,7 @@ PxeBcIcmp6ErrorDpcHandle (
       (Type != ICMP_V6_PARAMETER_PROBLEM))
   {
     //
-    // The type of the receveid packet should be an ICMP6 error message.
+    // The type of the received packet should be an ICMP6 error message.
     //
     goto ON_RECYCLE;
   }

@@ -296,9 +296,11 @@ TcpTransmitSegment (
     Len = TcpBuildOption (Tcb, Nbuf);
   }
 
-  ASSERT ((Len % 4 == 0) && (Len <= 40));
+  if (Len == MAX_UINT16) {
+    return -1;
+  }
 
-  Len += sizeof (TCP_HEAD);
+  ASSERT ((Len % 4 == 0) && (Len <= 40));
 
   Head = (TCP_HEAD *)NetbufAllocSpace (
                        Nbuf,
@@ -306,7 +308,13 @@ TcpTransmitSegment (
                        NET_BUF_HEAD
                        );
 
-  ASSERT (Head != NULL);
+  if (Head == NULL) {
+    ASSERT (Head != NULL);
+    NetbufTrim (Nbuf, Len, NET_BUF_HEAD);
+    return -1;
+  }
+
+  Len += sizeof (TCP_HEAD);
 
   Nbuf->Tcp = Head;
 
@@ -496,7 +504,10 @@ TcpGetSegmentSndQue (
   //
   if (CopyLen != 0) {
     Data = NetbufAllocSpace (Nbuf, CopyLen, NET_BUF_TAIL);
-    ASSERT (Data != NULL);
+    if (Data == NULL) {
+      ASSERT (Data != NULL);
+      goto OnError;
+    }
 
     if ((INT32)NetbufCopy (Node, Offset, CopyLen, Data) != CopyLen) {
       goto OnError;
@@ -560,7 +571,11 @@ TcpGetSegmentSock (
     // copy data to the segment.
     //
     Data = NetbufAllocSpace (Nbuf, Len, NET_BUF_TAIL);
-    ASSERT (Data != NULL);
+    if (Data == NULL) {
+      ASSERT (Data != NULL);
+      NetbufFree (Nbuf);
+      return NULL;
+    }
 
     DataGet = SockGetDataToSend (Tcb->Sk, 0, Len, Data);
   }
@@ -608,6 +623,10 @@ TcpGetSegment (
     Nbuf = TcpGetSegmentSndQue (Tcb, Seq, Len);
   } else {
     Nbuf = TcpGetSegmentSock (Tcb, Seq, Len);
+  }
+
+  if (Nbuf == NULL) {
+    return NULL;
   }
 
   if (TcpVerifySegment (Nbuf) == 0) {
@@ -685,6 +704,11 @@ TcpRetransmit (
   }
 
   if (TcpTransmitSegment (Tcb, Nbuf) != 0) {
+    if (Nbuf->Tcp != NULL) {
+      NetbufTrim (Nbuf, (Nbuf->Tcp->HeadLen << 2), NET_BUF_HEAD);
+      Nbuf->Tcp = NULL;
+    }
+
     goto OnError;
   }
 
@@ -867,7 +891,7 @@ TcpToSendData (
     Seg->End  = End;
     Seg->Flag = Flag;
 
-    if ((TcpVerifySegment (Nbuf) == 0) || (TcpCheckSndQue (&Tcb->SndQue) == 0)) {
+    if (TcpVerifySegment (Nbuf) == 0) {
       DEBUG (
         (DEBUG_ERROR,
          "TcpToSendData: discard a broken segment for TCB %p\n",
@@ -875,6 +899,23 @@ TcpToSendData (
         );
       goto OnError;
     }
+
+    DEBUG_CODE_BEGIN ();
+    //
+    // TcpCheckSndQue walks the whole retransmit queue, so its cost grows with
+    // the number of segments in flight. It is a consistency check only, so
+    // run it in debug builds.
+    //
+    if (TcpCheckSndQue (&Tcb->SndQue) == 0) {
+      DEBUG (
+        (DEBUG_ERROR,
+         "TcpToSendData: discard a broken send queue for TCB %p\n",
+         Tcb)
+        );
+      goto OnError;
+    }
+
+    DEBUG_CODE_END ();
 
     //
     // Don't send an empty segment here.
@@ -890,9 +931,19 @@ TcpToSendData (
     }
 
     if (TcpTransmitSegment (Tcb, Nbuf) != 0) {
-      NetbufTrim (Nbuf, (Nbuf->Tcp->HeadLen << 2), NET_BUF_HEAD);
-      Nbuf->Tcp = NULL;
+      //
+      // TcpTransmitSegment verifies the segment before it attaches a TCP
+      // header, so on that failure Nbuf->Tcp is still NULL and there is no
+      // header to trim.
+      //
+      if (Nbuf->Tcp != NULL) {
+        NetbufTrim (Nbuf, (Nbuf->Tcp->HeadLen << 2), NET_BUF_HEAD);
+        Nbuf->Tcp = NULL;
+      }
 
+      //
+      // The segment, including any FIN, is already on SndQue.
+      //
       if ((Flag & TCP_FLG_FIN) != 0) {
         TCP_SET_FLG (Tcb->CtrlFlag, TCP_CTRL_FIN_SENT);
       }
@@ -1102,7 +1153,7 @@ TcpSendReset (
   )
 {
   NET_BUF   *Nbuf;
-  TCP_HEAD  *Nhead;
+  TCP_HEAD  *NewHeader;
   UINT16    HeadSum;
 
   //
@@ -1118,16 +1169,20 @@ TcpSendReset (
     return -1;
   }
 
-  Nhead = (TCP_HEAD *)NetbufAllocSpace (
-                        Nbuf,
-                        sizeof (TCP_HEAD),
-                        NET_BUF_TAIL
-                        );
+  NewHeader = (TCP_HEAD *)NetbufAllocSpace (
+                            Nbuf,
+                            sizeof (TCP_HEAD),
+                            NET_BUF_TAIL
+                            );
 
-  ASSERT (Nhead != NULL);
+  if (NewHeader == NULL) {
+    ASSERT (NewHeader != NULL);
+    NetbufFree (Nbuf);
+    return -1;
+  }
 
-  Nbuf->Tcp   = Nhead;
-  Nhead->Flag = TCP_FLG_RST;
+  Nbuf->Tcp       = NewHeader;
+  NewHeader->Flag = TCP_FLG_RST;
 
   //
   // Derive Seq/ACK from the segment if no TCB
@@ -1135,26 +1190,26 @@ TcpSendReset (
   //
   if (Tcb == NULL) {
     if (TCP_FLG_ON (Head->Flag, TCP_FLG_ACK)) {
-      Nhead->Seq = Head->Ack;
-      Nhead->Ack = 0;
+      NewHeader->Seq = Head->Ack;
+      NewHeader->Ack = 0;
     } else {
-      Nhead->Seq = 0;
-      TCP_SET_FLG (Nhead->Flag, TCP_FLG_ACK);
-      Nhead->Ack = HTONL (NTOHL (Head->Seq) + Len);
+      NewHeader->Seq = 0;
+      TCP_SET_FLG (NewHeader->Flag, TCP_FLG_ACK);
+      NewHeader->Ack = HTONL (NTOHL (Head->Seq) + Len);
     }
   } else {
-    Nhead->Seq = HTONL (Tcb->SndNxt);
-    Nhead->Ack = HTONL (Tcb->RcvNxt);
-    TCP_SET_FLG (Nhead->Flag, TCP_FLG_ACK);
+    NewHeader->Seq = HTONL (Tcb->SndNxt);
+    NewHeader->Ack = HTONL (Tcb->RcvNxt);
+    TCP_SET_FLG (NewHeader->Flag, TCP_FLG_ACK);
   }
 
-  Nhead->SrcPort  = Head->DstPort;
-  Nhead->DstPort  = Head->SrcPort;
-  Nhead->HeadLen  = (UINT8)(sizeof (TCP_HEAD) >> 2);
-  Nhead->Res      = 0;
-  Nhead->Wnd      = HTONS (0xFFFF);
-  Nhead->Checksum = 0;
-  Nhead->Urg      = 0;
+  NewHeader->SrcPort  = Head->DstPort;
+  NewHeader->DstPort  = Head->SrcPort;
+  NewHeader->HeadLen  = (UINT8)(sizeof (TCP_HEAD) >> 2);
+  NewHeader->Res      = 0;
+  NewHeader->Wnd      = HTONS (0xFFFF);
+  NewHeader->Checksum = 0;
+  NewHeader->Urg      = 0;
 
   if (Version == IP_VERSION_4) {
     HeadSum = NetPseudoHeadChecksum (Local->Addr[0], Remote->Addr[0], 6, 0);
@@ -1162,7 +1217,7 @@ TcpSendReset (
     HeadSum = NetIp6PseudoHeadChecksum (&Local->v6, &Remote->v6, 6, 0);
   }
 
-  Nhead->Checksum = TcpChecksum (Nbuf, HeadSum);
+  NewHeader->Checksum = TcpChecksum (Nbuf, HeadSum);
 
   TcpSendIpPacket (Tcb, Nbuf, Local, Remote, Version);
 

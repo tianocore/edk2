@@ -2323,7 +2323,7 @@ Dhcp6HandleReplyMsg (
   //
   // If the client subsequently receives a valid reply message that includes a
   // rapid commit option since send a solicit with rapid commit option before,
-  // preocess the reply message and discard any reply messages received in
+  // process the reply message and discard any reply messages received in
   // response to the request message.
   // See details in the section-17.1.4 of rfc-3315.
   //
@@ -3084,6 +3084,11 @@ Dhcp6ReceivePacket (
       TxCb = NET_LIST_USER_STRUCT (Entry2, DHCP6_TX_CB, Link);
 
       if (Packet->Dhcp6.Header.TransactionId == TxCb->Xid) {
+        if (TxCb->TxPacket == NULL) {
+          ASSERT (TxCb->TxPacket != NULL);
+          continue;
+        }
+
         //
         // Find the corresponding packet in tx list, and check it whether belongs
         // to stateful exchange process.
@@ -3187,7 +3192,7 @@ Dhcp6LinkMovDetect (
 
   Instance->MediaPresent = Snp->Mode->MediaPresent;
   //
-  // Media transimit Unpresent to Present means new link movement is detected.
+  // A media transition from Unpresent to Present indicates a new link.
   //
   if (!MediaPresent && Instance->MediaPresent) {
     return TRUE;

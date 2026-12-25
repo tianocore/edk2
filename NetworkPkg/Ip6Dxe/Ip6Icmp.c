@@ -316,7 +316,7 @@ DROP:
   process it. If it is a ND message, trigger ND routines to process it.
   Otherwise, deliver it to upper layer.
 
-  @param[in]  IpSb               The IP service that receivd the packet.
+  @param[in]  IpSb               The IP service that received the packet.
   @param[in]  Head               The IP head of the ICMPv6 informational packet.
   @param[in]  Packet             The content of the ICMPv6 informational packet
                                  with IP head removed.

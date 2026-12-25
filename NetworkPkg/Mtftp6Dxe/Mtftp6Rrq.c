@@ -44,14 +44,22 @@ Mtftp6RrqSendAck (
                                sizeof (EFI_MTFTP6_ACK_HEADER),
                                FALSE
                                );
-  ASSERT (Ack != NULL);
+  if (Ack == NULL) {
+    ASSERT (Ack != NULL);
+    NetbufFree (Packet);
+    return EFI_OUT_OF_RESOURCES;
+  }
 
   Ack->Ack.OpCode   = HTONS (EFI_MTFTP6_OPCODE_ACK);
   Ack->Ack.Block[0] = HTONS (BlockNum);
 
   //
-  // Reset current retry count of the instance.
+  // Save the packet for retransmission and reset the retry count.
   //
+  if (Instance->LastPacket != NULL) {
+    NetbufFree (Instance->LastPacket);
+  }
+
   Instance->CurRetry   = 0;
   Instance->LastPacket = Packet;
 
@@ -519,7 +527,7 @@ Mtftp6RrqHandleOack (
   if ((ExtInfo.BitMap & MTFTP6_OPT_MCAST_BIT) != 0) {
     //
     // Save the multicast info. Always update the Master, only update the
-    // multicast IP address, block size, window size, timeoute at the first time. If IP
+    // multicast IP address, block size, window size, timeout at the first time. If IP
     // address is updated, create a UDP child to receive the multicast.
     //
     Instance->IsMaster = ExtInfo.IsMaster;
@@ -755,7 +763,11 @@ Mtftp6RrqInput (
     NetbufCopy (UdpPacket, 0, Len, (UINT8 *)Packet);
   } else {
     Packet = (EFI_MTFTP6_PACKET *)NetbufGetByte (UdpPacket, 0, NULL);
-    ASSERT (Packet != NULL);
+    if (Packet == NULL) {
+      ASSERT (Packet != NULL);
+      Status = EFI_DEVICE_ERROR;
+      goto ON_EXIT;
+    }
   }
 
   Opcode = NTOHS (Packet->OpCode);

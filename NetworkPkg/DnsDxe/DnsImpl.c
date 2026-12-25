@@ -13,7 +13,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 /**
   Remove TokenEntry from TokenMap.
 
-  @param[in] TokenMap          All DNSv4 Token entrys.
+  @param[in] TokenMap          All DNSv4 Token entries.
   @param[in] TokenEntry        TokenEntry need to be removed.
 
   @retval EFI_SUCCESS          Remove TokenEntry from TokenMap successfully.
@@ -48,7 +48,7 @@ Dns4RemoveTokenEntry (
 /**
   Remove TokenEntry from TokenMap.
 
-  @param[in] TokenMap           All DNSv6 Token entrys.
+  @param[in] TokenMap           All DNSv6 Token entries.
   @param[in] TokenEntry         TokenEntry need to be removed.
 
   @retval EFI_SUCCESS           Remove TokenEntry from TokenMap successfully.
@@ -203,7 +203,7 @@ Dns6CancelTokens (
 /**
   Get the TokenEntry from the TokensMap.
 
-  @param[in]  TokensMap           All DNSv4 Token entrys
+  @param[in]  TokensMap           All DNSv4 Token entries
   @param[in]  Token               Pointer to the token to be get.
   @param[out] TokenEntry          Pointer to TokenEntry corresponding Token.
 
@@ -239,7 +239,7 @@ GetDns4TokenEntry (
 /**
   Get the TokenEntry from the TokensMap.
 
-  @param[in]  TokensMap           All DNSv6 Token entrys
+  @param[in]  TokensMap           All DNSv6 Token entries
   @param[in]  Token               Pointer to the token to be get.
   @param[out] TokenEntry          Pointer to TokenEntry corresponding Token.
 
@@ -1090,7 +1090,11 @@ IsValidDnsResponse (
       continue;
     } else {
       TxString = NetbufGetByte (Packet, 0, NULL);
-      ASSERT (TxString != NULL);
+      if (TxString == NULL) {
+        ASSERT (TxString != NULL);
+        continue;
+      }
+
       DnsHeader    = (DNS_HEADER *)TxString;
       QueryName    = (CHAR8 *)(TxString + sizeof (*DnsHeader));
       QuerySection = (DNS_QUERY_SECTION *)(QueryName + AsciiStrLen (QueryName) + 1);
@@ -1202,7 +1206,7 @@ ParseDnsResponse (
   DnsHeader->QuestionsNum   = NTOHS (DnsHeader->QuestionsNum);
   DnsHeader->AnswersNum     = NTOHS (DnsHeader->AnswersNum);
   DnsHeader->AuthorityNum   = NTOHS (DnsHeader->AuthorityNum);
-  DnsHeader->AditionalNum   = NTOHS (DnsHeader->AditionalNum);
+  DnsHeader->AdditionalNum  = NTOHS (DnsHeader->AdditionalNum);
 
   //
   // There is always one QuestionsNum in DNS message. The capability to handle more
@@ -1256,8 +1260,8 @@ ParseDnsResponse (
       goto ON_EXIT;
     }
 
-    ASSERT (Item != NULL);
-    if (Item == NULL) {
+    if ((Item == NULL) || (Item->Key == NULL)) {
+      ASSERT ((Item != NULL) && (Item->Key != NULL));
       *Completed = FALSE;
       Status     = EFI_ABORTED;
       goto ON_EXIT;
@@ -1278,8 +1282,8 @@ ParseDnsResponse (
       goto ON_EXIT;
     }
 
-    ASSERT (Item != NULL);
-    if (Item == NULL) {
+    if ((Item == NULL) || (Item->Key == NULL)) {
+      ASSERT ((Item != NULL) && (Item->Key != NULL));
       *Completed = FALSE;
       Status     = EFI_ABORTED;
       goto ON_EXIT;
@@ -1310,8 +1314,8 @@ ParseDnsResponse (
   // Do some buffer allocations.
   //
   if (Instance->Service->IpVersion == IP_VERSION_4) {
-    ASSERT (Dns4TokenEntry != NULL);
     if (Dns4TokenEntry == NULL) {
+      ASSERT (Dns4TokenEntry != NULL);
       Status = EFI_ABORTED;
       goto ON_EXIT;
     }
@@ -1353,8 +1357,8 @@ ParseDnsResponse (
       }
     }
   } else {
-    ASSERT (Dns6TokenEntry != NULL);
     if (Dns6TokenEntry == NULL) {
+      ASSERT (Dns6TokenEntry != NULL);
       Status = EFI_ABORTED;
       goto ON_EXIT;
     }
@@ -1452,7 +1456,19 @@ ParseDnsResponse (
     //
     // Check whether it's the GeneralLookUp querying.
     //
-    if ((Instance->Service->IpVersion == IP_VERSION_4) && Dns4TokenEntry->GeneralLookUp) {
+    if (Instance->Service->IpVersion == IP_VERSION_4) {
+      if (Dns4TokenEntry == NULL) {
+        ASSERT (Dns4TokenEntry != NULL);
+        Status = EFI_ABORTED;
+        goto ON_EXIT;
+      }
+    } else if (Dns6TokenEntry == NULL) {
+      ASSERT (Dns6TokenEntry != NULL);
+      Status = EFI_ABORTED;
+      goto ON_EXIT;
+    }
+
+    if ((Instance->Service->IpVersion == IP_VERSION_4) && (Dns4TokenEntry != NULL) && Dns4TokenEntry->GeneralLookUp) {
       Dns4RR     = Dns4TokenEntry->Token->RspData.GLookupData->RRList;
       AnswerData = (UINT8 *)AnswerSection + sizeof (*AnswerSection);
 
@@ -1480,7 +1496,7 @@ ParseDnsResponse (
 
       RRCount++;
       Status = EFI_SUCCESS;
-    } else if ((Instance->Service->IpVersion == IP_VERSION_6) && Dns6TokenEntry->GeneralLookUp) {
+    } else if ((Instance->Service->IpVersion == IP_VERSION_6) && (Dns6TokenEntry != NULL) && Dns6TokenEntry->GeneralLookUp) {
       Dns6RR     = Dns6TokenEntry->Token->RspData.GLookupData->RRList;
       AnswerData = (UINT8 *)AnswerSection + sizeof (*AnswerSection);
 
@@ -1518,8 +1534,8 @@ ParseDnsResponse (
           //
           // This is address entry, get Data.
           //
-          ASSERT (Dns4TokenEntry != NULL);
           if (Dns4TokenEntry == NULL) {
+            ASSERT (Dns4TokenEntry != NULL);
             Status = EFI_ABORTED;
             goto ON_EXIT;
           }
@@ -1584,8 +1600,8 @@ ParseDnsResponse (
           //
           // This is address entry, get Data.
           //
-          ASSERT (Dns6TokenEntry != NULL);
           if (Dns6TokenEntry == NULL) {
+            ASSERT (Dns6TokenEntry != NULL);
             Status = EFI_ABORTED;
             goto ON_EXIT;
           }
@@ -1668,8 +1684,8 @@ ParseDnsResponse (
   }
 
   if (Instance->Service->IpVersion == IP_VERSION_4) {
-    ASSERT (Dns4TokenEntry != NULL);
     if (Dns4TokenEntry == NULL) {
+      ASSERT (Dns4TokenEntry != NULL);
       Status = EFI_ABORTED;
       goto ON_EXIT;
     }
@@ -1685,8 +1701,8 @@ ParseDnsResponse (
       }
     }
   } else {
-    ASSERT (Dns6TokenEntry != NULL);
     if (Dns6TokenEntry == NULL) {
+      ASSERT (Dns6TokenEntry != NULL);
       Status = EFI_ABORTED;
       goto ON_EXIT;
     }
@@ -1712,8 +1728,8 @@ ON_COMPLETE:
   }
 
   if (Instance->Service->IpVersion == IP_VERSION_4) {
-    ASSERT (Dns4TokenEntry != NULL);
     if (Dns4TokenEntry == NULL) {
+      ASSERT (Dns4TokenEntry != NULL);
       Status = EFI_ABORTED;
       goto ON_EXIT;
     }
@@ -1725,8 +1741,8 @@ ON_COMPLETE:
       DispatchDpc ();
     }
   } else {
-    ASSERT (Dns6TokenEntry != NULL);
     if (Dns6TokenEntry == NULL) {
+      ASSERT (Dns6TokenEntry != NULL);
       Status = EFI_ABORTED;
       goto ON_EXIT;
     }
@@ -2041,14 +2057,14 @@ ConstructDNSQuery (
   DnsHeader->QuestionsNum      = 1;
   DnsHeader->AnswersNum        = 0;
   DnsHeader->AuthorityNum      = 0;
-  DnsHeader->AditionalNum      = 0;
+  DnsHeader->AdditionalNum     = 0;
 
   DnsHeader->Identification = HTONS (DnsHeader->Identification);
   DnsHeader->Flags.Uint16   = HTONS (DnsHeader->Flags.Uint16);
   DnsHeader->QuestionsNum   = HTONS (DnsHeader->QuestionsNum);
   DnsHeader->AnswersNum     = HTONS (DnsHeader->AnswersNum);
   DnsHeader->AuthorityNum   = HTONS (DnsHeader->AuthorityNum);
-  DnsHeader->AditionalNum   = HTONS (DnsHeader->AditionalNum);
+  DnsHeader->AdditionalNum  = HTONS (DnsHeader->AdditionalNum);
 
   Frag.Len = sizeof (*DnsHeader);
 

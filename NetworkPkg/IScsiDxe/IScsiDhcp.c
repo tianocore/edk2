@@ -210,7 +210,7 @@ ON_EXIT:
   @param[in]  Packet       The DHCP packet that is to be sent or was already received.
   @param[out] NewPacket    The packet used to replace the above Packet.
 
-  @retval EFI_SUCCESS      Either the DHCP OFFER is qualified or we're not intereseted
+  @retval EFI_SUCCESS      Either the DHCP OFFER is qualified or we're not interested
                            in the Dhcp4Event.
   @retval EFI_NOT_READY    The DHCP OFFER packet doesn't match our requirements.
   @retval Others           Other errors as indicated.

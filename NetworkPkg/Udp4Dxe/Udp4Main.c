@@ -563,7 +563,11 @@ Udp4Transmit (
   *((UINTN *)&Packet->ProtoData[0]) = (UINTN)(Udp4Service->IpIo);
 
   Udp4Header = (EFI_UDP_HEADER *)NetbufAllocSpace (Packet, UDP4_HEADER_SIZE, TRUE);
-  ASSERT (Udp4Header != NULL);
+  if (Udp4Header == NULL) {
+    ASSERT (Udp4Header != NULL);
+    Status = EFI_DEVICE_ERROR;
+    goto FREE_PACKET;
+  }
 
   ConfigData = &Instance->ConfigData;
 
@@ -887,7 +891,7 @@ Udp4Poll (
   Ip       = Instance->IpInfo->Ip.Ip4;
 
   //
-  // Invode the Ip instance consumed by the udp instance to do the poll operation.
+  // Invoke the Ip instance consumed by the udp instance to do the poll operation.
   //
   return Ip->Poll (Ip);
 }

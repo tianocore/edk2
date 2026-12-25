@@ -1049,6 +1049,30 @@ HttpCloseConnection (
 }
 
 /**
+  Read and validate the HTTP TCP/TLS connection timeout.
+
+  @param[out] ConnectionTimeout  The connection timeout in seconds.
+
+  @retval EFI_SUCCESS            The timeout is valid.
+  @retval EFI_INVALID_PARAMETER  The timeout is zero.
+
+**/
+STATIC
+EFI_STATUS
+HttpGetConnectionTimeout (
+  OUT UINT32  *ConnectionTimeout
+  )
+{
+  *ConnectionTimeout = PcdGet32 (PcdHttpConnectionTimeout);
+  if (*ConnectionTimeout == 0) {
+    DEBUG ((DEBUG_ERROR, "%a: Invalid PcdHttpConnectionTimeout: %u seconds\n", __func__, *ConnectionTimeout));
+    return EFI_INVALID_PARAMETER;
+  }
+
+  return EFI_SUCCESS;
+}
+
+/**
   Configure TCP4 protocol child.
 
   @param[in]  HttpInstance       The HTTP instance private data.
@@ -1068,14 +1092,20 @@ HttpConfigureTcp4 (
   EFI_TCP4_CONFIG_DATA   *Tcp4CfgData;
   EFI_TCP4_ACCESS_POINT  *Tcp4AP;
   EFI_TCP4_OPTION        *Tcp4Option;
+  UINT32                 ConnectionTimeout;
+
+  Status = HttpGetConnectionTimeout (&ConnectionTimeout);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
 
   ASSERT (HttpInstance != NULL);
 
   Tcp4CfgData = &HttpInstance->Tcp4CfgData;
   ZeroMem (Tcp4CfgData, sizeof (EFI_TCP4_CONFIG_DATA));
 
-  Tcp4CfgData->TypeOfService = HTTP_TOS_DEAULT;
-  Tcp4CfgData->TimeToLive    = HTTP_TTL_DEAULT;
+  Tcp4CfgData->TypeOfService = HTTP_TOS_DEFAULT;
+  Tcp4CfgData->TimeToLive    = HTTP_TTL_DEFAULT;
   Tcp4CfgData->ControlOption = &HttpInstance->Tcp4Option;
 
   Tcp4AP                    = &Tcp4CfgData->AccessPoint;
@@ -1094,7 +1124,7 @@ HttpConfigureTcp4 (
   Tcp4Option->ReceiveBufferSize   = PcdGet32 (PcdHttpTransferBufferSize);
   Tcp4Option->SendBufferSize      = PcdGet32 (PcdHttpTransferBufferSize);
   Tcp4Option->MaxSynBackLog       = HTTP_MAX_SYN_BACK_LOG;
-  Tcp4Option->ConnectionTimeout   = HTTP_CONNECTION_TIMEOUT;
+  Tcp4Option->ConnectionTimeout   = ConnectionTimeout;
   Tcp4Option->DataRetries         = HTTP_DATA_RETRIES;
   Tcp4Option->FinTimeout          = HTTP_FIN_TIMEOUT;
   Tcp4Option->KeepAliveProbes     = HTTP_KEEP_ALIVE_PROBES;
@@ -1113,7 +1143,7 @@ HttpConfigureTcp4 (
       return Status;
     }
 
-    HttpInstance->State = HTTP_STATE_TCP_UNCONFIGED;
+    HttpInstance->State = HTTP_STATE_TCP_UNCONFIGURED;
   }
 
   Status = HttpInstance->Tcp4->Configure (HttpInstance->Tcp4, Tcp4CfgData);
@@ -1132,7 +1162,7 @@ HttpConfigureTcp4 (
     return Status;
   }
 
-  HttpInstance->State = HTTP_STATE_TCP_CONFIGED;
+  HttpInstance->State = HTTP_STATE_TCP_CONFIGURED;
 
   return EFI_SUCCESS;
 }
@@ -1157,6 +1187,12 @@ HttpConfigureTcp6 (
   EFI_TCP6_CONFIG_DATA   *Tcp6CfgData;
   EFI_TCP6_ACCESS_POINT  *Tcp6Ap;
   EFI_TCP6_OPTION        *Tcp6Option;
+  UINT32                 ConnectionTimeout;
+
+  Status = HttpGetConnectionTimeout (&ConnectionTimeout);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
 
   ASSERT (HttpInstance != NULL);
 
@@ -1178,7 +1214,7 @@ HttpConfigureTcp6 (
   Tcp6Option->ReceiveBufferSize   = PcdGet32 (PcdHttpTransferBufferSize);
   Tcp6Option->SendBufferSize      = PcdGet32 (PcdHttpTransferBufferSize);
   Tcp6Option->MaxSynBackLog       = HTTP_MAX_SYN_BACK_LOG;
-  Tcp6Option->ConnectionTimeout   = HTTP_CONNECTION_TIMEOUT;
+  Tcp6Option->ConnectionTimeout   = ConnectionTimeout;
   Tcp6Option->DataRetries         = HTTP_DATA_RETRIES;
   Tcp6Option->FinTimeout          = HTTP_FIN_TIMEOUT;
   Tcp6Option->KeepAliveProbes     = HTTP_KEEP_ALIVE_PROBES;
@@ -1196,7 +1232,7 @@ HttpConfigureTcp6 (
       return Status;
     }
 
-    HttpInstance->State = HTTP_STATE_TCP_UNCONFIGED;
+    HttpInstance->State = HTTP_STATE_TCP_UNCONFIGURED;
   }
 
   Status = HttpInstance->Tcp6->Configure (HttpInstance->Tcp6, Tcp6CfgData);
@@ -1215,7 +1251,7 @@ HttpConfigureTcp6 (
     return Status;
   }
 
-  HttpInstance->State = HTTP_STATE_TCP_CONFIGED;
+  HttpInstance->State = HTTP_STATE_TCP_CONFIGURED;
 
   return EFI_SUCCESS;
 }
@@ -1240,8 +1276,14 @@ HttpConnectTcp4 (
 {
   EFI_STATUS                 Status;
   EFI_TCP4_CONNECTION_STATE  Tcp4State;
+  UINT32                     ConnectionTimeout;
 
-  if ((HttpInstance->State < HTTP_STATE_TCP_CONFIGED) || (HttpInstance->Tcp4 == NULL)) {
+  Status = HttpGetConnectionTimeout (&ConnectionTimeout);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  if ((HttpInstance->State < HTTP_STATE_TCP_CONFIGURED) || (HttpInstance->Tcp4 == NULL)) {
     return EFI_NOT_READY;
   }
 
@@ -1296,7 +1338,7 @@ HttpConnectTcp4 (
     //
     // Start the timer, and wait Timeout seconds for connection.
     //
-    Status = gBS->SetTimer (HttpInstance->TimeoutEvent, TimerRelative, HTTP_CONNECTION_TIMEOUT * TICKS_PER_SECOND);
+    Status = gBS->SetTimer (HttpInstance->TimeoutEvent, TimerRelative, MultU64x32 (ConnectionTimeout, TICKS_PER_SECOND));
     if (EFI_ERROR (Status)) {
       TlsCloseTxRxEvent (HttpInstance);
       return Status;
@@ -1336,8 +1378,14 @@ HttpConnectTcp6 (
 {
   EFI_STATUS                 Status;
   EFI_TCP6_CONNECTION_STATE  Tcp6State;
+  UINT32                     ConnectionTimeout;
 
-  if ((HttpInstance->State < HTTP_STATE_TCP_CONFIGED) || (HttpInstance->Tcp6 == NULL)) {
+  Status = HttpGetConnectionTimeout (&ConnectionTimeout);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  if ((HttpInstance->State < HTTP_STATE_TCP_CONFIGURED) || (HttpInstance->Tcp6 == NULL)) {
     return EFI_NOT_READY;
   }
 
@@ -1393,7 +1441,7 @@ HttpConnectTcp6 (
     //
     // Start the timer, and wait Timeout seconds for connection.
     //
-    Status = gBS->SetTimer (HttpInstance->TimeoutEvent, TimerRelative, HTTP_CONNECTION_TIMEOUT * TICKS_PER_SECOND);
+    Status = gBS->SetTimer (HttpInstance->TimeoutEvent, TimerRelative, MultU64x32 (ConnectionTimeout, TICKS_PER_SECOND));
     if (EFI_ERROR (Status)) {
       TlsCloseTxRxEvent (HttpInstance);
       return Status;
@@ -1857,7 +1905,10 @@ HttpTcpReceiveHeader (
   CHAR8              *Buffer;
   NET_FRAGMENT       Fragment;
 
-  ASSERT (HttpInstance != NULL);
+  if (HttpInstance == NULL) {
+    ASSERT (HttpInstance != NULL);
+    return EFI_INVALID_PARAMETER;
+  }
 
   EndofHeader   = HttpInstance->EndofHeader;
   HttpHeaders   = HttpInstance->HttpHeaders;
@@ -1869,10 +1920,22 @@ HttpTcpReceiveHeader (
   Fragment.Len  = 0;
   Fragment.Bulk = NULL;
 
+  if ((EndofHeader == NULL) || (HttpHeaders == NULL)) {
+    ASSERT (EndofHeader != NULL);
+    ASSERT (HttpHeaders != NULL);
+    return EFI_INVALID_PARAMETER;
+  }
+
   if (HttpInstance->LocalAddressIsIPv6) {
-    ASSERT (Tcp6 != NULL);
+    if (Tcp6 == NULL) {
+      ASSERT (Tcp6 != NULL);
+      return EFI_INVALID_PARAMETER;
+    }
   } else {
-    ASSERT (Tcp4 != NULL);
+    if (Tcp4 == NULL) {
+      ASSERT (Tcp4 != NULL);
+      return EFI_INVALID_PARAMETER;
+    }
   }
 
   if (!HttpInstance->UseHttps) {
@@ -1884,7 +1947,12 @@ HttpTcpReceiveHeader (
 
   if (!HttpInstance->LocalAddressIsIPv6) {
     if (!HttpInstance->UseHttps) {
-      Rx4Token                                                 = &HttpInstance->Rx4Token;
+      Rx4Token = &HttpInstance->Rx4Token;
+      if (Rx4Token->Packet.RxData == NULL) {
+        ASSERT (Rx4Token->Packet.RxData != NULL);
+        return EFI_DEVICE_ERROR;
+      }
+
       Rx4Token->Packet.RxData->FragmentTable[0].FragmentBuffer = AllocateZeroPool (DEF_BUF_LEN);
       if (Rx4Token->Packet.RxData->FragmentTable[0].FragmentBuffer == NULL) {
         Status = EFI_OUT_OF_RESOURCES;
@@ -1916,6 +1984,7 @@ HttpTcpReceiveHeader (
           //
           Tcp4->Cancel (HttpInstance->Tcp4, &Rx4Token->CompletionToken);
           gBS->CloseEvent (Rx4Token->CompletionToken.Event);
+          Rx4Token->CompletionToken.Event  = NULL;
           Rx4Token->CompletionToken.Status = EFI_TIMEOUT;
         }
 
@@ -1945,6 +2014,11 @@ HttpTcpReceiveHeader (
       *BufferSize = *SizeofHeaders + Fragment.Len;
       Buffer      = AllocatePool (*BufferSize + 1);
       if (Buffer == NULL) {
+        if (HttpInstance->UseHttps && (Fragment.Bulk != NULL)) {
+          FreePool (Fragment.Bulk);
+          Fragment.Bulk = NULL;
+        }
+
         Status = EFI_OUT_OF_RESOURCES;
         return Status;
       }
@@ -1984,7 +2058,12 @@ HttpTcpReceiveHeader (
     }
   } else {
     if (!HttpInstance->UseHttps) {
-      Rx6Token                                                 = &HttpInstance->Rx6Token;
+      Rx6Token = &HttpInstance->Rx6Token;
+      if (Rx6Token->Packet.RxData == NULL) {
+        ASSERT (Rx6Token->Packet.RxData != NULL);
+        return EFI_DEVICE_ERROR;
+      }
+
       Rx6Token->Packet.RxData->FragmentTable[0].FragmentBuffer = AllocateZeroPool (DEF_BUF_LEN);
       if (Rx6Token->Packet.RxData->FragmentTable[0].FragmentBuffer == NULL) {
         Status = EFI_OUT_OF_RESOURCES;
@@ -2016,6 +2095,7 @@ HttpTcpReceiveHeader (
           //
           Tcp6->Cancel (HttpInstance->Tcp6, &Rx6Token->CompletionToken);
           gBS->CloseEvent (Rx6Token->CompletionToken.Event);
+          Rx6Token->CompletionToken.Event  = NULL;
           Rx6Token->CompletionToken.Status = EFI_TIMEOUT;
         }
 
@@ -2045,6 +2125,11 @@ HttpTcpReceiveHeader (
       *BufferSize = *SizeofHeaders + Fragment.Len;
       Buffer      = AllocatePool (*BufferSize + 1);
       if (Buffer == NULL) {
+        if (HttpInstance->UseHttps && (Fragment.Bulk != NULL)) {
+          FreePool (Fragment.Bulk);
+          Fragment.Bulk = NULL;
+        }
+
         Status = EFI_OUT_OF_RESOURCES;
         return Status;
       }
@@ -2195,7 +2280,9 @@ HttpTcpTokenCleanup (
       Rx6Token->CompletionToken.Event = NULL;
     }
 
-    if (Rx6Token->Packet.RxData->FragmentTable[0].FragmentBuffer != NULL) {
+    if ((Rx6Token->Packet.RxData != NULL) &&
+        (Rx6Token->Packet.RxData->FragmentTable[0].FragmentBuffer != NULL))
+    {
       FreePool (Rx6Token->Packet.RxData->FragmentTable[0].FragmentBuffer);
       Rx6Token->Packet.RxData->FragmentTable[0].FragmentBuffer = NULL;
     }
@@ -2216,7 +2303,9 @@ HttpTcpTokenCleanup (
       Rx4Token->CompletionToken.Event = NULL;
     }
 
-    if (Rx4Token->Packet.RxData->FragmentTable[0].FragmentBuffer != NULL) {
+    if ((Rx4Token->Packet.RxData != NULL) &&
+        (Rx4Token->Packet.RxData->FragmentTable[0].FragmentBuffer != NULL))
+    {
       FreePool (Rx4Token->Packet.RxData->FragmentTable[0].FragmentBuffer);
       Rx4Token->Packet.RxData->FragmentTable[0].FragmentBuffer = NULL;
     }

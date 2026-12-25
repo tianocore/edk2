@@ -73,7 +73,7 @@ Ip4OnArpResolved (
 
 /**
   Received a frame from MNP, wrap it in net buffer then deliver
-  it to IP's input function. The ownship of the packet also
+  it to IP's input function. The ownership of the packet also
   transferred to IP. When Ip is finished with this packet, it
   will call NetbufFree to release the packet, NetbufFree will
   again call the Ip4RecycleFrame to signal MNP's event and free
@@ -559,14 +559,14 @@ Ip4SetAddress (
   // Set the ip/netmask, then compute the subnet broadcast
   // and network broadcast for easy access. When computing
   // network broadcast, the subnet mask is most like longer
-  // than the default netmask (not subneted) as defined in
+  // than the default netmask (not subnetted) as defined in
   // RFC793. If that isn't the case, we are aggregating the
   // networks, use the subnet's mask instead.
   //
-  Interface->Ip            = IpAddr;
-  Interface->SubnetMask    = SubnetMask;
-  Interface->SubnetBrdcast = (IpAddr | ~SubnetMask);
-  Interface->NetBrdcast    = (IpAddr | ~SubnetMask);
+  Interface->Ip              = IpAddr;
+  Interface->SubnetMask      = SubnetMask;
+  Interface->SubnetBroadcast = (IpAddr | ~SubnetMask);
+  Interface->NetBroadcast    = (IpAddr | ~SubnetMask);
 
   //
   // Do clean up for Arp child
@@ -1198,7 +1198,7 @@ Ip4RecycleFrame (
 
 /**
   Received a frame from MNP, wrap it in net buffer then deliver
-  it to IP's input function. The ownship of the packet also
+  it to IP's input function. The ownership of the packet also
   transferred to IP. When Ip is finished with this packet, it
   will call NetbufFree to release the packet, NetbufFree will
   again call the Ip4RecycleFrame to signal MNP's event and free

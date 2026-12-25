@@ -1910,7 +1910,7 @@ IScsiConfigUpdateAttempt (
 
   NET_LIST_FOR_EACH (Entry, &mPrivate->AttemptConfigs) {
     AttemptConfigData = NET_LIST_USER_STRUCT (Entry, ISCSI_ATTEMPT_CONFIG_NVDATA, Link);
-    if (AttemptConfigData->Actived == ISCSI_ACTIVE_ENABLED) {
+    if (AttemptConfigData->Active == ISCSI_ACTIVE_ENABLED) {
       //
       // Update Attempt Help Info.
       //
@@ -2119,11 +2119,11 @@ IScsiConfigAddAttemptsByKeywords (
       (VOID **)&AttemptConfigData,
       NULL
       );
-    if ((AttemptConfigData == NULL) || (AttemptConfigData->Actived == ISCSI_ACTIVE_ENABLED)) {
+    if ((AttemptConfigData == NULL) || (AttemptConfigData->Active == ISCSI_ACTIVE_ENABLED)) {
       return EFI_INVALID_PARAMETER;
     }
 
-    AttemptConfigData->Actived  = ISCSI_ACTIVE_ENABLED;
+    AttemptConfigData->Active   = ISCSI_ACTIVE_ENABLED;
     AttemptConfigData->NicIndex = NicInfo->NicIndex;
     UnicodeStrToAsciiStrS (MacString, AttemptConfigData->MacString, ISCSI_MAX_MAC_STRING_LEN);
 
@@ -2626,7 +2626,7 @@ IScsiConfigOrderAttempts (
 {
   EFI_STATUS                   Status;
   UINTN                        Index;
-  UINTN                        Indexj;
+  UINTN                        InnerIndex;
   UINT8                        AttemptConfigIndex;
   ISCSI_ATTEMPT_CONFIG_NVDATA  *AttemptConfigData;
   UINT8                        *AttemptConfigOrder;
@@ -2674,9 +2674,9 @@ IScsiConfigOrderAttempts (
     //
     // Mark it to be deleted - 0.
     //
-    for (Indexj = 0; Indexj < AttemptConfigOrderSize / sizeof (UINT8); Indexj++) {
-      if (AttemptConfigOrder[Indexj] == AttemptConfigIndex) {
-        AttemptConfigOrder[Indexj] = 0;
+    for (InnerIndex = 0; InnerIndex < AttemptConfigOrderSize / sizeof (UINT8); InnerIndex++) {
+      if (AttemptConfigOrder[InnerIndex] == AttemptConfigIndex) {
+        AttemptConfigOrder[InnerIndex] = 0;
         break;
       }
     }
@@ -2686,10 +2686,10 @@ IScsiConfigOrderAttempts (
   // Adjust the attempt order in NVR.
   //
   for ( ; Index < AttemptConfigOrderSize / sizeof (UINT8); Index++) {
-    for (Indexj = 0; Indexj < AttemptConfigOrderSize / sizeof (UINT8); Indexj++) {
-      if (AttemptConfigOrder[Indexj] != 0) {
-        AttemptConfigOrderTmp[Index] = AttemptConfigOrder[Indexj];
-        AttemptConfigOrder[Indexj]   = 0;
+    for (InnerIndex = 0; InnerIndex < AttemptConfigOrderSize / sizeof (UINT8); InnerIndex++) {
+      if (AttemptConfigOrder[InnerIndex] != 0) {
+        AttemptConfigOrderTmp[Index]   = AttemptConfigOrder[InnerIndex];
+        AttemptConfigOrder[InnerIndex] = 0;
         continue;
       }
     }
@@ -2808,7 +2808,7 @@ IScsiConfigProcessDefault (
         (VOID **)&AttemptConfigData,
         NULL
         );
-      if ((AttemptConfigData == NULL) || (AttemptConfigData->Actived == ISCSI_ACTIVE_ENABLED)) {
+      if ((AttemptConfigData == NULL) || (AttemptConfigData->Active == ISCSI_ACTIVE_ENABLED)) {
         continue;
       }
 
@@ -2846,7 +2846,7 @@ IScsiConfigProcessDefault (
 
     UnicodeStrToAsciiStrS (MacString, AttemptConfigData->MacString, sizeof (AttemptConfigData->MacString));
     AttemptConfigData->NicIndex = NicIndex;
-    AttemptConfigData->Actived  = ISCSI_ACTIVE_ENABLED;
+    AttemptConfigData->Active   = ISCSI_ACTIVE_ENABLED;
 
     //
     // Generate OUI-format ISID based on MAC address.
@@ -3170,6 +3170,7 @@ IScsiFormRouteConfig (
   CHAR8                        *InitiatorName;
   UINT8                        *AttemptList;
   UINTN                        BufferSize;
+  UINTN                        IfrBufferSize;
   UINTN                        OffSet;
   UINTN                        Index;
   UINTN                        Index2;
@@ -3208,14 +3209,14 @@ IScsiFormRouteConfig (
   //
   // Convert <ConfigResp> to buffer data by helper function ConfigToBlock().
   //
-  BufferSize = sizeof (ISCSI_CONFIG_IFR_NVDATA);
-  Status     = gHiiConfigRouting->ConfigToBlock (
-                                    gHiiConfigRouting,
-                                    Configuration,
-                                    (UINT8 *)IfrNvData,
-                                    &BufferSize,
-                                    Progress
-                                    );
+  IfrBufferSize = sizeof (ISCSI_CONFIG_IFR_NVDATA);
+  Status        = gHiiConfigRouting->ConfigToBlock (
+                                       gHiiConfigRouting,
+                                       Configuration,
+                                       (UINT8 *)IfrNvData,
+                                       &IfrBufferSize,
+                                       Progress
+                                       );
   if (EFI_ERROR (Status)) {
     goto Exit;
   }
