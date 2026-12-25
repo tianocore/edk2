@@ -316,6 +316,12 @@ struct _PCI_IO_DEVICE {
   //
   UINT8                                        EaFixedSecondaryBus;
   UINT8                                        EaFixedSubordinateBus;
+
+  //
+  // Encoded maximum payload size supported by this PCIe device.
+  // Populated only when PcdPcieInitializeMps is enabled.
+  //
+  UINT8                                        MaxPayloadSize;
 };
 
 #define PCI_IO_DEVICE_FROM_PCI_IO_THIS(a) \
