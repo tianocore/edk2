@@ -2148,8 +2148,7 @@ FileInterfaceFileWrite (
       return EFI_OUT_OF_RESOURCES;
     }
 
-    AsciiSPrint (AsciiBuffer, *BufferSize, "%S", Buffer);
-    Size   = AsciiStrSize (AsciiBuffer) - 1; // (we dont need the null terminator)
+    Size   = AsciiSPrint (AsciiBuffer, *BufferSize, "%S", Buffer);
     Status = (((EFI_FILE_PROTOCOL_FILE *)This)->Orig->Write (((EFI_FILE_PROTOCOL_FILE *)This)->Orig, &Size, AsciiBuffer));
     FreePool (AsciiBuffer);
     return (Status);
