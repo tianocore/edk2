@@ -66,12 +66,20 @@ TokenMapperAddObject (
   // Point inside the finalized array.
   CmObjDesc->Data = Data;
 
-  // Only EArchCommonObjCmRef CmObj can be added as
-  // arrays (more than 1 elements).
+  // Supported CmObj that can be added as arrays (more than 1 elements) are:
+  // - EArchCommonObjCmRef
+  // - EArmObjIdMappingArray
+  // - EArmObjGTBlockTimerFrameInfo
+  // This list can be extended with new types, but handling will have to be
+  // added manually here.
   if ((GET_CM_NAMESPACE_ID (ObjectId) == EObjNameSpaceArchCommon) &&
       (GET_CM_OBJECT_ID (ObjectId) == EArchCommonObjCmRef))
   {
     CmObjDesc->Count = Size / sizeof (CM_ARCH_COMMON_OBJ_REF);
+  } else if ((GET_CM_NAMESPACE_ID (ObjectId) == EObjNameSpaceArm) &&
+             (GET_CM_OBJECT_ID (ObjectId) == EArmObjGTBlockTimerFrameInfo))
+  {
+    CmObjDesc->Count = Size / sizeof (CM_ARM_GTBLOCK_TIMER_FRAME_INFO);
   } else if ((GET_CM_NAMESPACE_ID (ObjectId) == EObjNameSpaceArm) &&
              (GET_CM_OBJECT_ID (ObjectId) == EArmObjIdMappingArray))
   {
