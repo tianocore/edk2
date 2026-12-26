@@ -1255,12 +1255,11 @@ typedef struct {
 /// ARMv8 AARCH64 MISC Context System Register(Type8)-Single Reister Entry.
 ///
 typedef struct {
-  UINT16    MRS_Op2  : 3;
-  UINT16    MRS_CRm  : 4;
-  UINT16    MRS_CRn  : 4;
-  UINT16    MRS_Op1  : 3;
-  UINT16    MRS_O0   : 1;
-  UINT16    Reserved : 1;
+  UINT16    MRS_Op2 : 3;
+  UINT16    MRS_CRm : 4;
+  UINT16    MRS_CRn : 4;
+  UINT16    MRS_Op1 : 3;
+  UINT16    MRS_Op0 : 2;
   UINT64    RegisterVal;
 } EFI_ARM_MISC_CONTEXT_SYSTEM_REGISTER;
 
