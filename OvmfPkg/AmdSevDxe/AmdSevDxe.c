@@ -248,7 +248,7 @@ AmdSevDxeEntryPoint (
   if (PcdGet16 (PcdOvmfHostBridgePciDevId) == INTEL_Q35_MCH_DEVICE_ID) {
     Status = MemEncryptSevClearMmioPageEncMask (
                0,
-               FixedPcdGet64 (PcdPciExpressBaseAddress),
+               PcdGet64 (PcdPciExpressBaseAddress),
                EFI_SIZE_TO_PAGES (SIZE_256MB)
                );
 
