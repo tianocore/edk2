@@ -40,7 +40,7 @@ one of the dynamic stack cookie entry points when possible.
 
 `StackCheckLib` provides the stack cookie checking functionality per architecture and
 toolchain. The currently supported pairs are IA32{GCC,MSVC}, X64{GCC, MSVC},
-and AARCH64{GCC, MSVC}. `StackCheckLib` is agnostic as to whether the stack cookie was
+and AARCH64{GCC}. `StackCheckLib` is agnostic as to whether the stack cookie was
 updated during build time or run time; it simply checks the cookie in the MSVC case and
 in both GCC and MSVC responds to stack cookie checking failures.
 
