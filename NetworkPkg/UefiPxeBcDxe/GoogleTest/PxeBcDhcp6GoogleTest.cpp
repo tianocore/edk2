@@ -573,8 +573,9 @@ TEST_F (PxeBcRequestBootServiceTest, AttemptDiscoverOverFlowExpectFailure) {
   Packet->Length = (UINT16)(Cursor - (UINT8 *)Packet);
   Packet->Size   = PACKET_SIZE;
 
-  // This is going to be stopped by the duid overflow check
-  ASSERT_EQ (PxeBcRequestBootService (&(PxeBcRequestBootServiceTest::Private), Index), EFI_INVALID_PARAMETER);
+  // The declared option length runs past the packet, so the bounded
+  // option walk rejects it before the DUID length check is reached.
+  ASSERT_EQ (PxeBcRequestBootService (&(PxeBcRequestBootServiceTest::Private), Index), EFI_NOT_FOUND);
 }
 
 TEST_F (PxeBcRequestBootServiceTest, RequestBasicUsageTest) {
@@ -818,4 +819,50 @@ TEST_F (PxeBcDhcp6DiscoverTest, MultipleRequestsAttemptOverflow) {
       ),
     EFI_OUT_OF_RESOURCES
     );
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// PxeBcParseDhcp6Options / PxeBcDhcp6SeekOption Tests
+///////////////////////////////////////////////////////////////////////////////
+
+// A well-formed option after another option is still found by both walks.
+TEST (PxeBcDhcp6OptionWalkTest, ValidOptionFound) {
+  UINT8  Buffer[] = {
+    0x00, 0x01, 0x00, 0x02, 'a', 'b',
+    0x00, 0x3B, 0x00, 0x03, 'x', 'y', 'z'
+  };
+
+  EXPECT_EQ (
+    PxeBcParseDhcp6Options (Buffer, sizeof (Buffer), 0x3B),
+    (EFI_DHCP6_PACKET_OPTION *)(Buffer + 6)
+    );
+  EXPECT_EQ (
+    PxeBcDhcp6SeekOption (Buffer, sizeof (Buffer), 0x3B),
+    Buffer + 6
+    );
+}
+
+// A trailing option header truncated to two bytes must not be read past
+// the end of the buffer or returned to the caller.
+TEST (PxeBcDhcp6OptionWalkTest, TruncatedHeaderRejected) {
+  UINT8  Buffer[] = {
+    0x00, 0x01, 0x00, 0x02, 'a', 'b',
+    0x00, 0x3B
+  };
+
+  EXPECT_EQ (PxeBcParseDhcp6Options (Buffer, sizeof (Buffer), 0x3B), nullptr);
+  EXPECT_EQ (PxeBcDhcp6SeekOption (Buffer, sizeof (Buffer), 0x3B), nullptr);
+  EXPECT_EQ (PxeBcParseDhcp6Options (Buffer, sizeof (Buffer), 0x3C), nullptr);
+  EXPECT_EQ (PxeBcDhcp6SeekOption (Buffer, sizeof (Buffer), 0x3C), nullptr);
+}
+
+// An option whose declared data runs past the buffer must not be returned,
+// even when its tag matches, and must not be walked over.
+TEST (PxeBcDhcp6OptionWalkTest, DeclaredLengthPastBufferRejected) {
+  UINT8  Buffer[] = {
+    0x00, 0x3B, 0x00, 0x32, 'x'
+  };
+
+  EXPECT_EQ (PxeBcParseDhcp6Options (Buffer, sizeof (Buffer), 0x3B), nullptr);
+  EXPECT_EQ (PxeBcDhcp6SeekOption (Buffer, sizeof (Buffer), 0x3B), nullptr);
 }
