@@ -61,4 +61,104 @@ struct MockDxeServicesTableLib {
     (IN EFI_PHYSICAL_ADDRESS  BaseAddress,
      IN UINT64                Length)
     );
+
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
+    gDS_AddIoSpace,
+    (IN EFI_GCD_IO_TYPE       GcdIoType,
+     IN EFI_PHYSICAL_ADDRESS  BaseAddress,
+     IN UINT64                Length)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
+    gDS_AllocateIoSpace,
+    (IN     EFI_GCD_ALLOCATE_TYPE  GcdAllocateType,
+     IN     EFI_GCD_IO_TYPE        GcdIoType,
+     IN     UINTN                 Alignment,
+     IN     UINT64                Length,
+     IN OUT EFI_PHYSICAL_ADDRESS  *BaseAddress,
+     IN     EFI_HANDLE            ImageHandle,
+     IN     EFI_HANDLE            DeviceHandle)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
+    gDS_GetIoSpaceDescriptor,
+    (IN  EFI_PHYSICAL_ADDRESS         BaseAddress,
+     OUT EFI_GCD_IO_SPACE_DESCRIPTOR  *Descriptor)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
+    gDS_FreeIoSpace,
+    (IN EFI_PHYSICAL_ADDRESS  BaseAddress,
+     IN UINT64                Length)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
+    gDS_RemoveIoSpace,
+    (IN EFI_PHYSICAL_ADDRESS  BaseAddress,
+     IN UINT64                Length)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
+    gDS_GetIoSpaceMap,
+    (OUT UINTN                        *NumberOfDescriptors,
+     OUT EFI_GCD_IO_SPACE_DESCRIPTOR  **IoSpaceMap)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
+    gDS_GetMemorySpaceDescriptor,
+    (IN  EFI_PHYSICAL_ADDRESS             BaseAddress,
+     OUT EFI_GCD_MEMORY_SPACE_DESCRIPTOR  *Descriptor)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
+    gDS_SetMemorySpaceAttributes,
+    (IN EFI_PHYSICAL_ADDRESS  BaseAddress,
+     IN UINT64                Length,
+     IN UINT64                Attributes)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
+    gDS_GetMemorySpaceMap,
+    (OUT UINTN                            *NumberOfDescriptors,
+     OUT EFI_GCD_MEMORY_SPACE_DESCRIPTOR  **MemorySpaceMap)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
+    gDS_Schedule,
+    (IN EFI_HANDLE      FirmwareVolumeHandle,
+     IN CONST EFI_GUID  *FileName)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
+    gDS_Trust,
+    (IN EFI_HANDLE      FirmwareVolumeHandle,
+     IN CONST EFI_GUID  *FileName)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
+    gDS_ProcessFirmwareVolume,
+    (IN  CONST VOID  *FirmwareVolumeHeader,
+     IN  UINTN       Size,
+     OUT EFI_HANDLE  *FirmwareVolumeHandle)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
+    gDS_SetMemorySpaceCapabilities,
+    (IN EFI_PHYSICAL_ADDRESS  BaseAddress,
+     IN UINT64                Length,
+     IN UINT64                Capabilities)
+    );
 };
