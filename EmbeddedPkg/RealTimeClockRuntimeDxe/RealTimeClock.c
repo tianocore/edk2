@@ -96,6 +96,11 @@ SetTime (
     return EFI_INVALID_PARAMETER;
   }
 
+  Status = LibSetTime (Time);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
   TimeSettingsChanged = FALSE;
   if ((mTimeSettings.TimeZone != Time->TimeZone) ||
       (mTimeSettings.Daylight != Time->Daylight))
@@ -103,11 +108,6 @@ SetTime (
     mTimeSettings.TimeZone = Time->TimeZone;
     mTimeSettings.Daylight = Time->Daylight;
     TimeSettingsChanged    = TRUE;
-  }
-
-  Status = LibSetTime (Time);
-  if (EFI_ERROR (Status)) {
-    return Status;
   }
 
   if (TimeSettingsChanged) {
