@@ -463,6 +463,43 @@ AmlNameOpUpdateInteger (
   IN  UINT64                  NewInt
   );
 
+/** Get a string value defined by a NameOp object node.
+
+  The NameOpNode must contain a string (OpCode=AML_STRING_PREFIX, SubOpCode=0).
+  The EISAID ASL macro converts a string to an integer and is not accepted.
+
+  BufferSize is always updated to the size of the NULL-terminated string
+  (including the NULL terminator).
+
+  If Buffer is NULL or *BufferSize is smaller than the required size,
+  *BufferSize is updated with the required size and EFI_BUFFER_TOO_SMALL is
+  returned.
+
+  @ingroup UserApis
+
+  @param  [in]      NameOpNode  NameOp object node.
+                                Must have an OpCode=AML_NAME_OP, SubOpCode=0.
+                                NameOp object nodes are defined in ASL
+                                using the "Name ()" function.
+  @param  [out]     Buffer      Buffer to write the NULL-terminated string to.
+                                Optional; if NULL, only update *BufferSize.
+  @param  [in, out] BufferSize  Pointer holding:
+                                 - At entry, the size of Buffer in bytes;
+                                 - At exit, the size of the string in bytes
+                                   (including the NULL terminator).
+
+  @retval EFI_SUCCESS             The function completed successfully.
+  @retval EFI_BUFFER_TOO_SMALL    Buffer is NULL or too small.
+  @retval EFI_INVALID_PARAMETER   Invalid parameter.
+**/
+EFI_STATUS
+EFIAPI
+AmlNameOpGetString (
+  IN      AML_OBJECT_NODE_HANDLE  NameOpNode,
+  OUT     CHAR8                   *Buffer      OPTIONAL,
+  IN  OUT UINT32                  *BufferSize
+  );
+
 /** Update a string value defined by a NameOp object node.
 
   The NameOpNode must initially contain a string.

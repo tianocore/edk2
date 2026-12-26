@@ -118,6 +118,14 @@
   #   TRUE:  one link device per distinct (GSI, Flags) of a host bridge.
   gEdkiiDynamicTablesPkgTokenSpaceGuid.PcdPciInterruptLinkDevices|FALSE|BOOLEAN|0x4000000C
 
+  # Bitmask applied to the CXL _OSC Control field (CDW5) for CXL host bridges
+  # (ACPI0016), per CXL 3.1 Section 9.18.2 (Table 9-29):
+  #   BIT0:     CXL Memory Error Reporting Control
+  #   BITS31:1: Reserved (must be cleared to 0)
+  # Default 0x01 grants OS control of CXL Memory Error Reporting.
+  # Set to 0x00 to deny OS CXL error handling and keep firmware-first handling.
+  gEdkiiDynamicTablesPkgTokenSpaceGuid.PcdCxlOscControlMask|0x01|UINT32|0x4000000D
+
   # Maximum number of Additional Information Value bytes used by SMBIOS Type 40.
   gEdkiiDynamicTablesPkgTokenSpaceGuid.PcdMaxAdditionalInformationValue|128|UINT8|0xC0000005
 

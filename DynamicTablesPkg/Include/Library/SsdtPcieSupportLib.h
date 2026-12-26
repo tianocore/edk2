@@ -2,6 +2,7 @@
   Ssdt PCIe Support Library
 
   Copyright (c) 2021 - 2022, Arm Limited. All rights reserved.<BR>
+  Copyright (c) 2026, Google LLC. All rights reserved.<BR>
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
@@ -31,6 +32,13 @@ typedef struct MappingTable {
 
   The _OSC method is provided as an AML blob. The blob is
   parsed and attached at the end of the PciNode list of variable elements.
+
+  For CXL host bridges (PciInfo->CxlHostBridgeToken != CM_NULL_TOKEN),
+  a CXL _OSC method is attached handling both the CXL UUID
+  (68F2D50B-C469-4D8A-BD3D-941A103FD3FC) per CXL 3.1 Section 9.18.2 and
+  the PCIe UUID (33DB4D5B-1FF7-401C-9657-7441C03DD766), with the CXL
+  control field (CDW5) masked by PcdCxlOscControlMask. For standard
+  PCIe root complexes, the PCIe-only _OSC method is attached.
 
   @param [in]       PciInfo     Pci device information.
   @param [in, out]  PciNode     Pci node to amend.

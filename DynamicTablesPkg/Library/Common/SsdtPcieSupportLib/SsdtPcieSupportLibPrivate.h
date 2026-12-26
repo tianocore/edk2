@@ -2,6 +2,7 @@
   SSDT PCIe Support Library private data.
 
   Copyright (c) 2021, Arm Limited. All rights reserved.<BR>
+  Copyright (c) 2026, Google LLC. All rights reserved.<BR>
   SPDX-License-Identifier: BSD-2-Clause-Patent
 
   @par Reference(s):
@@ -20,3 +21,4 @@
     containing the AML bytecode array.
 */
 extern CHAR8  ssdtpcieosctemplate_aml_code[];
+extern CHAR8  ssdtcxlosctemplate_aml_code[];

@@ -208,7 +208,8 @@ STATIC CONST CM_OBJ_PARSER  CmArchCommonPciConfigSpaceInfoParser[] = {
   { "AddressMapToken",       sizeof (CM_OBJECT_TOKEN), "0x%p",   NULL },
   { "InterruptMapToken",     sizeof (CM_OBJECT_TOKEN), "0x%p",   NULL },
   { "RootPortInfoToken",     sizeof (CM_OBJECT_TOKEN), "0x%p",   NULL },
-  { "ProximityDomainToken",  sizeof (CM_OBJECT_TOKEN), "0x%p",   NULL }
+  { "ProximityDomainToken",  sizeof (CM_OBJECT_TOKEN), "0x%p",   NULL },
+  { "CxlHostBridgeToken",    sizeof (CM_OBJECT_TOKEN), "0x%p",   NULL }
 };
 
 /** A parser for EArchCommonObjHypervisorVendorIdentity.

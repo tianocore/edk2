@@ -2,6 +2,7 @@
   AML Node Interface.
 
   Copyright (c) 2019 - 2020, Arm Limited. All rights reserved.<BR>
+  Copyright (c) 2026, Google LLC. All rights reserved.<BR>
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
@@ -307,6 +308,47 @@ AmlUpdateRootNode (
                                 (UINT32)sizeof (EFI_ACPI_DESCRIPTION_HEADER);
 
   return Status;
+}
+
+/** Get the integer value contained in an integer object node.
+
+  The object node must have one of the following OpCodes:
+   - AML_BYTE_PREFIX
+   - AML_WORD_PREFIX
+   - AML_DWORD_PREFIX
+   - AML_QWORD_PREFIX
+   - AML_ZERO_OP
+   - AML_ONE_OP
+
+  The following OpCode is not supported:
+   - AML_ONES_OP
+
+  @param  [in]  IntegerOpNode   Pointer to an object node containing an integer.
+                                Must not be an object node with an AML_ONES_OP
+                                OpCode.
+  @param  [out] OutInt          Pointer holding the integer value.
+
+  @retval EFI_SUCCESS             The function completed successfully.
+  @retval EFI_INVALID_PARAMETER   Invalid parameter.
+**/
+EFI_STATUS
+EFIAPI
+AmlGetInteger (
+  IN  AML_OBJECT_NODE  *IntegerOpNode,
+  OUT UINT64           *OutInt
+  )
+{
+  if (!IS_AML_OBJECT_NODE (IntegerOpNode)                  ||
+      (!IsIntegerNode (IntegerOpNode)                      &&
+       !IsSpecialIntegerNode (IntegerOpNode))              ||
+      AmlNodeCompareOpCode (IntegerOpNode, AML_ONES_OP, 0) ||
+      (OutInt == NULL))
+  {
+    ASSERT (0);
+    return EFI_INVALID_PARAMETER;
+  }
+
+  return AmlNodeGetIntegerValue (IntegerOpNode, OutInt);
 }
 
 /** Update an object node representing an integer with a new value.

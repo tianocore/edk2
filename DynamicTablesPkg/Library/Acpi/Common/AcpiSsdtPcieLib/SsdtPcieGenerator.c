@@ -9,8 +9,12 @@
 
   @par Reference(s):
   - PCI Firmware Specification - Revision 3.0
+  - CXL 3.1 Specification:
+   - s9.18.1 "CXL Host Bridge"
   - ACPI 6.6 specification:
    - s6.1.1 "_ADR (Address)"
+   - s6.1.2 "_CID (Compatible ID)"
+   - s6.1.12 "_UID (Unique ID)"
    - s6.2.14 "_PRT (PCI Routing Table)"
    - s6.2.15 "_PXM (Proximity)"
    - s6.4.3.6 "Extended Interrupt Descriptor"
@@ -54,6 +58,7 @@ Requirements:
   - EArchCommonObjPciInterruptMapInfo
   - EArchCommonObjPciRootPortInfo (OPTIONAL)
   - EArchCommonObjProximityDomainInfo (OPTIONAL)
+  - EArchCommonObjCxlHostBridgeInfo (OPTIONAL)
 */
 
 /** This macro expands to a function that retrieves the cross-CM-object-
@@ -100,6 +105,34 @@ GET_OBJECT_LIST (
   EArchCommonObjPciRootPortInfo,
   CM_ARCH_COMMON_PCI_ROOT_PORT_INFO
   );
+
+/** This macro expands to a function that retrieves the CXL
+    Host Bridge Information from the Configuration Manager.
+*/
+GET_OBJECT_LIST (
+  EObjNameSpaceArchCommon,
+  EArchCommonObjCxlHostBridgeInfo,
+  CM_ARCH_COMMON_CXL_HOST_BRIDGE_INFO
+  );
+
+/** Check if a PCI segment is a CXL host bridge.
+
+  @param [in]  PciInfo  Pointer to the PCI configuration space information.
+
+  @retval TRUE   The segment is a CXL host bridge.
+  @retval FALSE  The segment is a standard PCIe host bridge.
+**/
+STATIC
+BOOLEAN
+EFIAPI
+IsCxlHostBridge (
+  IN  CONST CM_ARCH_COMMON_PCI_CONFIG_SPACE_INFO  *PciInfo
+  )
+{
+  ASSERT (PciInfo != NULL);
+
+  return (BOOLEAN)(PciInfo->CxlHostBridgeToken != CM_NULL_TOKEN);
+}
 
 /** Initialize the MappingTable.
 
@@ -205,7 +238,7 @@ MappingTableAdd (
 
 /** Generate required Pci device information.
 
-  ASL code:
+  ASL code (standard PCIe root bridge):
     Name (_UID, <Uid>)                // Uid of the Pci device
     Name (_HID, EISAID ("PNP0A08"))   // PCI Express Root Bridge
     Name (_CID, EISAID ("PNP0A03"))   // Compatible PCI Root Bridge
@@ -214,10 +247,25 @@ MappingTableAdd (
     Name (_PXM, <Proximity domain>)   // Proximity domain (optional)
     Name (_CCA, 1)                    // Initially mark the PCI coherent
 
+  ASL code (CXL host bridge):
+    Name (_UID, <CxlHostBridgeUid>)   // Uid matching CEDT CHBS
+    Name (_HID, "ACPI0016")           // CXL Host Bridge
+    Name (_CID, Package () {
+      EISAID ("PNP0A08"),
+      EISAID ("PNP0A03")
+    })
+    Name (_SEG, <Pci segment group>)  // PCI Segment Group number
+    Name (_BBN, <Bus number>)         // PCI Base Bus Number
+    Name (_PXM, <Proximity domain>)   // Proximity domain (optional)
+    Name (_CCA, 1)                    // Initially mark the PCI coherent
+
   @param [in]       CfgMgrProtocol  Pointer to the Configuration Manager
                                     Protocol interface.
   @param [in]       PciInfo         Pci device information.
-  @param [in]       Uid             Unique Id of the Pci device.
+  @param [in]       AcpiUid         ACPI _UID value for the Pci device
+                                    (CM_ARCH_COMMON_CXL_HOST_BRIDGE_INFO.Uid for
+                                    CXL host bridges, or Pci device Uid for
+                                    standard PCIe root complexes).
   @param [in, out]  PciNode         Pci node to amend.
 
   @retval EFI_SUCCESS            Success.
@@ -231,49 +279,98 @@ EFIAPI
 GeneratePciDeviceInfo (
   IN      CONST EDKII_CONFIGURATION_MANAGER_PROTOCOL  *CONST  CfgMgrProtocol,
   IN      CONST CM_ARCH_COMMON_PCI_CONFIG_SPACE_INFO          *PciInfo,
-  IN            UINT32                                        Uid,
+  IN            UINT32                                        AcpiUid,
   IN  OUT       AML_OBJECT_NODE_HANDLE                        PciNode
   )
 {
-  EFI_STATUS  Status;
-  UINT32      EisaId;
-  UINT32      ProximityDomain;
+  EFI_STATUS              Status;
+  UINT32                  EisaId;
+  UINT32                  ProximityDomain;
+  AML_OBJECT_NODE_HANDLE  CidNode;
 
   ASSERT (CfgMgrProtocol != NULL);
   ASSERT (PciInfo != NULL);
   ASSERT (PciNode != NULL);
 
-  // ASL: Name (_UID, <Uid>)
-  Status = AmlCodeGenNameInteger ("_UID", Uid, PciNode, NULL);
+  // ASL: Name (_UID, <AcpiUid>)
+  Status = AmlCodeGenNameInteger ("_UID", AcpiUid, PciNode, NULL);
   if (EFI_ERROR (Status)) {
     ASSERT (0);
     return Status;
   }
 
-  // ASL: Name (_HID, EISAID ("PNP0A08"))
-  Status = AmlGetEisaIdFromString ("PNP0A08", &EisaId);
-  if (EFI_ERROR (Status)) {
-    ASSERT (0);
-    return Status;
-  }
+  if (IsCxlHostBridge (PciInfo)) {
+    DEBUG ((
+      DEBUG_INFO,
+      "SSDT-PCI: Segment %u is CXL - emitting ACPI0016 with UID %u\n",
+      PciInfo->PciSegmentGroupNumber,
+      AcpiUid
+      ));
 
-  Status = AmlCodeGenNameInteger ("_HID", EisaId, PciNode, NULL);
-  if (EFI_ERROR (Status)) {
-    ASSERT (0);
-    return Status;
-  }
+    // ASL: Name (_HID, "ACPI0016")
+    Status = AmlCodeGenNameString ("_HID", "ACPI0016", PciNode, NULL);
+    if (EFI_ERROR (Status)) {
+      ASSERT (0);
+      return Status;
+    }
 
-  // ASL: Name (_CID, EISAID ("PNP0A03"))
-  Status = AmlGetEisaIdFromString ("PNP0A03", &EisaId);
-  if (EFI_ERROR (Status)) {
-    ASSERT (0);
-    return Status;
-  }
+    // ASL: Name (_CID, Package () { EISAID ("PNP0A08"), EISAID ("PNP0A03") })
+    CidNode = NULL;
+    Status  = AmlCodeGenNamePackage ("_CID", PciNode, &CidNode);
+    if (EFI_ERROR (Status)) {
+      ASSERT (0);
+      return Status;
+    }
 
-  Status = AmlCodeGenNameInteger ("_CID", EisaId, PciNode, NULL);
-  if (EFI_ERROR (Status)) {
-    ASSERT (0);
-    return Status;
+    Status = AmlGetEisaIdFromString ("PNP0A08", &EisaId);
+    if (EFI_ERROR (Status)) {
+      ASSERT (0);
+      return Status;
+    }
+
+    Status = AmlAddIntegerToNamedPackage (EisaId, CidNode);
+    if (EFI_ERROR (Status)) {
+      ASSERT (0);
+      return Status;
+    }
+
+    Status = AmlGetEisaIdFromString ("PNP0A03", &EisaId);
+    if (EFI_ERROR (Status)) {
+      ASSERT (0);
+      return Status;
+    }
+
+    Status = AmlAddIntegerToNamedPackage (EisaId, CidNode);
+    if (EFI_ERROR (Status)) {
+      ASSERT (0);
+      return Status;
+    }
+  } else {
+    // ASL: Name (_HID, EISAID ("PNP0A08"))
+    Status = AmlGetEisaIdFromString ("PNP0A08", &EisaId);
+    if (EFI_ERROR (Status)) {
+      ASSERT (0);
+      return Status;
+    }
+
+    Status = AmlCodeGenNameInteger ("_HID", EisaId, PciNode, NULL);
+    if (EFI_ERROR (Status)) {
+      ASSERT (0);
+      return Status;
+    }
+
+    // ASL: Name (_CID, EISAID ("PNP0A03"))
+    Status = AmlGetEisaIdFromString ("PNP0A03", &EisaId);
+    if (EFI_ERROR (Status)) {
+      ASSERT (0);
+      return Status;
+    }
+
+    Status = AmlCodeGenNameInteger ("_CID", EisaId, PciNode, NULL);
+    if (EFI_ERROR (Status)) {
+      ASSERT (0);
+      return Status;
+    }
   }
 
   // ASL: Name (_SEG, <Pci segment group>)
@@ -1567,7 +1664,9 @@ ReserveEcamSpace (
   @param [in]       CfgMgrProtocol  Pointer to the Configuration Manager
                                     Protocol interface.
   @param [in]       PciInfo         Pci device information.
-  @param [in]       Uid             Unique Id of the Pci device.
+  @param [in]       Uid             Unique Id of the Pci device (used for ASL
+                                    device and interrupt link naming).
+  @param [in]       AcpiUid         ACPI _UID value for the Pci device.
   @param [in, out]  RootNode        RootNode of the AML tree to populate.
 
   @retval EFI_SUCCESS             The function completed successfully.
@@ -1582,6 +1681,7 @@ GeneratePciDevice (
   IN      CONST EDKII_CONFIGURATION_MANAGER_PROTOCOL  *CONST  CfgMgrProtocol,
   IN      CONST CM_ARCH_COMMON_PCI_CONFIG_SPACE_INFO          *PciInfo,
   IN            UINT32                                        Uid,
+  IN            UINT32                                        AcpiUid,
   IN  OUT       AML_ROOT_NODE_HANDLE                          *RootNode
   )
 {
@@ -1639,7 +1739,7 @@ GeneratePciDevice (
   }
 
   // Populate the PCIx node with some Id values.
-  Status = GeneratePciDeviceInfo (CfgMgrProtocol, PciInfo, Uid, PciNode);
+  Status = GeneratePciDeviceInfo (CfgMgrProtocol, PciInfo, AcpiUid, PciNode);
   if (EFI_ERROR (Status)) {
     ASSERT (0);
     return Status;
@@ -1703,7 +1803,9 @@ GeneratePciDevice (
                                 Protocol interface.
   @param [in]  AcpiTableInfo    Pointer to the ACPI table information.
   @param [in]  PciInfo          Pci device information.
-  @param [in]  Uid              Unique Id of the Pci device.
+  @param [in]  Uid              Unique Id of the Pci device (used for ASL
+                                device and interrupt link naming).
+  @param [in]  AcpiUid          ACPI _UID value for the Pci device.
   @param [out] Table            If success, contains the created SSDT table.
 
   @retval EFI_SUCCESS             The function completed successfully.
@@ -1719,6 +1821,7 @@ BuildSsdtPciTable (
   IN  CONST CM_STD_OBJ_ACPI_TABLE_INFO            *CONST  AcpiTableInfo,
   IN  CONST CM_ARCH_COMMON_PCI_CONFIG_SPACE_INFO          *PciInfo,
   IN        UINT32                                        Uid,
+  IN        UINT32                                        AcpiUid,
   OUT       EFI_ACPI_DESCRIPTION_HEADER                   **Table
   )
 {
@@ -1748,6 +1851,7 @@ BuildSsdtPciTable (
              CfgMgrProtocol,
              PciInfo,
              Uid,
+             AcpiUid,
              RootNode
              );
   if (EFI_ERROR (Status)) {
@@ -1829,9 +1933,13 @@ BuildSsdtPciTableEx (
   CM_ARCH_COMMON_PCI_CONFIG_SPACE_INFO  *PciInfo;
   UINT32                                PciCount;
   UINT32                                Index;
+  UINT32                                CheckIndex;
   EFI_ACPI_DESCRIPTION_HEADER           **TableList;
   ACPI_PCI_GENERATOR                    *Generator;
   UINT32                                Uid;
+  UINT32                                *AcpiUidList;
+  UINT32                                CxlHostBridgeCount;
+  CM_ARCH_COMMON_CXL_HOST_BRIDGE_INFO   *CxlHostBridge;
 
   ASSERT (This != NULL);
   ASSERT (AcpiTableInfo != NULL);
@@ -1841,6 +1949,7 @@ BuildSsdtPciTableEx (
   ASSERT (AcpiTableInfo->TableGeneratorId == This->GeneratorID);
   ASSERT (AcpiTableInfo->AcpiTableSignature == This->AcpiTableSignature);
 
+  *Table      = NULL;
   *TableCount = 0;
   Generator   = (ACPI_PCI_GENERATOR *)This;
 
@@ -1855,6 +1964,14 @@ BuildSsdtPciTableEx (
     return Status;
   }
 
+  if (PciCount == 0) {
+    DEBUG ((
+      DEBUG_ERROR,
+      "ERROR: SSDT-PCI: No Pci root complexes found.\n"
+      ));
+    return EFI_INVALID_PARAMETER;
+  }
+
   if (PciCount > MAX_PCI_ROOT_COMPLEXES_SUPPORTED) {
     DEBUG ((
       DEBUG_ERROR,
@@ -1864,6 +1981,87 @@ BuildSsdtPciTableEx (
       MAX_PCI_ROOT_COMPLEXES_SUPPORTED
       ));
     return EFI_INVALID_PARAMETER;
+  }
+
+  // Resolve and validate ACPI _UID values across all PCIe and CXL host
+  // bridges before allocating tables (ACPI 6.6 Section 6.1.12 requires
+  // unique _UID across devices sharing _HID or _CID).
+  AcpiUidList = AllocateZeroPool (sizeof (UINT32) * PciCount);
+  if (AcpiUidList == NULL) {
+    Status = EFI_OUT_OF_RESOURCES;
+    DEBUG ((
+      DEBUG_ERROR,
+      "ERROR: SSDT-PCI: Failed to allocate memory for UID list."
+      " Status = %r\n",
+      Status
+      ));
+    return Status;
+  }
+
+  for (Index = 0; Index < PciCount; Index++) {
+    if (PcdGetBool (PcdPciUseSegmentAsUid)) {
+      Uid = PciInfo[Index].PciSegmentGroupNumber;
+      if (Uid > MAX_PCI_ROOT_COMPLEXES_SUPPORTED) {
+        DEBUG ((
+          DEBUG_ERROR,
+          "ERROR: SSDT-PCI: Pci root complexes segment number: %d."
+          " Greater than maximum number of Pci root complexes supported = %d.\n",
+          Uid,
+          MAX_PCI_ROOT_COMPLEXES_SUPPORTED
+          ));
+        Status = EFI_INVALID_PARAMETER;
+        goto error_handler;
+      }
+    } else {
+      Uid = Index;
+    }
+
+    if (IsCxlHostBridge (&PciInfo[Index])) {
+      CxlHostBridge      = NULL;
+      CxlHostBridgeCount = 0;
+      Status             = GetEArchCommonObjCxlHostBridgeInfo (
+                             CfgMgrProtocol,
+                             PciInfo[Index].CxlHostBridgeToken,
+                             &CxlHostBridge,
+                             &CxlHostBridgeCount
+                             );
+      if (EFI_ERROR (Status)) {
+        DEBUG ((
+          DEBUG_ERROR,
+          "ERROR: SSDT-PCI: Failed to get CXL Host Bridge Info. Status = %r\n",
+          Status
+          ));
+        ASSERT_EFI_ERROR (Status);
+        goto error_handler;
+      }
+
+      if ((CxlHostBridgeCount != 1) || (CxlHostBridge == NULL)) {
+        DEBUG ((
+          DEBUG_ERROR,
+          "ERROR: SSDT-PCI: Expected 1 CXL Host Bridge Info, found %u.\n",
+          CxlHostBridgeCount
+          ));
+        ASSERT (0);
+        Status = EFI_INVALID_PARAMETER;
+        goto error_handler;
+      }
+
+      AcpiUidList[Index] = CxlHostBridge->Uid;
+    } else {
+      AcpiUidList[Index] = Uid;
+    }
+
+    for (CheckIndex = 0; CheckIndex < Index; CheckIndex++) {
+      if (AcpiUidList[CheckIndex] == AcpiUidList[Index]) {
+        DEBUG ((
+          DEBUG_ERROR,
+          "ERROR: SSDT-PCI: Duplicate ACPI _UID %u across PCIe/CXL host bridges.\n",
+          AcpiUidList[Index]
+          ));
+        Status = EFI_INVALID_PARAMETER;
+        goto error_handler;
+      }
+    }
   }
 
   // Allocate a table to store pointers to the SSDT tables.
@@ -1879,7 +2077,7 @@ BuildSsdtPciTableEx (
       " Status = %r\n",
       Status
       ));
-    return Status;
+    goto error_handler;
   }
 
   // Setup the table list early so that appropriate cleanup
@@ -1889,16 +2087,6 @@ BuildSsdtPciTableEx (
   for (Index = 0; Index < PciCount; Index++) {
     if (PcdGetBool (PcdPciUseSegmentAsUid)) {
       Uid = PciInfo[Index].PciSegmentGroupNumber;
-      if (Uid > MAX_PCI_ROOT_COMPLEXES_SUPPORTED) {
-        DEBUG ((
-          DEBUG_ERROR,
-          "ERROR: SSDT-PCI: Pci root complexes segment number: %d."
-          " Greater than maximum number of Pci root complexes supported = %d.\n",
-          Uid,
-          MAX_PCI_ROOT_COMPLEXES_SUPPORTED
-          ));
-        return EFI_INVALID_PARAMETER;
-      }
     } else {
       Uid = Index;
     }
@@ -1910,6 +2098,7 @@ BuildSsdtPciTableEx (
                AcpiTableInfo,
                &PciInfo[Index],
                Uid,
+               AcpiUidList[Index],
                &TableList[Index]
                );
     if (EFI_ERROR (Status)) {
@@ -1926,8 +2115,10 @@ BuildSsdtPciTableEx (
   } // for
 
 error_handler:
+  FreePool (AcpiUidList);
+
   // Note: Table list and Table count have been setup. The
-  // error handler does nothing here as the framework will invoke
+  // error handler does not free TableList as the framework will invoke
   // FreeSsdtPciTableEx () even on failure.
   return Status;
 }

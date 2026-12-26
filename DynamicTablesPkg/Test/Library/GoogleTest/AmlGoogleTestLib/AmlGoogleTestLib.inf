@@ -30,6 +30,7 @@
 
 [LibraryClasses]
   AmlLib
+  BaseMemoryLib
   GoogleTestLib
 
 [BuildOptions]
