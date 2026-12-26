@@ -115,9 +115,9 @@ RedfishConfigHandlerInstalledCallback (
   IN VOID       *Context
   )
 {
-  if (!gRedfishDiscoverActivated) {
+  if (!gRedfishServiceDiscovered) {
     //
-    // No Redfish service is discovered yet.
+    // Wait for a discovered service with a configured REST EX instance.
     //
     return;
   }
