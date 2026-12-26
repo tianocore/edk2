@@ -36,6 +36,7 @@
   # BaseLib tests
   #
   MdePkg/Test/GoogleTest/Library/BaseLib/GoogleTestBaseLib.inf
+  MdePkg/Test/Library/RngLibHostTestLfsr/RngLibHostTestLfsr.inf
 
   #
   # Build HOST_APPLICATION Libraries
