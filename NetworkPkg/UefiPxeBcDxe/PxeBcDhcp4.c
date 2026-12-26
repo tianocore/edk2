@@ -47,6 +47,12 @@ PxeBcParseDhcp4Options (
   Offset = 0;
 
   while (Offset < Length && Option->OpCode != DHCP4_TAG_EOP) {
+    if ((Option->OpCode != DHCP4_TAG_PAD) &&
+        ((Offset + 2 > Length) || (Offset + 2 + Option->Length > Length)))
+    {
+      return NULL;
+    }
+
     if (Option->OpCode == OptTag) {
       //
       // Found the required option.
@@ -1205,7 +1211,7 @@ PxeBcDhcp4CallBack (
                  GET_OPTION_BUFFER_LEN (Packet),
                  DHCP4_TAG_MAXMSG
                  );
-  if (MaxMsgSize != NULL) {
+  if ((MaxMsgSize != NULL) && (MaxMsgSize->Length >= sizeof (Value))) {
     Value = HTONS (PXEBC_DHCP4_PACKET_MAX_SIZE);
     CopyMem (MaxMsgSize->Data, &Value, sizeof (Value));
   }
