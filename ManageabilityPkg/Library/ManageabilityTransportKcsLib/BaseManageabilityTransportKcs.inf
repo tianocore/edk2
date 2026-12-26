@@ -43,3 +43,4 @@
 [FixedPcd]
   gEfiMdePkgTokenSpaceGuid.PcdIpmiKcsIoBaseAddress                        # Used as default KCS I/O base adddress
   gManageabilityPkgTokenSpaceGuid.PcdKcsStatusCheckTimeout                 # Use the predefined timeout value in micro seconds
+  gManageabilityPkgTokenSpaceGuid.PcdKcsStatusCheckPollDelay               # Use the predefined polling interval in micro seconds
