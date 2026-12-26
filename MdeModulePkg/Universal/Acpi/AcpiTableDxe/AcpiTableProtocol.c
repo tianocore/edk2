@@ -23,6 +23,29 @@ UINTN  mEfiAcpiMaxNumTables = EFI_ACPI_MAX_NUM_TABLES;
 STATIC EFI_ALLOCATE_TYPE  mAcpiTableAllocType;
 
 /**
+  Report whether the 32-bit FIRMWARE_CTRL and DSDT fields of the FADT may carry
+  an address.
+
+  The 32-bit fields serve ACPI 1.0B OSPMs. When the platform does not expose
+  ACPI 1.0B tables (PcdAcpiExposedTableVersions without
+  EFI_ACPI_TABLE_VERSION_1_0B, so there is no RSDT either), only X_FIRMWARE_CTRL
+  and X_DSDT are filled: ACPI 6.6 Table 5.9 allows at most one of DSDT and
+  X_DSDT to be non-zero, and the RISC-V BRS rule ACPI_010 requires every 32-bit
+  address field to be 0.
+
+  @retval TRUE   Fill the 32-bit fields when the address is below 4 GiB.
+  @retval FALSE  Leave the 32-bit fields 0.
+**/
+STATIC
+BOOLEAN
+FadtUses32BitPointers (
+  VOID
+  )
+{
+  return (BOOLEAN)((PcdGet32 (PcdAcpiExposedTableVersions) & EFI_ACPI_TABLE_VERSION_1_0B) != 0);
+}
+
+/**
   This function adds an ACPI table to the table list.  It will detect FACS and
   allocate the correct type of memory and properly align the table.
 
@@ -721,7 +744,7 @@ AddTableToList (
         // Note: If the FIRMWARE_CTRL is non-zero, then X_FIRMWARE_CTRL must be zero, and
         // vice-versa.
         //
-        if ((UINT64)(UINTN)AcpiTableInstance->Facs3 < BASE_4GB) {
+        if (FadtUses32BitPointers () && ((UINT64)(UINTN)AcpiTableInstance->Facs3 < BASE_4GB)) {
           AcpiTableInstance->Fadt3->FirmwareCtrl = (UINT32)(UINTN)AcpiTableInstance->Facs3;
           ZeroMem (&AcpiTableInstance->Fadt3->XFirmwareCtrl, sizeof (UINT64));
         } else {
@@ -734,7 +757,7 @@ AddTableToList (
           AcpiTableInstance->Fadt3->FirmwareCtrl = 0;
         }
 
-        if ((UINT64)(UINTN)AcpiTableInstance->Dsdt3 < BASE_4GB) {
+        if (FadtUses32BitPointers () && ((UINT64)(UINTN)AcpiTableInstance->Dsdt3 < BASE_4GB)) {
           AcpiTableInstance->Fadt3->Dsdt = (UINT32)(UINTN)AcpiTableInstance->Dsdt3;
           //
           // Comment block "the caller installs the tables in "DSDT, FADT" order"
@@ -750,7 +773,8 @@ AddTableToList (
           // Here we do not make the DSDT and X_DSDT fields mutual exclusion conditionally
           // by checking FADT revision, but always set both DSDT and X_DSDT fields in the FADT
           // to have better compatibility as some OS may have assumption to only consume X_DSDT
-          // field even the DSDT address is < 4G.
+          // field even the DSDT address is < 4G. The exception: a platform that exposes no
+          // ACPI 1.0B tables gets X_DSDT only (FadtUses32BitPointers).
           //
           Buffer64 = AcpiTableInstance->Fadt3->Dsdt;
         } else {
@@ -879,7 +903,7 @@ AddTableToList (
           // Note: If the FIRMWARE_CTRL is non-zero, then X_FIRMWARE_CTRL must be zero, and
           // vice-versa.
           //
-          if ((UINT64)(UINTN)AcpiTableInstance->Facs3 < BASE_4GB) {
+          if (FadtUses32BitPointers () && ((UINT64)(UINTN)AcpiTableInstance->Facs3 < BASE_4GB)) {
             AcpiTableInstance->Fadt3->FirmwareCtrl = (UINT32)(UINTN)AcpiTableInstance->Facs3;
             ZeroMem (&AcpiTableInstance->Fadt3->XFirmwareCtrl, sizeof (UINT64));
           } else {
@@ -965,7 +989,7 @@ AddTableToList (
         // If FADT already exists, update table pointers.
         //
         if (AcpiTableInstance->Fadt3 != NULL) {
-          if ((UINT64)(UINTN)AcpiTableInstance->Dsdt3 < BASE_4GB) {
+          if (FadtUses32BitPointers () && ((UINT64)(UINTN)AcpiTableInstance->Dsdt3 < BASE_4GB)) {
             AcpiTableInstance->Fadt3->Dsdt = (UINT32)(UINTN)AcpiTableInstance->Dsdt3;
             //
             // Comment block "the caller installs the tables in "FADT, DSDT" order"
@@ -981,7 +1005,8 @@ AddTableToList (
             // Here we do not make the DSDT and X_DSDT fields mutual exclusion conditionally
             // by checking FADT revision, but always set both DSDT and X_DSDT fields in the FADT
             // to have better compatibility as some OS may have assumption to only consume X_DSDT
-            // field even the DSDT address is < 4G.
+            // field even the DSDT address is < 4G. The exception: a platform that exposes no
+            // ACPI 1.0B tables gets X_DSDT only (FadtUses32BitPointers).
             //
             Buffer64 = AcpiTableInstance->Fadt3->Dsdt;
           } else {
