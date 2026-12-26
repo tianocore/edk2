@@ -185,6 +185,70 @@ GLOBAL_REMOVE_IF_UNREFERENCED DEVICE_PATH_CONVERSIONS_TEST_CONTEXT  mDevPathNode
   }
 };
 
+//
+// Device path nodes whose Length field is smaller than the structure the text
+// converter for that type reads. Converting one must stay inside the node, so
+// each falls back to the generic byte dump.
+//
+GLOBAL_REMOVE_IF_UNREFERENCED EFI_DEVICE_PATH_PROTOCOL  mTruncatedVendorDevicePathNode =
+{
+  HARDWARE_DEVICE_PATH,
+  HW_VENDOR_DP,
+  {
+    (UINT8)(sizeof (EFI_DEVICE_PATH_PROTOCOL)),
+    (UINT8)((sizeof (EFI_DEVICE_PATH_PROTOCOL)) >> 8)
+  }
+};
+
+GLOBAL_REMOVE_IF_UNREFERENCED EFI_DEVICE_PATH_PROTOCOL  mTruncatedAcpiAdrDevicePathNode =
+{
+  ACPI_DEVICE_PATH,
+  ACPI_ADR_DP,
+  {
+    (UINT8)(sizeof (EFI_DEVICE_PATH_PROTOCOL)),
+    (UINT8)((sizeof (EFI_DEVICE_PATH_PROTOCOL)) >> 8)
+  }
+};
+
+GLOBAL_REMOVE_IF_UNREFERENCED EFI_DEVICE_PATH_PROTOCOL  mTruncatedUsbWwidDevicePathNode =
+{
+  MESSAGING_DEVICE_PATH,
+  MSG_USB_WWID_DP,
+  {
+    (UINT8)(sizeof (EFI_DEVICE_PATH_PROTOCOL)),
+    (UINT8)((sizeof (EFI_DEVICE_PATH_PROTOCOL)) >> 8)
+  }
+};
+
+GLOBAL_REMOVE_IF_UNREFERENCED EFI_DEVICE_PATH_PROTOCOL  mTruncatedDnsDevicePathNode =
+{
+  MESSAGING_DEVICE_PATH,
+  MSG_DNS_DP,
+  {
+    (UINT8)(sizeof (EFI_DEVICE_PATH_PROTOCOL)),
+    (UINT8)((sizeof (EFI_DEVICE_PATH_PROTOCOL)) >> 8)
+  }
+};
+
+GLOBAL_REMOVE_IF_UNREFERENCED DEVICE_PATH_CONVERSIONS_TEST_CONTEXT  mTruncatedDevPathNodeToTextContext[] = {
+  {
+    (EFI_DEVICE_PATH_PROTOCOL *)&mTruncatedVendorDevicePathNode,
+    L"HardwarePath(4)"
+  },
+  {
+    (EFI_DEVICE_PATH_PROTOCOL *)&mTruncatedAcpiAdrDevicePathNode,
+    L"AcpiPath(3)"
+  },
+  {
+    (EFI_DEVICE_PATH_PROTOCOL *)&mTruncatedUsbWwidDevicePathNode,
+    L"Msg(16)"
+  },
+  {
+    (EFI_DEVICE_PATH_PROTOCOL *)&mTruncatedDnsDevicePathNode,
+    L"Msg(31)"
+  }
+};
+
 typedef struct {
   ACPI_HID_DEVICE_PATH        AcpiPath;
   PCI_DEVICE_PATH             PciPathRootPort;
@@ -356,6 +420,10 @@ CreateDevicePathStringConversionsTestSuite (
 
   for (Index = 0; Index < ARRAY_SIZE (mDevPathNodeToFromTextContext); Index++) {
     AddTestCase (DevicePathTextConversionSuite, "Test ConvertTextToDeviceNode", "TestConvertTextToDeviceNode", TestConvertTextToDeviceNode, NULL, NULL, &mDevPathNodeToFromTextContext[Index]);
+  }
+
+  for (Index = 0; Index < ARRAY_SIZE (mTruncatedDevPathNodeToTextContext); Index++) {
+    AddTestCase (DevicePathTextConversionSuite, "Test ConvertDeviceNodeToText with a truncated node", "TestConvertTruncatedDeviceNodeToText", TestConvertDeviceNodeToText, NULL, NULL, &mTruncatedDevPathNodeToTextContext[Index]);
   }
 
   for (Index = 0; Index < ARRAY_SIZE (mDevPathToFromTextContext); Index++) {
