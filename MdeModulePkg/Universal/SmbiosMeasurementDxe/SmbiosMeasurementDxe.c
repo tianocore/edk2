@@ -2,6 +2,7 @@
   This driver measures SMBIOS table to TPM.
 
 Copyright (c) 2015 - 2022, Intel Corporation. All rights reserved.<BR>
+Copyright (c) Microsoft Corporation.<BR>
 SPDX-License-Identifier: BSD-2-Clause-Patent
 
 **/
@@ -21,6 +22,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 #include <Library/MemoryAllocationLib.h>
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/PcdLib.h>
+#include <Library/PerformanceLib.h>
 #include <Library/TpmMeasurementLib.h>
 
 #define FIELD_SIZE_OF(TYPE, Field)  ((UINTN)sizeof(((TYPE *)0)->Field))
@@ -436,6 +438,8 @@ MeasureSmbiosTable (
   VOID                            *TableAddress;
   UINTN                           TableLength;
 
+  PERF_CALLBACK_BEGIN (&gEfiEventReadyToBootGuid);
+
   SmbiosTable        = NULL;
   Smbios3Table       = NULL;
   SmbiosTableAddress = NULL;
@@ -532,6 +536,7 @@ MeasureSmbiosTable (
 
     TableAddress = AllocateCopyPool ((UINTN)TableLength, (VOID *)(UINTN)SmbiosTableAddress);
     if (TableAddress == NULL) {
+      PERF_CALLBACK_END (&gEfiEventReadyToBootGuid);
       return;
     }
 
@@ -583,6 +588,7 @@ MeasureSmbiosTable (
     }
   }
 
+  PERF_CALLBACK_END (&gEfiEventReadyToBootGuid);
   return;
 }
 

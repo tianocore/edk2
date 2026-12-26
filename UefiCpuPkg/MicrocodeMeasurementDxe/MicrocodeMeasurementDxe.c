@@ -4,6 +4,7 @@
   This driver consumes gEdkiiMicrocodePatchHobGuid, packs all unique microcode patch found in gEdkiiMicrocodePatchHobGuid to a binary blob, and measures the binary blob to TPM.
 
   Copyright (c) 2021, Intel Corporation. All rights reserved.<BR>
+  Copyright (c) Microsoft Corporation.<BR>
   SPDX-License-Identifier: BSD-2-Clause-Patent
 
 **/
@@ -20,6 +21,7 @@
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/HobLib.h>
 #include <Library/MicrocodeLib.h>
+#include <Library/PerformanceLib.h>
 #include <Library/TpmMeasurementLib.h>
 
 #define CPU_MICROCODE_MEASUREMENT_DESCRIPTION                "Microcode Measurement"
@@ -150,6 +152,8 @@ MeasureMicrocodePatches (
   UINTN                                TotalMicrocodeSize;
   UINT8                                *MicrocodePatchesBlob;
 
+  PERF_CALLBACK_BEGIN (&gEfiEventReadyToBootGuid);
+
   PCRIndex  = 1;
   EventType = EV_CPU_MICROCODE;
   AsciiStrCpyS (
@@ -167,6 +171,7 @@ MeasureMicrocodePatches (
   GuidHob = GetFirstGuidHob (&gEdkiiMicrocodePatchHobGuid);
   if (NULL == GuidHob) {
     DEBUG ((DEBUG_ERROR, "ERROR: GetFirstGuidHob (&gEdkiiMicrocodePatchHobGuid) failed.\n"));
+    PERF_CALLBACK_END (&gEfiEventReadyToBootGuid);
     return;
   }
 
@@ -189,6 +194,7 @@ MeasureMicrocodePatches (
   if (0 == Count) {
     DEBUG ((DEBUG_INFO, "INFO: No microcode patch is ever applied, skip the measurement of microcode!\n"));
     FreePool (Offsets);
+    PERF_CALLBACK_END (&gEfiEventReadyToBootGuid);
     return;
   }
 
@@ -204,6 +210,7 @@ MeasureMicrocodePatches (
   if (NULL == MicrocodePatchesBlob) {
     DEBUG ((DEBUG_ERROR, "ERROR: AllocateZeroPool to MicrocodePatchesBlob failed!\n"));
     FreePool (Offsets);
+    PERF_CALLBACK_END (&gEfiEventReadyToBootGuid);
     return;
   }
 
@@ -243,6 +250,7 @@ MeasureMicrocodePatches (
 
   FreePool (Offsets);
   FreePool (MicrocodePatchesBlob);
+  PERF_CALLBACK_END (&gEfiEventReadyToBootGuid);
   return;
 }
 

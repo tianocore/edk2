@@ -5,6 +5,7 @@ Copyright (c) 2019, NVIDIA CORPORATION. All rights reserved.
 Copyright (c) 2011 - 2021, Intel Corporation. All rights reserved.<BR>
 (C) Copyright 2015-2021 Hewlett Packard Enterprise Development LP<BR>
 Copyright (C) 2026 Advanced Micro Devices, Inc. All rights reserved.<BR>
+Copyright (c) Microsoft Corporation.<BR>
 SPDX-License-Identifier: BSD-2-Clause-Patent
 
 **/
@@ -2014,7 +2015,9 @@ EfiBootManagerBoot (
     DEBUG ((DEBUG_INFO, "[Bds] Booting Boot Manager Menu.\n"));
     BmStopHotkeyService (NULL, NULL);
   } else {
+    PERF_EVENT_SIGNAL_BEGIN (&gEfiEventReadyToBootGuid);
     EfiSignalEventReadyToBoot ();
+    PERF_EVENT_SIGNAL_END (&gEfiEventReadyToBootGuid);
     //
     // Report Status Code to indicate ReadyToBoot was signalled
     //

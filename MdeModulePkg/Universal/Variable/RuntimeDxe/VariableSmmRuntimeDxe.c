@@ -37,6 +37,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 #include <Library/UefiLib.h>
 #include <Library/BaseLib.h>
 #include <Library/HobLib.h>
+#include <Library/PerformanceLib.h>
 
 #include <Guid/EventGroup.h>
 #include <Guid/SmmVariableCommon.h>
@@ -1335,6 +1336,8 @@ OnReadyToBoot (
   IN      VOID       *Context
   )
 {
+  PERF_CALLBACK_BEGIN (&gEfiEventReadyToBootGuid);
+
   //
   // Init the communicate buffer. The buffer data size is:
   // SMM_COMMUNICATE_HEADER_SIZE + SMM_VARIABLE_COMMUNICATE_HEADER_SIZE.
@@ -1358,6 +1361,7 @@ OnReadyToBoot (
   }
 
   gBS->CloseEvent (Event);
+  PERF_CALLBACK_END (&gEfiEventReadyToBootGuid);
 }
 
 /**
