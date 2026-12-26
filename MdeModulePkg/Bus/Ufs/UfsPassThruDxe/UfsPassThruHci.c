@@ -4,6 +4,7 @@
 
   Copyright (c) 2014 - 2022, Intel Corporation. All rights reserved.<BR>
   Copyright (c) Microsoft Corporation.<BR>
+  Copyright (c) 2026, Arm Limited. All rights reserved.<BR>
   SPDX-License-Identifier: BSD-2-Clause-Patent
 
 **/
@@ -583,7 +584,6 @@ UfsCreateDMCommandDesc (
   UINT8                 Opcode;
   UINT32                DataSize;
   UINT8                 *Data;
-  UINT8                 DataDirection;
   EFI_PHYSICAL_ADDRESS  CmdDescPhyAddr;
   EFI_STATUS            Status;
 
@@ -594,9 +594,8 @@ UfsCreateDMCommandDesc (
     return EFI_INVALID_PARAMETER;
   }
 
-  DataDirection = Packet->DataDirection;
-  DataSize      = Packet->TransferLength;
-  Data          = Packet->DataBuffer;
+  DataSize = Packet->TransferLength;
+  Data     = Packet->DataBuffer;
 
   if ((Opcode == UtpQueryFuncOpcodeWrDesc) || (Opcode == UtpQueryFuncOpcodeRdDesc)) {
     if ((DataSize == 0) || (Data == NULL)) {
@@ -633,8 +632,12 @@ UfsCreateDMCommandDesc (
   // Fill UTP_TRD associated fields
   // NOTE: Some UFS host controllers request the Query Response UPIU *MUST* be located at a 64-bit aligned boundary.
   //
-  Trd->Int    = UFS_INTERRUPT_COMMAND;
-  Trd->Dd     = DataDirection;
+  Trd->Int = UFS_INTERRUPT_COMMAND;
+  //
+  // Query commands carry their data within the Query Request or Query Response UPIU. No PRDT-based data transfer is
+  // performed, so Data Direction must be set to 00b.
+  //
+  Trd->Dd     = UfsNoData;
   Trd->Ct     = UFS_STORAGE_COMMAND_TYPE;
   Trd->Ocs    = UFS_HC_TRD_OCS_INIT_VALUE;
   Trd->UcdBa  = (UINT32)RShiftU64 ((UINT64)CmdDescPhyAddr, 7);
