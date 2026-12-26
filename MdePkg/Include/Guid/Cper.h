@@ -23,10 +23,11 @@
 ///
 /// Error Severity in Error Record Header and Error Section Descriptor
 ///@{
-#define EFI_GENERIC_ERROR_RECOVERABLE  0x00000000
-#define EFI_GENERIC_ERROR_FATAL        0x00000001
-#define EFI_GENERIC_ERROR_CORRECTED    0x00000002
-#define EFI_GENERIC_ERROR_INFO         0x00000003
+#define EFI_GENERIC_ERROR_RECOVERABLE            0x00000000
+#define EFI_GENERIC_ERROR_FATAL                  0x00000001
+#define EFI_GENERIC_ERROR_CORRECTED              0x00000002
+#define EFI_GENERIC_ERROR_INFO                   0x00000003
+#define EFI_GENERIC_ERROR_PLATFORM_ACTION_EVENT  0x00000004
 ///@}
 
 ///
