@@ -301,6 +301,8 @@ InitUnitTestFramework (
     return EFI_OUT_OF_RESOURCES;
   }
 
+  InitializeListHead (&(NewFramework->TestSuiteList));
+
   //
   // Next, set up all the test data.
   //
@@ -318,8 +320,6 @@ InitUnitTestFramework (
     Status = EFI_OUT_OF_RESOURCES;
     goto Exit;
   }
-
-  InitializeListHead (&(NewFramework->TestSuiteList));
 
   //
   // Create the framework fingerprint.
