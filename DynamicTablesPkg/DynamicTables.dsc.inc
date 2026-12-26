@@ -160,6 +160,8 @@
   DynamicTablesPkg/Library/Acpi/Arm/AcpiSdeiLibArm/AcpiSdeiLibArm.inf
   DynamicTablesPkg/Library/Acpi/Arm/AcpiApmtLibArm/AcpiApmtLibArm.inf
   DynamicTablesPkg/Library/Acpi/Arm/AcpiAestLibArm/AcpiAestLibArm.inf
+  DynamicTablesPkg/Library/Acpi/Arm/AcpiMpamLibArm/AcpiMpamLibArm.inf
+
 
   # AML Fixup (Arm specific)
   DynamicTablesPkg/Library/Acpi/Arm/AcpiSsdtCmnLibArm/SsdtCmnLibArm.inf
@@ -202,6 +204,7 @@
       NULL|DynamicTablesPkg/Library/Acpi/Arm/AcpiSdeiLibArm/AcpiSdeiLibArm.inf
       NULL|DynamicTablesPkg/Library/Acpi/Arm/AcpiApmtLibArm/AcpiApmtLibArm.inf
       NULL|DynamicTablesPkg/Library/Acpi/Arm/AcpiAestLibArm/AcpiAestLibArm.inf
+      NULL|DynamicTablesPkg/Library/Acpi/Arm/AcpiMpamLibArm/AcpiMpamLibArm.inf
 
       # AML Fixup
       #  Common
