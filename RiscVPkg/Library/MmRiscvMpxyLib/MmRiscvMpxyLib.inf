@@ -1,0 +1,26 @@
+## @file
+# Standalone MM SBI MPXY transport. DXE uses the upstream runtime library.
+#
+# Copyright (c) 2026, American Megatrends International LLC.
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION     = 0x0001001A
+  BASE_NAME       = MmRiscvMpxyLib
+  FILE_GUID       = B13F14E6-1C18-4638-85BD-38AD927A6B47
+  MODULE_TYPE     = BASE
+  VERSION_STRING  = 1.0
+  LIBRARY_CLASS   = MmRiscvMpxyLib|MM_CORE_STANDALONE
+
+[Packages]
+  MdePkg/MdePkg.dec
+  RiscVPkg/RiscVPkg.dec
+
+[Sources.RISCV64]
+  MmRiscvMpxyLib.c
+
+[LibraryClasses]
+  BaseMemoryLib
+  MemoryAllocationLib
+  RiscVSbiLib
