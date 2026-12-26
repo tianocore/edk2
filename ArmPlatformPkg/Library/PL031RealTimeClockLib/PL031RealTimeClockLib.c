@@ -2,7 +2,7 @@
   Implement EFI RealTimeClock runtime services via RTC Lib.
 
   Copyright (c) 2008 - 2010, Apple Inc. All rights reserved.<BR>
-  Copyright (c) 2011 - 2020, Arm Limited. All rights reserved.<BR>
+  Copyright (c) 2011 - 2026, Arm Limited. All rights reserved.<BR>
   Copyright (c) 2019, Linaro Ltd. All rights reserved.<BR>
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
@@ -124,7 +124,7 @@ LibGetTime (
   )
 {
   EFI_STATUS  Status;
-  UINT32      EpochSeconds;
+  INT64       EpochSeconds;
 
   // Ensure Time is a valid pointer
   if (Time == NULL) {
@@ -141,17 +141,24 @@ LibGetTime (
 
   EpochSeconds = MmioRead32 (mPL031RtcBase + PL031_RTC_DR_DATA_REGISTER);
 
-  // Adjust for the correct time zone
-  // The timezone setting also reflects the DST setting of the clock
+  // LocalTime = UTC - TimeZone (UEFI 2.11, Section 8.3.1).
+  // The specified time zone already reflects any daylight adjustment.
   if (Time->TimeZone != EFI_UNSPECIFIED_TIMEZONE) {
-    EpochSeconds += Time->TimeZone * SEC_PER_MIN;
+    EpochSeconds -= Time->TimeZone * (INT64)SEC_PER_MIN;
   } else if ((Time->Daylight & EFI_TIME_IN_DAYLIGHT) == EFI_TIME_IN_DAYLIGHT) {
-    // Convert to adjusted time, i.e. spring forwards one hour
-    EpochSeconds += SEC_PER_HOUR;
+    EpochSeconds += (INT64)SEC_PER_HOUR;
   }
 
-  // Convert from internal 32-bit time to UEFI time
-  EpochToEfiTime (EpochSeconds, Time);
+  // The time zone can shift the local date to December 31, 1969.
+  // Decode the time of day using January 1, 1970, then set the local date.
+  if (EpochSeconds < 0) {
+    EpochToEfiTime ((UINTN)(EpochSeconds + (INT64)SEC_PER_DAY), Time);
+    Time->Year  = 1969;
+    Time->Month = 12;
+    Time->Day   = 31;
+  } else {
+    EpochToEfiTime ((UINTN)EpochSeconds, Time);
+  }
 
   // Update the Capabilities info
   if (Capabilities != NULL) {
@@ -174,9 +181,8 @@ LibGetTime (
   @retval EFI_SUCCESS           The operation completed successfully.
   @retval EFI_INVALID_PARAMETER A time field is out of range.
   @retval EFI_DEVICE_ERROR      The time could not be set due to hardware error.
-  @retval EFI_UNSUPPORTED       This call is not supported by this platform at the time the call is made.
-                                The platform should describe this runtime service as unsupported at runtime
-                                via an EFI_RT_PROPERTIES_TABLE configuration table.
+  @retval EFI_UNSUPPORTED       The requested time is outside the range
+                                supported by the RTC.
 
 **/
 EFI_STATUS
@@ -186,13 +192,34 @@ LibSetTime (
   )
 {
   EFI_STATUS  Status;
-  UINT32      EpochSeconds;
+  INT64       EpochSeconds;
 
-  // Because the PL031 is a 32-bit counter counting seconds,
-  // the maximum time span is just over 136 years.
-  // Time is stored in Unix Epoch format, so it starts in 1970,
-  // Therefore it can not exceed the year 2106.
-  if ((Time->Year < 1970) || (Time->Year >= 2106)) {
+  if ((Time->Year >= 1970) && (Time->Year <= 2106)) {
+    EpochSeconds = (INT64)EfiTimeToEpoch (Time);
+  } else if (  (Time->Year == 1969)
+            && (Time->Month == 12)
+            && (Time->Day == 31))
+  {
+    // A time zone offset can move December 31, 1969 into the RTC's range.
+    // EfiTimeToEpoch () requires a date on or after January 1, 1970.
+    EpochSeconds = (Time->Hour * (INT64)SEC_PER_HOUR) +
+                   (Time->Minute * (INT64)SEC_PER_MIN) + Time->Second -
+                   (INT64)SEC_PER_DAY;
+  } else {
+    return EFI_UNSUPPORTED;
+  }
+
+  // UTC = LocalTime + TimeZone (UEFI 2.11, Section 8.3.1).
+  if (Time->TimeZone != EFI_UNSPECIFIED_TIMEZONE) {
+    EpochSeconds += Time->TimeZone * (INT64)SEC_PER_MIN;
+  } else if ((Time->Daylight & EFI_TIME_IN_DAYLIGHT) == EFI_TIME_IN_DAYLIGHT) {
+    // Reverse the separate daylight adjustment used by LibGetTime ().
+    EpochSeconds -= (INT64)SEC_PER_HOUR;
+  }
+
+  // The local date can fall outside the 32-bit counter's UTC range.
+  // Validate the counter value after applying the offset.
+  if ((EpochSeconds < 0) || (EpochSeconds > MAX_UINT32)) {
     return EFI_UNSUPPORTED;
   }
 
@@ -204,19 +231,11 @@ LibSetTime (
     }
   }
 
-  EpochSeconds = (UINT32)EfiTimeToEpoch (Time);
-
-  // Adjust for the correct time zone, i.e. convert to UTC time zone
-  // The timezone setting also reflects the DST setting of the clock
-  if (Time->TimeZone != EFI_UNSPECIFIED_TIMEZONE) {
-    EpochSeconds -= Time->TimeZone * SEC_PER_MIN;
-  } else if ((Time->Daylight & EFI_TIME_IN_DAYLIGHT) == EFI_TIME_IN_DAYLIGHT) {
-    // Convert to un-adjusted time, i.e. fall back one hour
-    EpochSeconds -= SEC_PER_HOUR;
-  }
-
   // Set the PL031
-  MmioWrite32 (mPL031RtcBase + PL031_RTC_LR_LOAD_REGISTER, EpochSeconds);
+  MmioWrite32 (
+    mPL031RtcBase + PL031_RTC_LR_LOAD_REGISTER,
+    (UINT32)EpochSeconds
+    );
 
   return EFI_SUCCESS;
 }
