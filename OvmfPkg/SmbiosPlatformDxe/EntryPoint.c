@@ -5,7 +5,7 @@
 **/
 
 #include <Library/MemoryAllocationLib.h> // FreePool()
-#include <OvmfPlatforms.h>               // CLOUDHV_DEVICE_ID
+#include <OvmfPlatforms.h>               // OvmfPlatformCloudHv
 
 #include "SmbiosPlatformDxe.h"
 
@@ -28,14 +28,14 @@ SmbiosTablePublishEntry (
 {
   EFI_STATUS  Status;
   UINT8       *SmbiosTables;
-  UINT16      HostBridgeDevId;
+  UINT32      PlatformId;
 
   Status = EFI_NOT_FOUND;
   //
   // Add SMBIOS data if found
   //
-  HostBridgeDevId = PcdGet16 (PcdOvmfHostBridgePciDevId);
-  if (HostBridgeDevId == CLOUDHV_DEVICE_ID) {
+  PlatformId = PcdGet32 (PcdOvmfPlatformId);
+  if (PlatformId == OvmfPlatformCloudHv) {
     SmbiosTables = GetCloudHvSmbiosTables ();
     if (SmbiosTables != NULL) {
       Status = InstallAllStructures (SmbiosTables);

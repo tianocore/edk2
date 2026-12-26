@@ -152,8 +152,9 @@
   # ArmVirtCloudHv is by construction the Cloud Hypervisor platform. On X64
   # this PCD is discovered at runtime by OvmfPkg/PlatformPei probing the host
   # bridge.  As there is no such probe on aarch64, define it statically.
-  # OvmfPkg/SmbiosPlatformDxe uses this bridge device id.
+  # OvmfPkg/SmbiosPlatformDxe uses this platform id (OvmfPlatformCloudHv = 4).
   gUefiOvmfPkgTokenSpaceGuid.PcdOvmfHostBridgePciDevId|0x0D57
+  gUefiOvmfPkgTokenSpaceGuid.PcdOvmfPlatformId|4
 
   #
   # SMBIOS entry point version. Follow ArmVirtQemu rather than the X64

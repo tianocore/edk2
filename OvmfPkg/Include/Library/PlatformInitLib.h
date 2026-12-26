@@ -72,6 +72,8 @@ typedef struct {
   QEMU_FW_CFG_WORK_AREA    QemuFwCfgWorkArea;
 
   BOOLEAN                  IgvmScanned;
+  UINT32                   PlatformId;
+  BOOLEAN                  HasPciExpress;
 } EFI_HOB_PLATFORM_INFO;
 #pragma pack()
 
@@ -154,6 +156,12 @@ PlatformAddReservedMemoryBaseSizeHob (
   IN EFI_PHYSICAL_ADDRESS  MemoryBase,
   IN UINT64                MemorySize,
   IN BOOLEAN               Cacheable
+  );
+
+VOID
+EFIAPI
+PlatformDetectPlatformId (
+  IN OUT EFI_HOB_PLATFORM_INFO  *PlatformInfoHob
   );
 
 VOID

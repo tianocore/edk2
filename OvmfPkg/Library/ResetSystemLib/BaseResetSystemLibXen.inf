@@ -25,6 +25,8 @@
 
 [Sources]
   BaseResetShutdownXen.c
+  ResetSystemCommon.c
+  ResetSystemInternal.h
   ResetSystemLib.c
 
 [Packages]

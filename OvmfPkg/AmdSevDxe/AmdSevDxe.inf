@@ -56,4 +56,4 @@
   gEfiEventBeforeExitBootServicesGuid
 
 [Pcd]
-  gUefiOvmfPkgTokenSpaceGuid.PcdOvmfHostBridgePciDevId
+  gUefiOvmfPkgTokenSpaceGuid.PcdOvmfPciExpressEnabled
