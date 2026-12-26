@@ -3,6 +3,7 @@
 
 Copyright (c) 2017, Intel Corporation. All rights reserved.<BR>
 Copyright (c) Microsoft Corporation.
+(c) Copyright 2026 HP Development Company, L.P.
 SPDX-License-Identifier: BSD-2-Clause-Patent
 
 **/
@@ -413,7 +414,7 @@ DumpSmiHandlerOnSmiEntry (
       DEBUG ((DEBUG_INFO, " Module - %g", &ImageStruct->FileGuid));
     }
 
-    if ((ImageStruct != NULL) && (ImageStruct->PdbString[0] != 0)) {
+    if ((ImageStruct != NULL) && (ImageStruct->PdbString != NULL) && (ImageStruct->PdbString[0] != '\0')) {
       DEBUG ((DEBUG_INFO, " (Pdb - %a)", ImageStruct->PdbString));
     }
 
