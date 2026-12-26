@@ -33,9 +33,10 @@
 /// The validation bit mask indicates the validity of the following fields
 /// in Error Record Header.
 ///@{
-#define EFI_ERROR_RECORD_HEADER_PLATFORM_ID_VALID   BIT0
-#define EFI_ERROR_RECORD_HEADER_TIME_STAMP_VALID    BIT1
-#define EFI_ERROR_RECORD_HEADER_PARTITION_ID_VALID  BIT2
+#define EFI_ERROR_RECORD_HEADER_PLATFORM_ID_VALID          BIT0
+#define EFI_ERROR_RECORD_HEADER_TIME_STAMP_VALID           BIT1
+#define EFI_ERROR_RECORD_HEADER_PARTITION_ID_VALID         BIT2
+#define EFI_ERROR_RECORD_HEADER_EXTENDED_TIME_STAMP_VALID  BIT3
 ///@}
 
 ///
@@ -136,7 +137,8 @@ typedef struct {
   UINT64                  RecordID;
   UINT32                  Flags;
   UINT64                  PersistenceInfo;
-  UINT8                   Resv1[12];
+  UINT32                  ExtendedTimeStamp; // Nanoseconds elapsed since TimeStamp.Seconds
+  UINT8                   Resv1[8];
   ///
   /// An array of SectionCount descriptors for the associated
   /// sections. The number of valid sections is equivalent to the
