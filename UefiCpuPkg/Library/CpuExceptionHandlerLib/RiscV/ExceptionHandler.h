@@ -3,6 +3,7 @@
   RISC-V Exception Handler library definition file.
 
   Copyright (c) 2019-2022, Hewlett Packard Enterprise Development LP. All rights reserved.<BR>
+  Copyright (C) 2026, Alibaba Group Holding Limited.<BR>
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 
@@ -11,6 +12,21 @@
 #pragma once
 
 #include <Register/RiscV64/RiscVImpl.h>
+
+/**
+  Prints a message to the serial port.
+
+  @param  Format      Format string for the message to print.
+  @param  ...         Variable argument list whose contents are accessed
+                      based on the format string specified by Format.
+
+**/
+VOID
+EFIAPI
+InternalPrintMessage (
+  IN  CONST CHAR8  *Format,
+  ...
+  );
 
 /**
   Trap Handler for S-mode

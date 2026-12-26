@@ -5,6 +5,7 @@
   Copyright (c) 2011 - 2014, ARM Ltd. All rights reserved.<BR>
   Copyright (c) 2023, Intel Corporation. All rights reserved.<BR>
   Copyright (c) 2025, Ventana Micro Systems Inc. All rights reserved.<BR>
+  Copyright (C) 2026, Alibaba Group Holding Limited.<BR>
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 
@@ -90,25 +91,24 @@ DumpCpuBacktraceHelper (
       if (Pdb != PrevPdb) {
         Idx++;
         if (ListImage) {
-          DEBUG ((DEBUG_ERROR, "[% 2d] %a\n", Idx, Pdb));
+          InternalPrintMessage ("[% 2d] %a\n", Idx, Pdb);
         }
 
         PrevPdb = Pdb;
       }
 
       if (!ListImage) {
-        DEBUG ((
-          DEBUG_ERROR,
+        InternalPrintMessage (
           "PC 0x%012lx (0x%012lx+0x%08x) [% 2d] %a\n",
           Ra,
           ImageBase,
           Ra - ImageBase,
           Idx,
           BaseName (Pdb)
-          ));
+          );
       }
     } else if (!ListImage) {
-      DEBUG ((DEBUG_ERROR, "PC 0x%012lx\n", Ra));
+      InternalPrintMessage ("PC 0x%012lx\n", Ra);
     }
 
     /*
@@ -153,22 +153,21 @@ DumpCpuBacktrace (
   Regs = (SMODE_TRAP_REGISTERS *)SystemContext.SystemContextRiscV64;
   Pdb  = GetImageName (Regs->sepc, &ImageBase, &PeCoffSizeOfHeader);
   if (Pdb != NULL) {
-    DEBUG ((
-      DEBUG_ERROR,
+    InternalPrintMessage (
       "PC 0x%012lx (0x%012lx+0x%08x) [ 0] %a\n",
       Regs->sepc,
       ImageBase,
       Regs->sepc - ImageBase,
       BaseName (Pdb)
-      ));
+      );
   } else {
-    DEBUG ((DEBUG_ERROR, "PC 0x%012lx\n", Regs->sepc));
+    InternalPrintMessage ("PC 0x%012lx\n", Regs->sepc);
   }
 
   DumpCpuBacktraceHelper (Regs, Pdb, FALSE);
 
   if (Pdb != NULL) {
-    DEBUG ((DEBUG_ERROR, "\n[ 0] %a\n", Pdb));
+    InternalPrintMessage ("\n[ 0] %a\n", Pdb);
   }
 
   DumpCpuBacktraceHelper (Regs, Pdb, TRUE);
