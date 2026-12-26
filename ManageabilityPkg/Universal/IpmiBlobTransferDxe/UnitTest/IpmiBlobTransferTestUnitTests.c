@@ -651,45 +651,15 @@ OpenValidResponse (
   UINT16      Flags;
   UINT16      SessionId;
   VOID        *MockResponseResults;
-  VOID        *MockResponseResults2;
-  VOID        *MockResponseResults3;
 
-  MockResponseResults  = NULL;
-  MockResponseResults2 = NULL;
-  MockResponseResults3 = NULL;
-  Flags                = BLOB_TRANSFER_STAT_OPEN_W;
-
-  //
-  // An open call effectively leads to three IPMI commands
-  // 1. GetCount of blobs
-  // 2. Enumerate the requested blob
-  // 3. Open the requested blob
-  //
-  // So we'll push three Ipmi responses in this case
-  //
-
-  // Queue order must be: GetCount, Enumerate, Open
-  MockResponseResults3 = (UINT8 *)AllocateZeroPool (VALID_GET_COUNT_RESPONSE_SIZE);
-  CopyMem (MockResponseResults3, &ValidGetCountResponse, VALID_GET_COUNT_RESPONSE_SIZE);
-  Status = MockIpmiSubmitCommand ((UINT8 *)MockResponseResults3, VALID_GET_COUNT_RESPONSE_SIZE, EFI_SUCCESS);
-  if (EFI_ERROR (Status)) {
-    return UNIT_TEST_ERROR_TEST_FAILED;
-  }
-
-  MockResponseResults2 = (UINT8 *)AllocateZeroPool (VALID_ENUMERATE_RESPONSE_SIZE);
-  CopyMem (MockResponseResults2, &ValidEnumerateResponse, VALID_ENUMERATE_RESPONSE_SIZE);
-  Status = MockIpmiSubmitCommand ((UINT8 *)MockResponseResults2, VALID_ENUMERATE_RESPONSE_SIZE, EFI_SUCCESS);
-  if (EFI_ERROR (Status)) {
-    FreePool (MockResponseResults3);
-    return UNIT_TEST_ERROR_TEST_FAILED;
-  }
+  MockResponseResults = NULL;
+  Flags               = BLOB_TRANSFER_STAT_OPEN_W;
 
   MockResponseResults = (UINT8 *)AllocateZeroPool (VALID_OPEN_RESPONSE_SIZE);
   CopyMem (MockResponseResults, &ValidOpenResponse, VALID_OPEN_RESPONSE_SIZE);
   Status = MockIpmiSubmitCommand ((UINT8 *)MockResponseResults, VALID_OPEN_RESPONSE_SIZE, EFI_SUCCESS);
   if (EFI_ERROR (Status)) {
-    FreePool (MockResponseResults2);
-    FreePool (MockResponseResults3);
+    FreePool (MockResponseResults);
     return UNIT_TEST_ERROR_TEST_FAILED;
   }
 
@@ -700,8 +670,6 @@ OpenValidResponse (
   UT_ASSERT_STATUS_EQUAL (Status, EFI_SUCCESS);
   UT_ASSERT_EQUAL (SessionId, 3);
   FreePool (MockResponseResults);
-  FreePool (MockResponseResults2);
-  FreePool (MockResponseResults3);
   return UNIT_TEST_PASSED;
 }
 

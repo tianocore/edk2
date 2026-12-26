@@ -26,6 +26,7 @@
 [Components.IA32, Components.AARCH64]
 !if gManageabilityPkgTokenSpaceGuid.PcdManageabilityPeiIpmiEnable == TRUE
   ManageabilityPkg/Universal/IpmiProtocol/Pei/IpmiPpiPei.inf
+  ManageabilityPkg/Universal/IpmiBlobTransferDxe/IpmiBlobTransferPei.inf
 !endif
 
 !if gManageabilityPkgTokenSpaceGuid.PcdManageabilityPeiIpmiFrb == TRUE
