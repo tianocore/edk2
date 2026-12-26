@@ -18,6 +18,13 @@
 #define EFI_IGVM_DATA_TYPE_SHIM    0x200
 #define EFI_IGVM_DATA_TYPE_KERNEL  0x201
 
+/* acpi table override from measured data hobs */
+#define EFI_IGVM_DATA_TYPE_ACPI_POLICY  0x300
+#define EFI_IGVM_DATA_TYPE_ACPI_TABLE   0x301
+
+#define EFI_IGVM_ACPI_POLICY_NONE      0
+#define EFI_IGVM_ACPI_POLICY_OVERRIDE  1
+
 typedef struct {
   UINT64    Address;
   UINT64    Length;
