@@ -1496,7 +1496,7 @@ PxeBcDhcp4Discover (
   //
   // Send out the request packet to discover the bootfile.
   //
-  for (TryIndex = 1; TryIndex <= PXEBC_BOOT_REQUEST_RETRIES; TryIndex++) {
+  for (TryIndex = 1; (TryIndex <= PXEBC_BOOT_REQUEST_RETRIES) && !Private->Ip4Disconnected; TryIndex++) {
     Token.TimeoutValue                 = (UINT16)(PXEBC_BOOT_REQUEST_TIMEOUT * TryIndex);
     Token.Packet->Dhcp4.Header.Seconds = (UINT16)(PXEBC_BOOT_REQUEST_TIMEOUT * (TryIndex - 1));
 
@@ -1504,6 +1504,11 @@ PxeBcDhcp4Discover (
     if (Token.Status != EFI_TIMEOUT) {
       break;
     }
+  }
+
+  if (Private->Ip4Disconnected) {
+    Status = EFI_DEVICE_ERROR;
+    goto ON_EXIT;
   }
 
   if (TryIndex > PXEBC_BOOT_REQUEST_RETRIES) {
@@ -1723,6 +1728,10 @@ PxeBcDhcp4Dora (
   ZeroMem (Private->OfferIndex, sizeof (Private->OfferIndex));
 
   Status = Dhcp4->Start (Dhcp4, NULL);
+  if (Private->Ip4Disconnected) {
+    return EFI_DEVICE_ERROR;
+  }
+
   if (EFI_ERROR (Status)) {
     if (Status == EFI_ICMP_ERROR) {
       PxeMode->IcmpErrorReceived = TRUE;
@@ -1767,13 +1776,19 @@ PxeBcDhcp4Dora (
   AsciiPrint ("\n");
 
 ON_EXIT:
-  if (EFI_ERROR (Status)) {
-    Dhcp4->Stop (Dhcp4);
-    Dhcp4->Configure (Dhcp4, NULL);
+  if (Private->Ip4Disconnected) {
+    Status = EFI_DEVICE_ERROR;
   } else {
-    ZeroMem (&Config, sizeof (EFI_DHCP4_CONFIG_DATA));
-    Dhcp4->Configure (Dhcp4, &Config);
-    Private->IsAddressOk = TRUE;
+    if (EFI_ERROR (Status)) {
+      Dhcp4->Stop (Dhcp4);
+      if (!Private->Ip4Disconnected) {
+        Dhcp4->Configure (Dhcp4, NULL);
+      }
+    } else {
+      ZeroMem (&Config, sizeof (EFI_DHCP4_CONFIG_DATA));
+      Dhcp4->Configure (Dhcp4, &Config);
+      Private->IsAddressOk = TRUE;
+    }
   }
 
   return Status;
