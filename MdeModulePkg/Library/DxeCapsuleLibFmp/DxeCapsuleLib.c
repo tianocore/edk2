@@ -43,6 +43,9 @@
 #include <Protocol/FirmwareManagementProgress.h>
 #include <Protocol/DevicePath.h>
 
+#include "DxeCapsuleProcessRuntime.h"
+#include "DxeCapsuleSetup.h"
+
 EFI_SYSTEM_RESOURCE_TABLE  *mEsrtTable = NULL;
 
 BOOLEAN    mDxeCapsuleLibEndOfDxe      = FALSE;
@@ -1376,10 +1379,10 @@ ProcessFmpCapsuleImage (
     return EFI_NOT_READY;
   }
 
-  //
-  // always return SUCCESS to indicate this capsule is processed.
-  // The status of SetImage is recorded in capsule result variable.
-  //
+  if (Abort) {
+    return EFI_ABORTED;
+  }
+
   return EFI_SUCCESS;
 }
 
@@ -1558,9 +1561,10 @@ SupportCapsuleImage (
   @retval EFI_VOLUME_CORRUPTED  FV volume in the capsule is corrupted.
   @retval EFI_OUT_OF_RESOURCES  Not enough memory.
 **/
+STATIC
 EFI_STATUS
 EFIAPI
-ProcessThisCapsuleImage (
+ProcessThisCapsule (
   IN EFI_CAPSULE_HEADER  *CapsuleHeader,
   IN CHAR16              *CapFileName   OPTIONAL,
   OUT BOOLEAN            *ResetRequired OPTIONAL
@@ -1607,6 +1611,57 @@ ProcessThisCapsuleImage (
   }
 
   return EFI_UNSUPPORTED;
+}
+
+/**
+  The firmware implements to process the capsule image.
+
+  Caution: This function may receive untrusted input.
+
+  @param[in]  CapsuleHeader         Points to a capsule header.
+  @param[in]  CapFileName           Capsule file name.
+  @param[out] ResetRequired         Indicates whether reset is required or not.
+
+  @retval EFI_SUCCESS           Process Capsule Image successfully.
+  @retval EFI_UNSUPPORTED       Capsule image is not supported by the firmware.
+  @retval EFI_VOLUME_CORRUPTED  FV volume in the capsule is corrupted.
+  @retval EFI_OUT_OF_RESOURCES  Not enough memory.
+**/
+EFI_STATUS
+EFIAPI
+ProcessThisCapsuleImage (
+  IN EFI_CAPSULE_HEADER  *CapsuleHeader,
+  IN CHAR16              *CapFileName   OPTIONAL,
+  OUT BOOLEAN            *ResetRequired OPTIONAL
+  )
+{
+  EFI_STATUS  Status;
+
+  Status = BeginProcessThisCapsule (CapsuleHeader);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  if (!mDxeCapsuleLibIsExitBootService) {
+    Status = ProcessThisCapsule (CapsuleHeader, CapFileName, ResetRequired);
+  } else if (FeaturePcdGet (PcdSupportProcessCapsuleAtRuntime)) {
+    Status = ProcessThisCapsuleAtRuntime (CapsuleHeader);
+  } else {
+    Status = EFI_OUT_OF_RESOURCES;
+  }
+
+  EndProcessThisCapsule (EFI_ERROR (Status), CapsuleHeader);
+
+  //
+  // Return SUCCESS to indicate this capsule is processed when they're
+  // aborted while processing capsule not in runtime.
+  // The status of SetImage is recorded in capsule result variable.
+  //
+  if (!mDxeCapsuleLibIsExitBootService && (Status == EFI_ABORTED)) {
+    Status = EFI_SUCCESS;
+  }
+
+  return Status;
 }
 
 /**

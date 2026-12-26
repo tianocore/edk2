@@ -23,15 +23,24 @@
 #
 # The following information is for reference only and not required by the build tools.
 #
-#  VALID_ARCHITECTURES           = IA32 X64 EBC
+#  VALID_ARCHITECTURES           = IA32 X64 EBC AARCH64 RISCV64 LOONGARCH64
 #
 
 [Sources]
   DxeCapsuleLib.c
   DxeCapsuleProcessLib.c
+  DxeCapsuleProcessRuntimeNull.c
+  DxeCapsuleProcessRuntime.h
   DxeCapsuleReportLib.c
+  DxeCapsuleSetup.h
   CapsuleOnDisk.c
   CapsuleOnDisk.h
+
+[Sources.Ia32, Sources.X64, Sources.EBC, Sources.RISCV64, Sources.LOONGARCH64]
+  DxeCapsuleSetupNull.c
+
+[Sources.AARCH64]
+  Arm/DxeCapsuleSetup.c
 
 [Packages]
   MdePkg/MdePkg.dec
@@ -54,6 +63,9 @@
   UefiBootManagerLib
   VariablePolicyHelperLib
 
+[LibraryClasses.AARCH64]
+  ProcessCapsuleSetupLib
+
 [Pcd]
   gEfiMdeModulePkgTokenSpaceGuid.PcdCapsuleMax                               ## CONSUMES
   gEfiMdeModulePkgTokenSpaceGuid.PcdSystemRebootAfterCapsuleProcessFlag      ## CONSUMES
@@ -73,6 +85,7 @@
 
 [FeaturePcd]
   gEfiMdeModulePkgTokenSpaceGuid.PcdSupportUpdateCapsuleReset ## CONSUMES
+  gEfiMdeModulePkgTokenSpaceGuid.PcdSupportProcessCapsuleAtRuntime   ## CONSUMES
 
 [Protocols]
   gEsrtManagementProtocolGuid                   ## CONSUMES

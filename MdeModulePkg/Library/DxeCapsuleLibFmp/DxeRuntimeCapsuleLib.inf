@@ -25,14 +25,24 @@
 #
 # The following information is for reference only and not required by the build tools.
 #
-#  VALID_ARCHITECTURES           = IA32 X64 EBC
+#  VALID_ARCHITECTURES           = IA32 X64 EBC AARCH64 RISCV64 LOONGARCH64
 #
 
 [Sources]
   DxeCapsuleLib.c
   DxeCapsuleProcessLibNull.c
+  DxeCapsuleProcessRuntime.h
   DxeCapsuleReportLibNull.c
   DxeCapsuleRuntime.c
+  DxeCapsuleSetup.h
+
+[Sources.Ia32, Sources.X64, Sources.EBC, Sources.RISCV64, Sources.LOONGARCH64]
+  DxeCapsuleProcessRuntimeNull.c
+  DxeCapsuleSetupNull.c
+
+[Sources.AARCH64]
+  Arm/DxeCapsuleProcessRuntime.c
+  Arm/DxeCapsuleSetup.c
 
 [Packages]
   MdePkg/MdePkg.dec
@@ -51,6 +61,9 @@
   HobLib
   BmpSupportLib
 
+[LibraryClasses.AARCH64]
+  ProcessCapsuleRuntimeLib
+  ProcessCapsuleSetupLib
 
 [Protocols]
   gEsrtManagementProtocolGuid                   ## CONSUMES
@@ -73,6 +86,9 @@
 
 [Pcd]
   gEfiMdeModulePkgTokenSpaceGuid.PcdCapsuleEmbeddedDriverSupport             ## CONSUMES
+
+[FeaturePcd]
+  gEfiMdeModulePkgTokenSpaceGuid.PcdSupportProcessCapsuleAtRuntime   ## CONSUMES
 
 [Depex]
   gEfiVariableWriteArchProtocolGuid
