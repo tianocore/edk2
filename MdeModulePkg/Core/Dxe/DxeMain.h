@@ -3,6 +3,7 @@
   internal structure and functions used by DxeCore module.
 
 Copyright (c) 2006 - 2018, Intel Corporation. All rights reserved.<BR>
+Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.<BR>
 SPDX-License-Identifier: BSD-2-Clause-Patent
 
 **/
@@ -2545,6 +2546,10 @@ ReadFvbData (
                                 buffer.
   @retval EFI_INVALID_PARAMETER The FV Header signature is not as expected or
                                 the file system could not be understood.
+  @retval EFI_VOLUME_CORRUPTED  HeaderLength is invalid (smaller than the
+                                standard FV header, odd, or larger than
+                                FvLength), or the block map is malformed or
+                                inconsistent with FvLength.
 
 **/
 EFI_STATUS
