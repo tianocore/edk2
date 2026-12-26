@@ -70,7 +70,46 @@ None
 
 ### edk2-stable202702: Behavioral Breaking Changes
 
-None
+##### Breaking Change: Increase the default maximum variable size to 64 KiB
+
+- **Status**: Announced
+- **Tracking Issue**: [tianocore/edk2#13741](https://github.com/tianocore/edk2/issues/13741)
+- **Pull Request**: [tianocore/edk2#13742](https://github.com/tianocore/edk2/pull/13742)
+- **Type**: Behavioral (Non-Removal) - Changed default behavior
+
+**What changed**: The default `PcdMaxVariableSize` in `MdeModulePkg/MdeModulePkg.dec` increases from
+`0x400` (1 KiB) to `0x10000` (64 KiB). `PcdMaxAuthVariableSize` remains zero by default and therefore inherits
+this larger limit. In `VariableRuntimeDxe`, `PcdMaxVolatileVariableSize` also inherits the limit when zero.
+Explicit nonzero authenticated and volatile variable-size overrides retain their configured limits.
+
+**Why it changed**: Larger variables are needed for Secure Boot database servicing, including the transition to
+post-quantum cryptography. The [Windows Hardware Compatibility Specifications](https://learn.microsoft.com/en-us/windows-hardware/design/compatibility/whcp-specifications-policies)
+require support for individual variables of at least 64 KB. See
+[Windows 11 25H2/26H1, Systems.pdf](https://go.microsoft.com/fwlink/?linkid=2335853), page 128,
+`System.Fundamentals.Firmware.UEFISecureBoot`, item 31. The PCD limit includes the variable header; this default
+change alone does not establish support for a 64 KiB payload or full Windows compliance.
+
+**What replaces it**: No PCD or interface is removed. Platforms can adopt the larger default or explicitly
+retain their previous limit.
+
+**How to migrate**:
+
+- Review platforms that inherit `PcdMaxVariableSize`, including authenticated and volatile variable limits
+  that fall back to it. Platforms with an explicit `PcdMaxVariableSize` override retain that value.
+- Ensure that nonvolatile and volatile variable stores, fault-tolerant-write spare capacity, and variable-service
+  communication buffers accommodate the configured limits and applicable headers. Increasing a maximum
+  variable-size PCD does not automatically enlarge these resources.
+- To preserve the previous shared limit, add the following override in the platform DSC:
+
+  ```text
+  gEfiMdeModulePkgTokenSpaceGuid.PcdMaxVariableSize|0x400
+  ```
+
+**Breaking conditions**: Platforms inheriting the larger default can fail variable-service initialization if
+their nonvolatile store cannot hold the configured maximum variable. Insufficient storage or communication-buffer
+capacity can also cause variable operations to fail.
+
+**Companion PR**: None included in this PR.
 
 ### edk2-stable202702: Build-System Breaking Changes
 

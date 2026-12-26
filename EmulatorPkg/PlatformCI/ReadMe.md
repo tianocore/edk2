@@ -110,6 +110,17 @@ If you are unfamiliar with Pytools, it is recommended to first read through the 
 
 **NOTE:** Logging the execution output will be in the normal stuart log as well as to your console.
 
+### Nonvolatile Storage
+
+The emulator reserves 112 KiB for variables, including the firmware-volume and
+variable-store headers, and 128 KiB for the fault-tolerant-write spare area.
+This accommodates the shared 64 KiB maximum variable-size default. Full builds
+retain their separate authenticated-variable size limit.
+
+The flash layout has changed from the previous 48 KiB variable region. Use a
+freshly built firmware image rather than carrying over an older image's
+nonvolatile storage.
+
 ### Custom Build Options
 
 **MAKE_STARTUP_NSH=TRUE** will output a _startup.nsh_ file to the location mapped as fs0. This is used in CI in
