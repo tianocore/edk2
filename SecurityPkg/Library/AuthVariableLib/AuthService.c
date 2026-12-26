@@ -716,7 +716,12 @@ ProcessVarWithPk (
   // Init state of Del. State may change due to secure check
   //
   Del = FALSE;
+  //
+  // If the VariablePolicy engine is disabled, allow Secure Boot variable updates
+  // without signature verification.
+  //
   if (  (InCustomMode () && UserPhysicalPresent ())
+     || !IsVariablePolicyEnabled ()
      || (  (mPlatformMode == SETUP_MODE)
         && !(FeaturePcdGet (PcdRequireSelfSignedPk) && IsPk)))
   {
