@@ -3483,6 +3483,7 @@ Pkcs7Verify (
   @retval EFI_SUCCESS              The required EKUs were found in the signature.
   @retval EFI_INVALID_PARAMETER    A parameter was invalid.
   @retval EFI_NOT_FOUND            One or more EKU's were not found in the signature.
+  @retval EFI_UNSUPPORTED          The operation is not supported.
 
 **/
 RETURN_STATUS
@@ -3495,7 +3496,7 @@ VerifyEKUsInPkcs7Signature (
   IN  BOOLEAN       RequireAllPresent
   )
 {
-  CALL_CRYPTO_SERVICE (VerifyEKUsInPkcs7Signature, (Pkcs7Signature, SignatureSize, RequiredEKUs, RequiredEKUsSize, RequireAllPresent), FALSE);
+  CALL_CRYPTO_SERVICE (VerifyEKUsInPkcs7Signature, (Pkcs7Signature, SignatureSize, RequiredEKUs, RequiredEKUsSize, RequireAllPresent), RETURN_UNSUPPORTED);
 }
 
 /**
