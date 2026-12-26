@@ -18,6 +18,8 @@ import edk2toollib.windows.locate_tools as locate_tools
 from edk2toolext.environment import shell_environment
 from edk2toollib.utility_functions import RunCmd
 from edk2toollib.utility_functions import GetHostInfo
+from edk2toollib.database import Edk2DB
+from edk2toollib.database.tables import EnvironmentTable, SourceTable, PackageTable, InfTable
 from textwrap import dedent
 
 
@@ -51,6 +53,8 @@ class HostBasedUnitTestRunner(IUefiBuildPlugin):
         path = thebuilder.env.GetValue("BUILD_OUTPUT_BASE")
 
         failure_count = 0
+        error_messages = []
+        tests_run = False
 
         # Do not catch exceptions in gtest so they are handled by address sanitizer
         shell_env.set_shell_var('GTEST_CATCH_EXCEPTIONS', '0')
@@ -110,6 +114,7 @@ class HostBasedUnitTestRunner(IUefiBuildPlugin):
                     """).strip())
                 continue
 
+            tests_run = True
             for test in testList:
                 # Configure output name if test uses cmocka.
                 shell_env.set_shell_var(
@@ -132,7 +137,18 @@ class HostBasedUnitTestRunner(IUefiBuildPlugin):
                     for xml_result_file in xml_results_list:
                         root = xml.etree.ElementTree.parse(
                             xml_result_file).getroot()
+                        if len(root) == 0:
+                            error_messages.append(f'{os.path.basename(test)} did not generate a test suite(s).')
+                            error_messages.append(' Review source code to ensure Test suites are created and tests '
+                                                  ' are registered!')
+                            failure_count += 1
                         for suite in root:
+                            if len(suite) == 0:
+                                error_messages.append(f'TestSuite [{suite.attrib["name"]}] for test {test} did not '
+                                                      'contain a test case(s).')
+                                error_messages.append(' Review source code to ensure test cases are registered to '
+                                                      'the suite!')
+                                failure_count += 1
                             for case in suite:
                                 for result in case:
                                     if result.tag == 'failure':
@@ -142,23 +158,34 @@ class HostBasedUnitTestRunner(IUefiBuildPlugin):
                                             "  %s - %s" % (case.attrib['name'], result.text))
                                         failure_count += 1
 
-            if thebuilder.env.GetValue("CODE_COVERAGE") != "FALSE":
-                if thebuilder.env.GetValue("TOOL_CHAIN_TAG").startswith("GCC"):
-                    ret = self.gen_code_coverage_gcc(thebuilder)
-                    if ret != 0:
-                        failure_count += 1
-                elif thebuilder.env.GetValue("TOOL_CHAIN_TAG").startswith("CLANG"):
-                    ret = self.gen_code_coverage_clang(thebuilder)
-                    if ret != 0:
-                        failure_count += 1
-                elif thebuilder.env.GetValue("TOOL_CHAIN_TAG").startswith ("VS"):
-                    ret = self.gen_code_coverage_msvc(thebuilder)
-                    if ret != 0:
-                        failure_count += 1
-                else:
-                    logging.info("Skipping code coverage. Currently, support GCC, CLANG, and MSVC compiler.")
+        for error in error_messages:
+            logging.error(error)
+
+        if tests_run and thebuilder.env.GetValue("CODE_COVERAGE") != "FALSE":
+            toolchain = thebuilder.env.GetValue("TOOL_CHAIN_TAG")
+            if toolchain.startswith("GCC"):
+                ret = self.gen_code_coverage_gcc(thebuilder)
+            elif toolchain.startswith("CLANG"):
+                ret = self.gen_code_coverage_clang(thebuilder)
+            elif toolchain.startswith("VS"):
+                ret = self.gen_code_coverage_msvc(thebuilder)
+            else:
+                logging.info("Skipping code coverage. Currently, support GCC, CLANG, and MSVC compiler.")
+                return failure_count
+
+            if ret != 0:
+                failure_count += 1
+            elif thebuilder.env.GetValue("CC_REORGANIZE", "TRUE") == "TRUE":
+                if self.organize_coverage(thebuilder) != 0:
+                    logging.error("Failed to reorganize coverage data by INF.")
+                    failure_count += 1
 
         return failure_count
+
+    def _get_coverage_report_path(self, thebuilder):
+        package = thebuilder.env.GetValue("CI_PACKAGE_NAME", "")
+        filename = f"{package}_coverage.xml" if package else "coverage.xml"
+        return os.path.join(thebuilder.env.GetValue("BUILD_OUTPUT_BASE"), filename)
 
     def get_lcov_version(self):
         """Get lcov version number"""
@@ -175,6 +202,7 @@ class HostBasedUnitTestRunner(IUefiBuildPlugin):
 
         buildOutputBase = thebuilder.env.GetValue("BUILD_OUTPUT_BASE")
         workspace = thebuilder.env.GetValue("WORKSPACE")
+        regex_exclude = r"^.*UnitTest|^.*Mock|^.*DEBUG"
 
         lcov_version_major = self.get_lcov_version()
         if not lcov_version_major:
@@ -214,7 +242,8 @@ class HostBasedUnitTestRunner(IUefiBuildPlugin):
             return 1
 
         # Filter out auto-generated and test code
-        ret = RunCmd("lcov_cobertura",f'{buildOutputBase}/total-coverage.info --excludes "^.*UnitTest|^.*MU|^.*Mock|^.*DEBUG" -o {buildOutputBase}/coverage.xml')
+        ret = RunCmd("lcov_cobertura", f'"{buildOutputBase}/total-coverage.info" --excludes "{regex_exclude}" '
+                     f'-o "{self._get_coverage_report_path(thebuilder)}"')
         if ret != 0:
             logging.error("UnitTest Coverage: Failed generate filtered coverage XML.")
             return 1
@@ -233,7 +262,10 @@ class HostBasedUnitTestRunner(IUefiBuildPlugin):
         # Generate and XML file if requested for all package
         if os.path.isfile(f"{workspace}/Build/coverage.xml"):
             os.remove(f"{workspace}/Build/coverage.xml")
-        ret = RunCmd("lcov_cobertura",f'{workspace}/Build/all-coverage.info --excludes "^.*UnitTest|^.*MU|^.*Mock|^.*DEBUG" -o {workspace}/Build/coverage.xml')
+        ret = RunCmd("lcov_cobertura",f'{workspace}/Build/all-coverage.info --excludes "{regex_exclude}" -o {workspace}/Build/coverage.xml')
+        if ret != 0:
+            logging.error("UnitTest Coverage: Failed generate all coverage XML.")
+            return 1
 
         return 0
 
@@ -263,7 +295,7 @@ class HostBasedUnitTestRunner(IUefiBuildPlugin):
         profrawlistFile = os.path.join(buildOutputBase, 'profrawlist.txt')
         mergedProfData = os.path.join(buildOutputBase, 'merged.profdata')
         mergedCoverageLcov = os.path.join(buildOutputBase, 'coverage.lcov')
-        mergedCoverageXml = os.path.join(buildOutputBase, 'coverage.xml')
+        mergedCoverageXml = self._get_coverage_report_path(thebuilder)
 
         # Generate LCOV and XML file for each unit test executable
         if self.clang_gen_profdata(buildOutputBase, profrawlistFile, mergedProfData) != 0:
@@ -346,7 +378,7 @@ class HostBasedUnitTestRunner(IUefiBuildPlugin):
         if ret != 0:
             logging.error(f"clang_gen_lcov_xml: Failed to generate coverage lcov. {output_lcov}")
             return 1
-        ret = RunCmd("lcov_cobertura",f'{output_lcov} --excludes "^.*UnitTest|^.*MU|^.*Mock|^.*DEBUG" -o {output_xml}')
+        ret = RunCmd("lcov_cobertura",f'{output_lcov} --excludes "^.*UnitTest|^.*Mock|^.*DEBUG" -o {output_xml}')
         if ret != 0:
             logging.error(f"clang_gen_lcov_xml: Failed generate filtered coverage XML. {output_xml}")
             return 1
@@ -359,71 +391,79 @@ class HostBasedUnitTestRunner(IUefiBuildPlugin):
     def gen_code_coverage_msvc(self, thebuilder):
         logging.info("Generating UnitTest code coverage")
 
-
         buildOutputBase = thebuilder.env.GetValue("BUILD_OUTPUT_BASE")
-        testList = glob.glob(os.path.join(buildOutputBase, "**","*Test*.exe"), recursive=True)
+        testList = glob.glob(os.path.join(buildOutputBase, "**", "*Test*.exe"), recursive=True)
         workspace = thebuilder.env.GetValue("WORKSPACE")
-        workspace = (workspace + os.sep) if workspace[-1] != os.sep else workspace
         workspaceBuild = os.path.join(workspace, 'Build')
         # Generate coverage file
-        coverageFile = ""
-        for testFile in testList:
-            ret = RunCmd("OpenCppCoverage", f"--source {workspace} --export_type binary:{testFile}.cov -- {testFile}")
-            if ret != 0:
-                logging.error("UnitTest Coverage: Failed to collect coverage data.")
-                return 1
+        pkg_cfg_file = os.path.join(buildOutputBase, "pkg-opencppcoverage.cfg")
+        try:
+            with open(pkg_cfg_file, "w") as f:
+                for testFile in testList:
+                    ret = RunCmd("OpenCppCoverage",
+                                 f'--source "{workspace}" --export_type "binary:{testFile}.cov" -- "{testFile}"',
+                                 workingdir=workspaceBuild)
+                    if ret != 0:
+                        logging.error("UnitTest Coverage: Failed to collect coverage data.")
+                        return 1
+                    f.write(f"input_coverage={testFile}.cov\n")
 
-            coverageFile  = f" --input_coverage={testFile}.cov"
-            totalCoverageFile = os.path.join(buildOutputBase, 'coverage.cov')
-            if os.path.isfile(totalCoverageFile):
-                coverageFile += f" --input_coverage={totalCoverageFile}"
-            ret = RunCmd(
-                "OpenCppCoverage",
-                f"--export_type binary:{totalCoverageFile} " +
-                f"--working_dir={workspaceBuild} " +
-                f"{coverageFile}"
-                )
-            if ret != 0:
-                logging.error("UnitTest Coverage: Failed to collect coverage data.")
-                return 1
-
-        # Generate XML file if requested by each package
-        ret = RunCmd(
-            "OpenCppCoverage",
-            f"--export_type cobertura:{os.path.join(buildOutputBase, 'coverage.xml')} " +
-            f"--working_dir={workspaceBuild} " +
-            f"--input_coverage={totalCoverageFile} "
-            )
+            ret = RunCmd("OpenCppCoverage",
+                         f'--export_type "cobertura:{self._get_coverage_report_path(thebuilder)}" '
+                         f'--config_file="{pkg_cfg_file}"', workingdir=workspaceBuild)
+        finally:
+            if os.path.isfile(pkg_cfg_file):
+                os.remove(pkg_cfg_file)
         if ret != 0:
             logging.error("UnitTest Coverage: Failed to generate cobertura format xml in single package.")
             return 1
 
         # Generate total report XML file for all package
-        testCoverageList = glob.glob(os.path.join(workspace, "Build", "**", "*Test*.exe.cov"), recursive=True)
-        coverageFile = ""
-        totalCoverageFile = os.path.join(workspaceBuild, 'coverage.cov')
-        for testCoverage in testCoverageList:
-            coverageFile  = f" --input_coverage={testCoverage}"
-            if os.path.isfile(totalCoverageFile):
-                coverageFile += f" --input_coverage={totalCoverageFile}"
-            ret = RunCmd(
-                "OpenCppCoverage",
-                f"--export_type binary:{totalCoverageFile} " +
-                f"--working_dir={workspaceBuild} " +
-                f"{coverageFile}"
-                )
-            if ret != 0:
-                logging.error("UnitTest Coverage: Failed to collect coverage data.")
-                return 1
+        testCoverageList = glob.glob(os.path.join(workspaceBuild, "**", "*Test*.exe.cov"), recursive=True)
+        total_cfg_file = os.path.join(buildOutputBase, "total-opencppcoverage.cfg")
+        try:
+            with open(total_cfg_file, "w") as f:
+                for testCoverage in testCoverageList:
+                    f.write(f"input_coverage={testCoverage}\n")
 
-        ret = RunCmd(
-            "OpenCppCoverage",
-            f"--export_type cobertura:{os.path.join(workspaceBuild, 'coverage.xml')} " +
-            f"--working_dir={workspaceBuild} " +
-            f"--input_coverage={totalCoverageFile}"
-            )
+            ret = RunCmd("OpenCppCoverage",
+                         f'--export_type "cobertura:{os.path.join(workspaceBuild, "coverage.xml")}" '
+                         f'--config_file="{total_cfg_file}"', workingdir=workspaceBuild)
+        finally:
+            if os.path.isfile(total_cfg_file):
+                os.remove(total_cfg_file)
         if ret != 0:
             logging.error("UnitTest Coverage: Failed to generate cobertura format xml.")
             return 1
 
         return 0
+
+    def organize_coverage(self, thebuilder) -> int:
+        """Organize the generated coverage file by INF."""
+        db_path = self.parse_workspace(thebuilder)
+
+        workspace = thebuilder.env.GetValue("WORKSPACE")
+        package = thebuilder.env.GetValue("CI_PACKAGE_NAME", "")
+        cov_file = self._get_coverage_report_path(thebuilder)
+        exclude = thebuilder.env.GetValue("CC_EXCLUDE", "*NULL*,*Null*,*null*")
+
+        params = f'--database "{db_path}" coverage "{cov_file}" -o "{cov_file}" -ws "{workspace}"'
+
+        params += f' -p "{package}"' * int(package != "")
+        params += " --full" * int(thebuilder.env.GetValue("CC_FULL", "FALSE") == "TRUE")
+        params += " --flatten" * int(thebuilder.env.GetValue("CC_FLATTEN", "FALSE") == "TRUE")
+        params += f' --exclude "{exclude}"' * int(exclude != "")
+        return RunCmd("stuart_report", params)
+
+    def parse_workspace(self, thebuilder) -> str:
+        """Parse the workspace with the tables necessary to run stuart_report."""
+        db_path = os.path.join(thebuilder.env.GetValue("BUILD_OUTPUT_BASE"), "DATABASE.db")
+        db = Edk2DB(db_path, thebuilder.edk2path)
+        try:
+            db.register(EnvironmentTable(), SourceTable(), PackageTable(), InfTable())
+            env_dict = thebuilder.env.GetAllBuildKeyValues() | thebuilder.env.GetAllNonBuildKeyValues()
+            db.parse(env_dict)
+        finally:
+            db.engine.dispose()
+
+        return db_path
