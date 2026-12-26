@@ -1732,6 +1732,16 @@ struct MockBaseCryptLib {
 
   MOCK_FUNCTION_DECLARATION (
     BOOLEAN,
+    EcSetPubKey,
+    (
+     IN OUT  VOID         *EcContext,
+     IN      CONST UINT8  *PublicKey,
+     IN      UINTN        PublicKeySize
+    )
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    BOOLEAN,
     EcDhComputeKey,
     (
      IN OUT  VOID         *EcContext,

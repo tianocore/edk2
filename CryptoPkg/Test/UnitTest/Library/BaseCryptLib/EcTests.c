@@ -146,6 +146,7 @@ CONST CHAR8  *mEcPayload = "payload data for PKCS#7 EC Signing";
 
 VOID  *Ec1;
 VOID  *Ec2;
+VOID  *Ec3;
 VOID  *Group;
 VOID  *Point1;
 VOID  *Point2;
@@ -163,6 +164,7 @@ TestVerifyEcPreReq (
 {
   Ec1      = NULL;
   Ec2      = NULL;
+  Ec3      = NULL;
   Group    = NULL;
   Point1   = NULL;
   Point2   = NULL;
@@ -194,6 +196,7 @@ TestVerifyEcCleanUp (
   EcPointDeInit (PointRes, TRUE);
   EcFree (Ec1);
   EcFree (Ec2);
+  EcFree (Ec3);
 }
 
 UNIT_TEST_STATUS
@@ -358,6 +361,30 @@ TestVerifyEcDh (
 
     UT_ASSERT_EQUAL (Public1Length, Public2Length);
     UT_ASSERT_MEM_EQUAL (Public1, Public2, Public1Length);
+
+    //
+    // Set Public1 into a fresh context and verify it reads back unchanged.
+    //
+    Ec3 = EcNewByNid (EcCurveList[CurveCount]);
+    if (Ec3 == NULL) {
+      return UNIT_TEST_ERROR_TEST_FAILED;
+    }
+
+    Status = EcSetPubKey (Ec3, Public1, Public1Length);
+    UT_ASSERT_TRUE (Status);
+
+    Public2Length = sizeof (Public2);
+    Status        = EcGetPubKey (Ec3, Public2, &Public2Length);
+    UT_ASSERT_TRUE (Status);
+    UT_ASSERT_EQUAL (Public1Length, Public2Length);
+    UT_ASSERT_MEM_EQUAL (Public1, Public2, Public1Length);
+
+    EcFree (Ec1);
+    EcFree (Ec2);
+    EcFree (Ec3);
+    Ec1 = NULL;
+    Ec2 = NULL;
+    Ec3 = NULL;
   }
 
   return UNIT_TEST_PASSED;
