@@ -410,6 +410,11 @@ typedef struct AcpiTableGenerator {
       using the extended interface.
   */
   ACPI_TABLE_GENERATOR_FREE_TABLEEX     FreeTableResourcesEx;
+
+  /// Optional four-character prefix for a generated OEM Table ID. Encode
+  /// with SIGNATURE_32 and pad short names with spaces. Zero selects the
+  /// first four bytes of the effective OEM ID instead.
+  UINT32                                TableId;
 } ACPI_TABLE_GENERATOR;
 
 /** Register ACPI table factory generator.

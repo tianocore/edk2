@@ -1,6 +1,6 @@
 /** @file
 
-  Copyright (c) 2017 - 2021, Arm Limited. All rights reserved.<BR>
+  Copyright (c) 2017 - 2026, Arm Limited. All rights reserved.<BR>
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 
@@ -63,35 +63,26 @@ AddAcpiHeader (
   IN      CONST UINT32                                        Length
   );
 
-/** Build a RootNode containing SSDT ACPI header information using the AmlLib.
+/** Create an SSDT definition block with the OEM information for this table.
 
-  The function utilizes the ACPI table Generator and the Configuration
-  Manager protocol to obtain any information required for constructing the
-  header. It then creates a RootNode. The SSDT ACPI header is part of the
-  RootNode.
+  @param [in]  CfgMgrProtocol  Supplies an omitted OEM ID or OEM revision.
+                               May be NULL when both are set in AcpiTableInfo.
+  @param [in]  Generator       Supplies an optional four-byte TableId prefix and
+                               the signature if AcpiTableInfo omits it.
+                               May be NULL if the table ID or signature is set.
+  @param [in]  AcpiTableInfo   Platform information for this table.
+  @param [out] RootNode        On success, the root node of the SSDT.
 
-  This is essentially a wrapper around AmlCodeGenDefinitionBlock ()
-  from the AmlLib.
-
-  @param [in]   CfgMgrProtocol Pointer to the Configuration Manager
-                               protocol interface.
-  @param [in]   Generator      Pointer to the ACPI table Generator.
-  @param [in]   AcpiTableInfo  Pointer to the ACPI table info structure.
-  @param [out]  RootNode       If success, contains the created RootNode.
-                               The SSDT ACPI header is part of the RootNode.
-
-  @retval EFI_SUCCESS           Success.
-  @retval EFI_INVALID_PARAMETER A parameter is invalid.
-  @retval EFI_NOT_FOUND         The required object information is not found.
-  @retval EFI_BAD_BUFFER_SIZE   The size returned by the Configuration
-                                Manager is less than the Object size for the
-                                requested object.
+  @retval EFI_SUCCESS            The SSDT root node was created.
+  @retval EFI_INVALID_PARAMETER  A required parameter or fallback is missing.
+  @retval EFI_OUT_OF_RESOURCES   The root node could not be allocated.
+  @return                        An error returned by GetCgfMgrInfo ().
 **/
 EFI_STATUS
 EFIAPI
 AddSsdtAcpiHeader (
-  IN      CONST EDKII_CONFIGURATION_MANAGER_PROTOCOL  *CONST  CfgMgrProtocol,
-  IN      CONST ACPI_TABLE_GENERATOR                  *CONST  Generator,
+  IN      CONST EDKII_CONFIGURATION_MANAGER_PROTOCOL  *CONST  CfgMgrProtocol OPTIONAL,
+  IN      CONST ACPI_TABLE_GENERATOR                  *CONST  Generator OPTIONAL,
   IN      CONST CM_STD_OBJ_ACPI_TABLE_INFO            *CONST  AcpiTableInfo,
   OUT       AML_ROOT_NODE_HANDLE                              *RootNode
   );

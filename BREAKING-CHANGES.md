@@ -66,11 +66,79 @@ this change merges.
 
 #### edk2-stable202702: Changes without Removal
 
-None
+##### Breaking Change: Arm SCMI, BMU and DMC PMU SSDT generators require TableHelperLib
+
+- **Status**: Announced
+- **Tracking Issue**: Pending
+- **Pull Request**: [tianocore/edk2#13504](https://github.com/tianocore/edk2/pull/13504)
+- **Type**: Source-Level (Non-removal) - Library class dependency addition (single expected instance)
+
+These generators now call `AddSsdtAcpiHeader()` to use the platform's ACPI header information. A platform
+that builds any of them needs a `TableHelperLib` instance. `DynamicTablesPkg/DynamicTables.dsc.inc`
+already supplies the mapping. A custom DSC that lacks it will fail to resolve the library class.
+
+**How to migrate**: If the mapping is missing, add the following line to the platform DSC's
+`[LibraryClasses]` section:
+
+```ini
+  TableHelperLib|DynamicTablesPkg/Library/Common/TableHelperLib/TableHelperLib.inf
+```
+
+##### Breaking Change: ACPI table-list entries and generator descriptors gain optional identifiers
+
+- **Status**: Announced
+- **Tracking Issue**: Pending
+- **Pull Request**: [tianocore/edk2#13504](https://github.com/tianocore/edk2/pull/13504)
+- **Type**: Source-Level (Non-removal) - Structure layout change
+
+`CM_STD_OBJ_ACPI_TABLE_INFO` gains a trailing six-byte `OemId` so platforms can override the OEM ID for
+individual ACPI tables. This increases the packed entry size from 30 to 36 bytes on AARCH64 and X64.
+
+**Breaking conditions**: A new Dynamic Table Manager rejects a list sized for the old layout with
+`EFI_BAD_BUFFER_SIZE`. An old manager reading a new list can read the second and later entries at the
+wrong offsets. For example, two entries now occupy 72 bytes instead of 60.
+
+**How to migrate**: Rebuild and deploy the Configuration Manager producer and all consumers of
+`EStdObjAcpiTableList` with the same `StandardNameSpaceObjects.h`. Update any code that serializes the
+list using a fixed entry size. Existing C aggregate initializers can omit the trailing field.
+For entries populated member by member, zero-initialize the entry or explicitly initialize `OemId`.
+Leave it zero to use the platform-wide `CM_STD_OBJ_CONFIGURATION_MANAGER_INFO.OemId`.
+
+`ACPI_TABLE_GENERATOR` gains a trailing `UINT32 TableId`. When the platform omits the OEM Table ID,
+the header helpers read this new member. With a descriptor built against the previous header, that
+read can reach beyond the old descriptor or into the next member of an enclosing structure.
+
+Rebuild generator providers and consumers together using the same `AcpiTableGenerator.h`.
+Existing aggregate initializers may omit `TableId`. Code that assigns fields individually must
+initialize it to zero to retain the OEM-derived prefix, or set it to a four-character signature.
 
 ### edk2-stable202702: Behavioral Breaking Changes
 
-None
+##### Breaking Change: OEM fields in generated ACPI table headers
+
+- **Status**: Announced
+- **Tracking Issue**: Pending
+- **Pull Request**: [tianocore/edk2#13504](https://github.com/tianocore/edk2/pull/13504)
+- **Type**: Behavioral (Non-removal) - Changed default behavior
+
+The Arm SCMI, BMU and DMC PMU SSDTs now use the Configuration Manager's OEM ID and revision in place of
+the hardcoded `ARMLTD` and revision 1. A nonzero `OemTableId` or `OemRevision` in the platform's table
+entry takes precedence over the default for that field.
+
+Without a platform OEM Table ID, the SCMI, BMU and DMC PMU generators now use the eight bytes
+`SCMISSDT`, `BMU SSDT` and `DPMUSSDT`, respectively. Their previous identifiers were the
+space-padded strings `SCMI`, `BMU` and `DMC-`. To preserve those bytes, set the full eight-byte
+`OemTableId` (including the trailing spaces) in the platform table-list entry.
+
+**How to migrate**: If an OS table override or a validation tool matches these SSDTs by OEM fields,
+update the match to use the platform's values. To keep a specific OEM Table ID or revision, set
+`OemTableId` or `OemRevision` in the corresponding table-list entry.
+
+The ACPI header helpers also support a per-table `OemId`. Both binary tables and SSDTs pad a short
+per-table OEM ID with spaces to six bytes. When constructing an OEM Table ID from
+the effective OEM ID and table signature, they now pad a short OEM ID prefix with spaces before
+appending the signature. For example, `ABC` and `SSDT` yield the eight bytes `ABC SSDT`.
+Update any matcher that relied on the earlier NUL or truncated ID, or supply an explicit `OemTableId`.
 
 ### edk2-stable202702: Build-System Breaking Changes
 

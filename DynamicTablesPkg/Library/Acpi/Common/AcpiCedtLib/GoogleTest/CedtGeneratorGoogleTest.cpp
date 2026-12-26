@@ -354,7 +354,7 @@ protected:
     return EFI_SUCCESS;
   }
 
-  CM_STD_OBJ_ACPI_TABLE_INFO mAcpiTableInfo;
+  CM_STD_OBJ_ACPI_TABLE_INFO mAcpiTableInfo = { };
   std::vector<CM_ARCH_COMMON_CXL_HOST_BRIDGE_INFO> mHostBridgeInfo;
   std::vector<CM_ARCH_COMMON_CXL_FIXED_MEMORY_WINDOW_INFO> mWindowInfo;
   EFI_ACPI_DESCRIPTION_HEADER *mTableUnderTest = nullptr;

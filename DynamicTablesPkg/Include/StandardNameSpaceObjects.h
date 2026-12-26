@@ -118,9 +118,9 @@ typedef struct CmAStdObjAcpiTableInfo {
   /// This field could be constructed using the SIGNATURE_64() macro.
   ///   e.g. SIGNATURE_64 ('A','R','M','H','G','T','D','T')
   /// Note: If this field is not populated (has value of Zero), then the
-  /// Generators shall populate this information using part of the
-  /// CM_STD_OBJ_CONFIGURATION_MANAGER_INFO.OemId field and the
-  /// ACPI table signature.
+  /// generators append the ACPI table signature to their four-byte TableId
+  /// prefix. If that prefix is zero, use the first four bytes of the effective
+  /// OEM ID, padding a short OEM ID with spaces.
   UINT64    OemTableId;
 
   /// An OEM-supplied revision number. Larger numbers are assumed to be
@@ -137,6 +137,11 @@ typedef struct CmAStdObjAcpiTableInfo {
   /// e.g. This field can be used to specify the minor revision to be set
   /// for the FADT table.
   UINT8     MinorRevision;
+
+  /// Optional six-byte OEM ID for this table's ACPI header. Short IDs are
+  /// padded with spaces after the first NUL.
+  /// Leave empty to use CM_STD_OBJ_CONFIGURATION_MANAGER_INFO.OemId.
+  UINT8     OemId[6];
 } CM_STD_OBJ_ACPI_TABLE_INFO;
 
 /** A structure used to describe the SMBIOS table generators to be invoked.
