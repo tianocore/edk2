@@ -22,6 +22,20 @@
 [Sources]
   UefiDriverEntryPointFwCfgOverrideLib.c
 
+[Sources.IA32]
+  ../../../MdePkg/Library/DynamicStackCookieEntryPointLib/IA32/DynamicCookieGcc.nasm  | GCC
+  ../../../MdePkg/Library/DynamicStackCookieEntryPointLib/IA32/DynamicCookieMsvc.nasm | MSFT
+
+[Sources.X64]
+  ../../../MdePkg/Library/DynamicStackCookieEntryPointLib/X64/DynamicCookieGcc.nasm   | GCC
+  ../../../MdePkg/Library/DynamicStackCookieEntryPointLib/X64/DynamicCookieMsvc.nasm  | MSFT
+
+[Sources.AARCH64]
+  ../../../MdePkg/Library/DynamicStackCookieEntryPointLib/AArch64/DynamicCookieGcc.S | GCC
+
+[Sources.LOONGARCH64]
+  ../../../MdePkg/Library/DynamicStackCookieEntryPointLib/LoongArch64/DynamicCookieGcc.S | GCC
+
 [Packages]
   MdePkg/MdePkg.dec
   OvmfPkg/OvmfPkg.dec
@@ -32,6 +46,9 @@
   QemuFwCfgSimpleParserLib
   UefiBootServicesTableLib
   StackCheckLib
+
+[LibraryClasses.LOONGARCH64]
+  RngLib
 
 [Protocols]
   gEfiLoadedImageProtocolGuid                   ## SOMETIMES_CONSUMES
