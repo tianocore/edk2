@@ -48,18 +48,37 @@ DefinitionBlock ("SsdtPciOsc.aml", "SSDT", 2, "ARMLTD", "PCI-OSC", 1) {
       Store (CDW2, SUPP)
       Store (CDW3, CTRL)
 
+      // This template only negotiates control. The platform must ensure
+      // proper LTR initialization on all applicable devices for bit 5.
+      // When granting bit 7, firmware must clear DPC ERR_COR Enable on
+      // all DPC-capable ports and leave DPC registers untouched after
+      // handoff. Use a platform-specific instance if _OSC must program
+      // hardware or if firmware retains DPC and therefore also AER.
+
+      // PCI Firmware Specification 3.3, Tables 4-5 and 4-6.
+      // Exclude surprise removal error notification suppression (bit 6),
+      // SFI control (bit 9) and reserved bits (31:10).
+      And (CTRL, 0x01BF, CTRL)
+
       // Only allow native hot plug control if OS supports:
       // * ASPM
       // * Clock PM
       // * MSI/MSI-X
       If (LNotEqual (And (SUPP, 0x16), 0x16)) {
-        And (CTRL, 0x1E, CTRL) // Mask bit 0 (and undefined bits)
+        And (CTRL, Not (One), CTRL)
       }
 
-      // Always allow native PME, AER (no dependencies)
+      // PCI Firmware Specification 3.3, Section 4.5.2.4.
+      // Native PCIe hot plug, PME, AER, LTR, DPC and Completion Timeout
+      // require PCIe Capability control (bits 0, 2, 3, 5, 7 and 8).
+      If (LNot (And (CTRL, 0x10))) {
+        And (CTRL, Not (0x01AD), CTRL)
+      }
 
-      // Never allow SHPC (no SHPC controller in this system)
-      And (CTRL, 0x1D, CTRL)
+      // DPC also requires AER control.
+      If (LNot (And (CTRL, 0x08))) {
+        And (CTRL, Not (0x80), CTRL)
+      }
 
       If (LNotEqual (Arg1, One)) {  // Unknown revision
         Or (CDW1, 0x08, CDW1)

@@ -32,6 +32,19 @@ typedef struct MappingTable {
   The _OSC method is provided as an AML blob. The blob is
   parsed and attached at the end of the PciNode list of variable elements.
 
+  The default _OSC template grants eligible LTR and DPC requests without
+  accessing PCI configuration space. Platforms using it must meet the
+  handoff requirements of PCI Firmware Specification 3.3, Table 4-6.
+
+  When granting LTR control, ensure that the LTR Extended Capability
+  is properly initialized on all applicable devices in the hierarchy.
+  When granting DPC control, clear DPC ERR_COR Enable on all DPC-capable
+  ports in the context of _OSC. Firmware must not modify DPC registers
+  after handoff. Firmware retaining DPC ownership must also retain AER.
+
+  Use a platform-specific library instance if the handoff requires
+  hardware access from _OSC or a different ownership policy.
+
   @param [in]       PciInfo     Pci device information.
   @param [in, out]  PciNode     Pci node to amend.
 
