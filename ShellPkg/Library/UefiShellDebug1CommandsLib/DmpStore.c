@@ -759,8 +759,14 @@ MainCmdDmpStore (
     if (GuidStr != NULL) {
       RStatus = StrToGuid (GuidStr, &GuidData);
       if (RETURN_ERROR (RStatus) || (GuidStr[GUID_STRING_LENGTH] != L'\0')) {
-        ShellPrintHiiDefaultEx (STRING_TOKEN (STR_GEN_PARAM_INV), gShellDebug1HiiHandle, L"dmpstore", GuidStr);
-        ShellStatus = SHELL_INVALID_PARAMETER;
+        //
+        // Not a GUID in standard text format, so try it as a GUID name
+        //
+        Status = gEfiShellProtocol->GetGuidFromName (GuidStr, &GuidData);
+        if (EFI_ERROR (Status)) {
+          ShellPrintHiiDefaultEx (STRING_TOKEN (STR_GEN_PARAM_INV), gShellDebug1HiiHandle, L"dmpstore", GuidStr);
+          ShellStatus = SHELL_INVALID_PARAMETER;
+        }
       }
 
       Guid = &GuidData;
