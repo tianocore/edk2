@@ -44,6 +44,7 @@
   MemoryAllocationLib
   DevicePathLib
   PrintLib
+  ReportStatusCodeLib
 
 
 [Guids]

@@ -32,6 +32,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 #include <Library/DevicePathLib.h>
 #include <Library/PrintLib.h>
 #include <Library/UefiLib.h>
+#include <Library/ReportStatusCodeLib.h>
 #include <Protocol/Rng.h>
 
 #define NIC_ITEM_CONFIG_SIZE  (sizeof (NIC_IP4_CONFIG_INFO) + sizeof (EFI_IP4_ROUTE_TABLE) * MAX_IP4_CONFIG_IN_VARIABLE)
@@ -2892,18 +2893,36 @@ NetLibDetectSnpMediaWithRetry (
   Neither AIP nor SNP can report media state, so media is assumed to be present
   to allow callers to try network access.
 
+  @param[in]  SnpHandle   The handle of the SNP device to identify in the report.
   @param[out] MediaState  The pointer to receive the media state.
 
 **/
 STATIC
 VOID
 NetLibApplySnpMediaDetectWorkaround (
+  IN  EFI_HANDLE  SnpHandle,
   OUT EFI_STATUS  *MediaState
   )
 {
+  EFI_DEVICE_PATH_PROTOCOL  *DevicePath;
+
   *MediaState = EFI_SUCCESS;
 
   DEBUG ((DEBUG_WARN, "NetLib: AIP and SNP cannot report media state. Assuming media is present.\n"));
+
+  DevicePath = DevicePathFromHandle (SnpHandle);
+  if (DevicePath != NULL) {
+    REPORT_STATUS_CODE_WITH_DEVICE_PATH (
+      EFI_ERROR_CODE | EFI_ERROR_MINOR,
+      EFI_IO_BUS_IP_NETWORK | EFI_IOB_EC_NOT_SUPPORTED,
+      DevicePath
+      );
+  } else {
+    REPORT_STATUS_CODE (
+      EFI_ERROR_CODE | EFI_ERROR_MINOR,
+      EFI_IO_BUS_IP_NETWORK | EFI_IOB_EC_NOT_SUPPORTED
+      );
+  }
 }
 
 /**
@@ -2918,6 +2937,12 @@ NetLibApplySnpMediaDetectWorkaround (
   fails, fall back to SNP and poll for media to become present for up to
   the smaller of Timeout and SNP_MEDIA_DETECT_WAITING_TIME, with
   SNP_MEDIA_DETECT_ATTEMPTS attempts.
+
+  If AIP cannot supply the media state and SNP does not support media detection,
+  this function reports EFI_IO_BUS_IP_NETWORK | EFI_IOB_EC_NOT_SUPPORTED with type
+  EFI_ERROR_CODE | EFI_ERROR_MINOR and includes the SNP device path if available.
+  A temporary AIP error can also lead to this report. The report can occur more
+  than once for the same device in one boot.
 
   @param[in]   ServiceHandle    The handle where network service binding protocols are
                                 installed on.
@@ -3062,7 +3087,7 @@ SnpFallback:
              MediaState
              );
   if (Status == EFI_UNSUPPORTED) {
-    NetLibApplySnpMediaDetectWorkaround (MediaState);
+    NetLibApplySnpMediaDetectWorkaround (SnpHandle, MediaState);
   }
 
   return Status;
