@@ -776,6 +776,14 @@ ParsePciRootBridge (
       mPciRootBridgeInfo->RootBridge[RbIndex].HID                  = EISA_PNP_ID (0x0A03);
       mPciRootBridgeInfo->RootBridge[RbIndex].DmaAbove4G           = PcdGetBool (PcdPciAllocateMemoryAbove4GB);
 
+      // Apertures missing from "ranges" are absent (Base > Limit)
+      mPciRootBridgeInfo->RootBridge[RbIndex].Mem.Base         = MAX_UINT64;
+      mPciRootBridgeInfo->RootBridge[RbIndex].Mem.Limit        = 0;
+      mPciRootBridgeInfo->RootBridge[RbIndex].MemAbove4G.Base  = MAX_UINT64;
+      mPciRootBridgeInfo->RootBridge[RbIndex].MemAbove4G.Limit = 0;
+      mPciRootBridgeInfo->RootBridge[RbIndex].Io.Base          = MAX_UINT64;
+      mPciRootBridgeInfo->RootBridge[RbIndex].Io.Limit         = 0;
+
       Data32 = (UINT32 *)(PropertyPtr->Data);
       for (Base = 0; Base < TempLen / sizeof (UINT32); Base = Base + DWORDS_TO_NEXT_ADDR_TYPE) {
         DEBUG ((DEBUG_INFO, "  Base :%x \n", Base));
