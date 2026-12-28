@@ -22,6 +22,7 @@
 #include <UniversalPayload/SmbiosTable.h>
 #include <UniversalPayload/PciRootBridges.h>
 #include <Guid/GraphicsInfoHob.h>
+#include <Guid/MemoryTypeInformation.h>
 #include <Guid/UniversalPayloadSerialPortDeviceParentInfo.h>
 #include <Guid/UniversalPayloadBase.h>
 #include <Protocol/PciRootBridgeIo.h>
@@ -110,6 +111,15 @@ BuildFdtForMemory (
       ResourceHob = Hob.ResourceDescriptor;
       // Memory
       if (ResourceHob->ResourceType == EFI_RESOURCE_SYSTEM_MEMORY) {
+        //
+        // The memory bins HOB that PEI core builds describes a part of a
+        // system memory range that another HOB already reports. A memory node
+        // for it would overlap that range.
+        //
+        if (CompareGuid (&ResourceHob->Owner, &gEfiMemoryTypeInformationGuid)) {
+          continue;
+        }
+
         // DEBUG ((DEBUG_ERROR, "Found hob for memory: base %016lX  length %016lX\n", ResourceHob->PhysicalStart, ResourceHob->ResourceLength));
 
         Status   = AsciiSPrint (TempStr, sizeof (TempStr), "memory@%lX", ResourceHob->PhysicalStart);

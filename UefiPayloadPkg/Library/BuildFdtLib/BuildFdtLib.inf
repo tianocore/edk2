@@ -41,6 +41,7 @@
   gEfiGraphicsDeviceInfoHobGuid
   gUniversalPayloadAcpiTableGuid
   gUniversalPayloadSmbios3TableGuid
+  gEfiMemoryTypeInformationGuid
   gUniversalPayloadSerialPortInfoGuid
   gEfiHobMemoryAllocModuleGuid
   gEfiHobMemoryAllocStackGuid
