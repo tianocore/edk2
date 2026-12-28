@@ -463,6 +463,10 @@ BuildFdtForPciRootBridge (
   BOOLEAN                                           RangeValid[3];
   UINT8                                             Range;
   UINT8                                             RangeCount;
+  UINT64                                            MemBase;
+  UINT64                                            MemLimit;
+  UINT64                                            Mem64Base;
+  UINT64                                            Mem64Limit;
 
   Fdt               = FdtBase;
   BusNumber         = 0;
@@ -539,6 +543,31 @@ BuildFdtForPciRootBridge (
       ASSERT (TempNode > 0);
       SetMem (RegData, sizeof (RegData), 0);
 
+      // The FDT has no prefetchable ranges, so merge them into the memory ranges
+      MemBase    = PciRootBridgeInfo->RootBridge[Index].Mem.Base;
+      MemLimit   = PciRootBridgeInfo->RootBridge[Index].Mem.Limit;
+      Mem64Base  = PciRootBridgeInfo->RootBridge[Index].MemAbove4G.Base;
+      Mem64Limit = PciRootBridgeInfo->RootBridge[Index].MemAbove4G.Limit;
+      if (PciRootBridgeInfo->RootBridge[Index].PMem.Base <= PciRootBridgeInfo->RootBridge[Index].PMem.Limit) {
+        if (MemBase > MemLimit) {
+          MemBase  = PciRootBridgeInfo->RootBridge[Index].PMem.Base;
+          MemLimit = PciRootBridgeInfo->RootBridge[Index].PMem.Limit;
+        } else {
+          MemBase  = MIN (MemBase, PciRootBridgeInfo->RootBridge[Index].PMem.Base);
+          MemLimit = MAX (MemLimit, PciRootBridgeInfo->RootBridge[Index].PMem.Limit);
+        }
+      }
+
+      if (PciRootBridgeInfo->RootBridge[Index].PMemAbove4G.Base <= PciRootBridgeInfo->RootBridge[Index].PMemAbove4G.Limit) {
+        if (Mem64Base > Mem64Limit) {
+          Mem64Base  = PciRootBridgeInfo->RootBridge[Index].PMemAbove4G.Base;
+          Mem64Limit = PciRootBridgeInfo->RootBridge[Index].PMemAbove4G.Limit;
+        } else {
+          Mem64Base  = MIN (Mem64Base, PciRootBridgeInfo->RootBridge[Index].PMemAbove4G.Base);
+          Mem64Limit = MAX (Mem64Limit, PciRootBridgeInfo->RootBridge[Index].PMemAbove4G.Limit);
+        }
+      }
+
       // non-reloc/non-prefetch/mmio, child-addr, parent-addr, length
       Data32     = (N_NON_RELOCATABLE + SS_32BIT_MEMORY_SPACE);
       RegData[0] = CpuToFdt32 (Data32);
@@ -546,7 +575,7 @@ BuildFdtForPciRootBridge (
 
       // child-addr
       RegData[1] = CpuToFdt32 (0);
-      Data32     = (UINT32)PciRootBridgeInfo->RootBridge[Index].Mem.Base;
+      Data32     = (UINT32)MemBase;
       RegData[2] = CpuToFdt32 (Data32);
       DEBUG ((DEBUG_INFO, "PciRootBridge->Mem.Base RegData[2] %x, \n", Data32));
 
@@ -556,7 +585,7 @@ BuildFdtForPciRootBridge (
       DEBUG ((DEBUG_INFO, "PciRootBridge->Mem.Base RegData[4] %x, \n", Data32));
 
       // size
-      Data64 = (PciRootBridgeInfo->RootBridge[Index].Mem.Limit - PciRootBridgeInfo->RootBridge[Index].Mem.Base + 1);
+      Data64 = (MemLimit - MemBase + 1);
       if (Data64 & 0xFFFFFFFF00000000) {
         Data32 = (UINT32)RShiftU64 ((Data64 & 0xFFFFFFFF00000000), 31);
       } else {
@@ -576,7 +605,7 @@ BuildFdtForPciRootBridge (
       DEBUG ((DEBUG_INFO, "PciRootBridge->MemAbove4G.Base RegData[7] %x, \n", Data32));
 
       // child-addr
-      Data64 = PciRootBridgeInfo->RootBridge[Index].MemAbove4G.Base;
+      Data64 = Mem64Base;
       Data32 = (UINT32)RShiftU64 ((Data64 & 0xFFFFFFFF00000000), 32);
 
       RegData[8] = CpuToFdt32 (Data32);
@@ -590,7 +619,7 @@ BuildFdtForPciRootBridge (
       RegData[11] = RegData[9];
 
       // size
-      Data64 = (PciRootBridgeInfo->RootBridge[Index].MemAbove4G.Limit - PciRootBridgeInfo->RootBridge[Index].MemAbove4G.Base + 1);
+      Data64 = (Mem64Limit - Mem64Base + 1);
       if (Data64 & 0xFFFFFFFF00000000) {
         Data32 = (UINT32)RShiftU64 ((Data64 & 0xFFFFFFFF00000000), 32);
       } else {
@@ -635,8 +664,8 @@ BuildFdtForPciRootBridge (
       DEBUG ((DEBUG_INFO, "PciRootBridge->Io.base size [20] %x, \n", Data32));
 
       // Omit the apertures that the root bridge does not have (Base > Limit)
-      RangeValid[0] = (PciRootBridgeInfo->RootBridge[Index].Mem.Base <= PciRootBridgeInfo->RootBridge[Index].Mem.Limit);
-      RangeValid[1] = (PciRootBridgeInfo->RootBridge[Index].MemAbove4G.Base <= PciRootBridgeInfo->RootBridge[Index].MemAbove4G.Limit);
+      RangeValid[0] = (MemBase <= MemLimit);
+      RangeValid[1] = (Mem64Base <= Mem64Limit);
       RangeValid[2] = (PciRootBridgeInfo->RootBridge[Index].Io.Base <= PciRootBridgeInfo->RootBridge[Index].Io.Limit);
       RangeCount    = 0;
       for (Range = 0; Range < ARRAY_SIZE (RangeValid); Range++) {
