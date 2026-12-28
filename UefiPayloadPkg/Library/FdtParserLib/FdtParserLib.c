@@ -694,6 +694,7 @@ ParsePciRootBridge (
   UINTN               HobDataSize;
   UINT8               Base;
   UINT32              AddressCells;
+  UINTN               DmaCells;
 
   if (RootBridgeCount == 0) {
     return;
@@ -785,7 +786,12 @@ ParsePciRootBridge (
       mPciRootBridgeInfo->RootBridge[RbIndex].Io.Limit         = 0;
 
       Data32 = (UINT32 *)(PropertyPtr->Data);
-      for (Base = 0; Base < TempLen / sizeof (UINT32); Base = Base + DWORDS_TO_NEXT_ADDR_TYPE) {
+      if (TempLen / sizeof (UINT32) > MAX_UINT8) {
+        DEBUG ((DEBUG_ERROR, "PCI root bridge ranges property is too large: 0x%x bytes\n", TempLen));
+        continue;
+      }
+
+      for (Base = 0; (UINTN)Base + DWORDS_TO_NEXT_ADDR_TYPE <= TempLen / sizeof (UINT32); Base = Base + DWORDS_TO_NEXT_ADDR_TYPE) {
         DEBUG ((DEBUG_INFO, "  Base :%x \n", Base));
         MemType = Fdt32ToCpu (*(Data32 + Base));
         if (((MemType) & (SS_64BIT_MEMORY_SPACE)) == SS_64BIT_MEMORY_SPACE) {
@@ -823,6 +829,9 @@ ParsePciRootBridge (
         continue;
       }
 
+      // TempLen is reused below for the cell-count lookups
+      DmaCells = TempLen / sizeof (UINT32);
+
       //
       // According to the device tree specification, a dma-ranges entry is a tuple of
       // (child-bus-address, parent-bus-address, size). The number of 32-bit cells
@@ -848,7 +857,12 @@ ParsePciRootBridge (
 
       UINT32  TripletCells = ChildAddrCells + ParentAddrCells + SizeCells;
 
-      for (Base = 0; Base < TempLen / sizeof (UINT32); Base = Base + TripletCells) {
+      if ((TripletCells == 0) || (TripletCells > MAX_UINT8) || (DmaCells > MAX_UINT8)) {
+        DEBUG ((DEBUG_ERROR, "PCI root bridge dma-ranges property is not supported: 0x%lx cells, %d cells per entry\n", (UINT64)DmaCells, TripletCells));
+        continue;
+      }
+
+      for (Base = 0; Base + TripletCells <= DmaCells; Base = Base + (UINT8)TripletCells) {
         UINT64  ParentBusAddress = 0;
         UINT64  DmaRangeSize     = 0;
         UINT32  ParentBase       = Base + ChildAddrCells;
