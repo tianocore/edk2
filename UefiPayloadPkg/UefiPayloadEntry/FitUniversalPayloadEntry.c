@@ -362,7 +362,9 @@ CreatNewHobForHoblist (
     FreeMemoryBottom = MemoryBottom;
     FreeMemoryTop    = ResourceHob->PhysicalStart + ResourceHob->ResourceLength;
     MemoryTop        = FreeMemoryTop;
-  } else if (PhitResourceHob->PhysicalStart + PhitResourceHob->ResourceLength - Hob.HandoffInformationTable->EfiMemoryTop >= MinimalNeededSize) {
+  } else if ((PhitResourceHob->PhysicalStart + PhitResourceHob->ResourceLength - Hob.HandoffInformationTable->EfiMemoryTop >= MinimalNeededSize) &&
+             (Hob.HandoffInformationTable->EfiMemoryTop + MinimalNeededSize <= BASE_4GB))
+  {
     //
     // New availiable Memory range in new hob is right above memory top in old hob.
     //
@@ -370,7 +372,9 @@ CreatNewHobForHoblist (
     FreeMemoryBottom = Hob.HandoffInformationTable->EfiMemoryTop;
     FreeMemoryTop    = FreeMemoryBottom + MinimalNeededSize;
     MemoryTop        = FreeMemoryTop;
-  } else if (Hob.HandoffInformationTable->EfiMemoryBottom - PhitResourceHob->PhysicalStart >= MinimalNeededSize) {
+  } else if ((Hob.HandoffInformationTable->EfiMemoryBottom - PhitResourceHob->PhysicalStart >= MinimalNeededSize) &&
+             (Hob.HandoffInformationTable->EfiMemoryTop <= BASE_4GB))
+  {
     //
     // New availiable Memory range in new hob is right below memory bottom in old hob.
     //

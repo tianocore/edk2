@@ -899,6 +899,72 @@ ParsePciRootBridge (
 }
 
 /**
+  Find the highest range of the given size in a memory range that overlaps
+  neither a reserved-memory node nor a memory reservation block entry.
+
+  @param[in]  Fdt   Address of the Fdt data.
+  @param[in]  Base  Start of the memory range.
+  @param[in]  Top   End of the memory range.
+  @param[in]  Size  The size needed.
+
+  @return  The end of the free range, or 0 if there is none.
+**/
+STATIC
+EFI_PHYSICAL_ADDRESS
+FindFreeTopBelow (
+  IN VOID                  *Fdt,
+  IN EFI_PHYSICAL_ADDRESS  Base,
+  IN EFI_PHYSICAL_ADDRESS  Top,
+  IN UINT64                Size
+  )
+{
+  INT32                 RsvdNode;
+  INT32                 Node;
+  INT32                 TempLen;
+  INTN                  Index;
+  CONST FDT_PROPERTY    *PropertyPtr;
+  EFI_PHYSICAL_ADDRESS  RsvdBase;
+  UINT64                RsvdSize;
+  BOOLEAN               Moved;
+
+  RsvdNode = FdtSubnodeOffsetNameLen (Fdt, 0, "reserved-memory", (INT32)AsciiStrLen ("reserved-memory"));
+  do {
+    Moved = FALSE;
+    Top   = Top & ~(UINT64)EFI_PAGE_MASK;
+    if ((Top < Base) || (Top - Base < Size)) {
+      return 0;
+    }
+
+    for (Node = (RsvdNode >= 0) ? FdtFirstSubnode (Fdt, RsvdNode) : -1; Node >= 0; Node = FdtNextSubnode (Fdt, Node)) {
+      PropertyPtr = FdtGetProperty (Fdt, Node, "reg", &TempLen);
+      if ((PropertyPtr == NULL) || (TempLen < (INT32)(2 * sizeof (UINT64)))) {
+        continue;
+      }
+
+      RsvdBase = Fdt64ToCpu (ReadUnaligned64 ((UINT64 *)PropertyPtr->Data));
+      RsvdSize = Fdt64ToCpu (ReadUnaligned64 ((UINT64 *)PropertyPtr->Data + 1));
+      if ((RsvdBase < Top) && (RsvdBase + RsvdSize > Top - Size)) {
+        Top   = RsvdBase;
+        Moved = TRUE;
+      }
+    }
+
+    for (Index = 0; Index < FdtGetNumberOfReserveMapEntries (Fdt); Index++) {
+      if (FdtGetReserveMapEntry (Fdt, Index, &RsvdBase, &RsvdSize) != 0) {
+        continue;
+      }
+
+      if ((RsvdBase < Top) && (RsvdBase + RsvdSize > Top - Size)) {
+        Top   = RsvdBase;
+        Moved = TRUE;
+      }
+    }
+  } while (Moved);
+
+  return Top;
+}
+
+/**
   It will parse FDT based on DTB from bootloaders.
 
   @param[in]  FdtBase               Address of the Fdt data.
@@ -989,10 +1055,26 @@ ParseDtb (
           NodePtr    = (FDT_NODE_HEADER *)((CONST CHAR8 *)Fdt + ParentNode + Fdt32ToCpu (((FDT_HEADER *)Fdt)->OffsetDtStruct));
           NodeType   = CheckNodeType (NodePtr->Name, Depth);
           if (!IsHobConstructed && (NodeType != ReservedMemory)) {
+            //
+            // Keep the payload memory below 4GB: the page tables built in it are loaded by the APs in 32-bit mode.
+            //
+            if (StartAddress + NumberOfBytes > BASE_4GB) {
+              NumberOfBytes = (StartAddress < BASE_4GB) ? BASE_4GB - StartAddress : 0;
+            }
+
             if (NumberOfBytes > MinimalNeededSize) {
-              MemoryBottom     = StartAddress + NumberOfBytes - MinimalNeededSize;
+              //
+              // The bootloader may have used the top of this range. Stay below
+              // the memory that it reserved.
+              //
+              FreeMemoryTop = FindFreeTopBelow (Fdt, StartAddress, StartAddress + NumberOfBytes, MinimalNeededSize);
+            } else {
+              FreeMemoryTop = 0;
+            }
+
+            if (FreeMemoryTop != 0) {
+              MemoryBottom     = FreeMemoryTop - MinimalNeededSize;
               FreeMemoryBottom = MemoryBottom;
-              FreeMemoryTop    = StartAddress + NumberOfBytes;
               MemoryTop        = FreeMemoryTop;
 
               DEBUG ((DEBUG_INFO, "MemoryBottom :0x%llx\n", MemoryBottom));
