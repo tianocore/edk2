@@ -339,8 +339,9 @@ ParseFrameBuffer (
   CONST FDT_PROPERTY         *PropertyPtr;
   CONST CHAR8                *TempStr;
   UINT32                     *Data32;
+  UINT64                     *Data64;
   UINT64                     FrameBufferBase;
-  UINT32                     FrameBufferSize;
+  UINT64                     FrameBufferSize;
   EFI_PEI_GRAPHICS_INFO_HOB  *GraphicsInfo;
   CHAR8                      *GmaStr;
 
@@ -360,9 +361,16 @@ ParseFrameBuffer (
     PropertyPtr = FdtGetPropertyByOffset (Fdt, Property, &TempLen);
     TempStr     = FdtGetString (Fdt, Fdt32ToCpu (PropertyPtr->NameOffset), NULL);
     if (AsciiStrCmp (TempStr, "reg") == 0) {
-      Data32                        = (UINT32 *)(PropertyPtr->Data);
-      FrameBufferBase               = Fdt32ToCpu (*(Data32 + 0));
-      FrameBufferSize               = Fdt32ToCpu (*(Data32 + 1));
+      if (TempLen >= 2 * sizeof (UINT64)) {
+        Data64          = (UINT64 *)(PropertyPtr->Data);
+        FrameBufferBase = Fdt64ToCpu (ReadUnaligned64 (Data64));
+        FrameBufferSize = Fdt64ToCpu (ReadUnaligned64 (Data64 + 1));
+      } else {
+        Data32          = (UINT32 *)(PropertyPtr->Data);
+        FrameBufferBase = Fdt32ToCpu (*(Data32 + 0));
+        FrameBufferSize = Fdt32ToCpu (*(Data32 + 1));
+      }
+
       GraphicsInfo->FrameBufferBase = FrameBufferBase;
       GraphicsInfo->FrameBufferSize = (UINT32)FrameBufferSize;
     } else if (AsciiStrCmp (TempStr, "width") == 0) {
