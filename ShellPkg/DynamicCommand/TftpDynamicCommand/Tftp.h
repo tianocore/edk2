@@ -13,6 +13,7 @@
 #include <Uefi.h>
 
 #include <Protocol/HiiPackageList.h>
+#include <Protocol/Ip4Config2.h>
 #include <Protocol/ServiceBinding.h>
 #include <Protocol/Mtftp4.h>
 

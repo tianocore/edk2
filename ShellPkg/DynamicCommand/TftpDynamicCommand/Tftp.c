@@ -58,28 +58,24 @@ StringToUint16 (
   );
 
 /**
-  Get the name of the NIC.
+  Get the name of the NIC, as shown by the 'ifconfig' command.
 
   @param[in]   ControllerHandle  The network physical device handle.
-  @param[in]   NicNumber         The network physical device number.
   @param[out]  NicName           Address where to store the NIC name.
                                  The memory area has to be at least
                                  IP4_CONFIG2_INTERFACE_INFO_NAME_LENGTH
                                  double byte wide.
 
-  @return  EFI_SUCCESS  The name of the NIC was returned.
-  @return  Others       The creation of the child for the Managed
-                        Network Service failed or the opening of
-                        the Managed Network Protocol failed or
-                        the operational parameters for the
-                        Managed Network Protocol could not be
-                        read.
+  @return  EFI_SUCCESS           The name of the NIC was returned.
+  @return  EFI_OUT_OF_RESOURCES  A memory allocation failed.
+  @return  Others                The IPv4 Configuration II Protocol was
+                                 not found or the interface information
+                                 could not be read.
 **/
 STATIC
 EFI_STATUS
 GetNicName (
   IN   EFI_HANDLE  ControllerHandle,
-  IN   UINTN       NicNumber,
   OUT  CHAR16      *NicName
   );
 
@@ -518,7 +514,7 @@ RunTftp (
   {
     ControllerHandle = Handles[NicNumber];
 
-    Status = GetNicName (ControllerHandle, NicNumber, NicName);
+    Status = GetNicName (ControllerHandle, NicName);
     if (EFI_ERROR (Status)) {
       ShellPrintHiiDefaultEx (
         STRING_TOKEN (STR_TFTP_ERR_NIC_NAME),
@@ -661,73 +657,68 @@ StringToUint16 (
 }
 
 /**
-  Get the name of the NIC.
+  Get the name of the NIC, as shown by the 'ifconfig' command.
 
   @param[in]   ControllerHandle  The network physical device handle.
-  @param[in]   NicNumber         The network physical device number.
   @param[out]  NicName           Address where to store the NIC name.
                                  The memory area has to be at least
                                  IP4_CONFIG2_INTERFACE_INFO_NAME_LENGTH
                                  double byte wide.
 
-  @return  EFI_SUCCESS  The name of the NIC was returned.
-  @return  Others       The creation of the child for the Managed
-                        Network Service failed or the opening of
-                        the Managed Network Protocol failed or
-                        the operational parameters for the
-                        Managed Network Protocol could not be
-                        read.
+  @return  EFI_SUCCESS           The name of the NIC was returned.
+  @return  EFI_OUT_OF_RESOURCES  A memory allocation failed.
+  @return  Others                The IPv4 Configuration II Protocol was
+                                 not found or the interface information
+                                 could not be read.
 **/
 STATIC
 EFI_STATUS
 GetNicName (
   IN   EFI_HANDLE  ControllerHandle,
-  IN   UINTN       NicNumber,
   OUT  CHAR16      *NicName
   )
 {
-  EFI_STATUS                    Status;
-  EFI_HANDLE                    MnpHandle;
-  EFI_MANAGED_NETWORK_PROTOCOL  *Mnp;
-  EFI_SIMPLE_NETWORK_MODE       SnpMode;
+  EFI_STATUS                      Status;
+  EFI_IP4_CONFIG2_PROTOCOL        *Ip4Config2;
+  EFI_IP4_CONFIG2_INTERFACE_INFO  *IfInfo;
+  UINTN                           DataSize;
 
-  Status = CreateServiceChildAndOpenProtocol (
-             ControllerHandle,
-             &gEfiManagedNetworkServiceBindingProtocolGuid,
-             &gEfiManagedNetworkProtocolGuid,
-             &MnpHandle,
-             (VOID **)&Mnp
-             );
+  Status = gBS->HandleProtocol (
+                  ControllerHandle,
+                  &gEfiIp4Config2ProtocolGuid,
+                  (VOID **)&Ip4Config2
+                  );
   if (EFI_ERROR (Status)) {
-    goto Error;
+    return Status;
   }
 
-  Status = Mnp->GetModeData (Mnp, NULL, &SnpMode);
-  if (EFI_ERROR (Status) && (Status != EFI_NOT_STARTED)) {
-    goto Error;
+  DataSize = 0;
+  Status   = Ip4Config2->GetData (
+                           Ip4Config2,
+                           Ip4Config2DataTypeInterfaceInfo,
+                           &DataSize,
+                           NULL
+                           );
+  if (Status != EFI_BUFFER_TOO_SMALL) {
+    return EFI_ERROR (Status) ? Status : EFI_DEVICE_ERROR;
   }
 
-  UnicodeSPrint (
-    NicName,
-    IP4_CONFIG2_INTERFACE_INFO_NAME_LENGTH,
-    SnpMode.IfType == NET_IFTYPE_ETHERNET ?
-    L"eth%d" :
-    L"unk%d",
-    NicNumber
-    );
-
-  Status = EFI_SUCCESS;
-
-Error:
-
-  if (MnpHandle != NULL) {
-    CloseProtocolAndDestroyServiceChild (
-      ControllerHandle,
-      &gEfiManagedNetworkServiceBindingProtocolGuid,
-      &gEfiManagedNetworkProtocolGuid,
-      MnpHandle
-      );
+  IfInfo = AllocatePool (DataSize);
+  if (IfInfo == NULL) {
+    return EFI_OUT_OF_RESOURCES;
   }
+
+  Status = Ip4Config2->GetData (
+                         Ip4Config2,
+                         Ip4Config2DataTypeInterfaceInfo,
+                         &DataSize,
+                         IfInfo
+                         );
+  if (!EFI_ERROR (Status)) {
+    Status = StrCpyS (NicName, IP4_CONFIG2_INTERFACE_INFO_NAME_LENGTH, IfInfo->Name);
+  }
+
+  FreePool (IfInfo);
 
   return Status;
 }
