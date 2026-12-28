@@ -93,6 +93,16 @@ typedef UINT16  TCP_PORTNO;
 //
 #define MEDIA_STATE_DETECT_TIME_INTERVAL  1000000U
 
+//
+// Number of attempts to detect network media through SNP
+//
+#define SNP_MEDIA_DETECT_ATTEMPTS  1
+
+//
+// Amount of time to wait for network media to be detected through SNP, in 100ns units
+//
+#define SNP_MEDIA_DETECT_WAITING_TIME  EFI_TIMER_PERIOD_SECONDS(2)
+
 #pragma pack(1)
 
 //
@@ -1297,13 +1307,15 @@ NetLibDetectMedia (
   connected state, connecting state and no media state respectively. When function detects
   the current state is EFI_NOT_READY, it will loop to wait for next time's check until state
   turns to be EFI_SUCCESS or EFI_NO_MEDIA. If AIP is unavailable or its media-state query
-  fails, call NetLibDetectMedia() and return its status without waiting further.
+  fails, fall back to SNP and poll for media to become present for up to the smaller of
+  Timeout and SNP_MEDIA_DETECT_WAITING_TIME, with SNP_MEDIA_DETECT_ATTEMPTS attempts.
 
   @param[in]   ServiceHandle    The handle where network service binding protocols are
                                 installed on.
   @param[in]   Timeout          The maximum number of 100ns units to wait when network
                                 is connecting. Zero value means detect once and return
-                                immediately.
+                                immediately. The SNP fallback waits for the smaller of
+                                Timeout and SNP_MEDIA_DETECT_WAITING_TIME.
   @param[out]  MediaState       The pointer to the detected media state.
 
   @retval EFI_SUCCESS           Media detection success.
@@ -1313,7 +1325,9 @@ NetLibDetectMedia (
   @retval EFI_UNSUPPORTED       Media detection is not supported. *MediaState is set to
                                 EFI_SUCCESS so that callers can try network access.
   @retval EFI_DEVICE_ERROR      A device error occurred.
-  @retval EFI_TIMEOUT           Network is connecting but timeout.
+  @retval EFI_TIMEOUT           Network is connecting but timeout, or the SNP fallback
+                                timed out waiting for media. *MediaState is
+                                EFI_NOT_READY.
 
 **/
 EFI_STATUS
