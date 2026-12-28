@@ -33,8 +33,9 @@ class PatchCheckConf:
 class EmailAddressCheck:
     """Checks an email address."""
 
-    def __init__(self, email, description):
+    def __init__(self, email, description, check_github_noreply=False):
         self.ok = True
+        self.check_github_noreply = check_github_noreply
 
         if email is None:
             self.error('Email address is missing!')
@@ -92,6 +93,11 @@ class EmailAddressCheck:
 
         if ' via groups.io' in name.lower() and mo.group(3).endswith('@groups.io'):
             self.error("Email rewritten by lists DMARC / DKIM / SPF: " +
+                       email)
+
+        if (self.check_github_noreply and
+            mo.group(3).lower().endswith('@users.noreply.github.com')):
+            self.error("GitHub anonymous email address is not allowed: " +
                        email)
 
 class CommitMessageCheck:
@@ -206,7 +212,7 @@ class CommitMessageCheck:
             if s[2] != ' ':
                 self.error("There should be a space after '" + sig + ":'")
 
-            self.ok &= EmailAddressCheck(s[3], sig).ok
+            self.ok &= EmailAddressCheck(s[3], sig, check_github_noreply=True).ok
 
         return sigs
 
