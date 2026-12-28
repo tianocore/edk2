@@ -29,6 +29,7 @@
 
 #include <Protocol/HiiPackageList.h>
 #include <Protocol/HttpUtilities.h>
+#include <Protocol/Ip4Config2.h>
 #include <Protocol/ServiceBinding.h>
 
 #define HTTP_APP_NAME  L"http"
