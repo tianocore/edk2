@@ -425,6 +425,7 @@ FitBuildHobs (
   OUT EFI_FIRMWARE_VOLUME_HEADER  **DxeFv
   )
 {
+  EFI_STATUS                     Status;
   UINT8                          *GuidHob;
   UINT32                         FdtSize;
   EFI_HOB_FIRMWARE_VOLUME        *FvHob;
@@ -480,7 +481,12 @@ FitBuildHobs (
   //
   BuildFvHob ((EFI_PHYSICAL_ADDRESS)0, 0);
 
-  BuildFitLoadablesFvHob (DxeFv);
+  Status = BuildFitLoadablesFvHob (DxeFv);
+  if (EFI_ERROR (Status) || (*DxeFv == NULL)) {
+    DEBUG ((DEBUG_ERROR, "Failed to locate uefi-fv in the UPL FIT: %r\n", Status));
+    return EFI_ERROR (Status) ? Status : EFI_NOT_FOUND;
+  }
+
   //
   // Update DXE FV information to first fv hob in the hob list, which
   // is the empty FvHob created before.
@@ -549,6 +555,7 @@ FitUplEntryPoint (
 
   // Build HOB based on information from Bootloader
   Status = FitBuildHobs ((UINTN)FdtBaseResvd, &DxeFv);
+  ASSERT_EFI_ERROR (Status);
 
   // Call constructor for all libraries again since hobs were built
   ProcessLibraryConstructorList ();
