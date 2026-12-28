@@ -26,6 +26,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 #include <Protocol/ComponentName2.h>
 #include <Protocol/DevicePathToText.h>
 #include <Protocol/SmmCommunication.h>
+#include <Protocol/MmCommunication2.h>
 
 #include <Library/PerformanceLib.h>
 #include <Library/DebugLib.h>

@@ -231,6 +231,7 @@ InternalGetSmmPerfData (
   SMM_BOOT_RECORD_COMMUNICATE              *SmmCommData;
   UINTN                                    CommSize;
   EFI_SMM_COMMUNICATION_PROTOCOL           *Communication;
+  EFI_MM_COMMUNICATION2_PROTOCOL           *Communication2;
   EDKII_PI_SMM_COMMUNICATION_REGION_TABLE  *SmmCommRegionTable;
   EFI_MEMORY_DESCRIPTOR                    *SmmCommMemRegion;
   UINTN                                    Index;
@@ -248,7 +249,14 @@ InternalGetSmmPerfData (
   SmmCommData             = NULL;
   SmmBootRecordData       = NULL;
   ReservedMemSize         = 0;
-  Status                  = gBS->LocateProtocol (&gEfiSmmCommunicationProtocolGuid, NULL, (VOID **)&Communication);
+  Communication           = NULL;
+  Communication2          = NULL;
+  Status                  = gBS->LocateProtocol (&gEfiMmCommunication2ProtocolGuid, NULL, (VOID **)&Communication2);
+  if (EFI_ERROR (Status)) {
+    Communication2 = NULL;
+    Status         = gBS->LocateProtocol (&gEfiSmmCommunicationProtocolGuid, NULL, (VOID **)&Communication);
+  }
+
   if (!EFI_ERROR (Status)) {
     //
     // Initialize communicate buffer
@@ -292,7 +300,15 @@ InternalGetSmmPerfData (
         //
         SmmCommData->Function       = SMM_FPDT_FUNCTION_GET_BOOT_RECORD_SIZE;
         SmmCommData->BootRecordData = NULL;
-        Status                      = Communication->Communicate (Communication, SmmBootRecordCommBuffer, &CommSize);
+        if (Communication2 != NULL) {
+          // Boot-time buffer is identity mapped, so physical and virtual addresses match.
+          Status = Communication2->Communicate (Communication2, SmmBootRecordCommBuffer, SmmBootRecordCommBuffer, &CommSize);
+        } else if (Communication != NULL) {
+          Status = Communication->Communicate (Communication, SmmBootRecordCommBuffer, &CommSize);
+        } else {
+          Status = EFI_NOT_FOUND;
+        }
+
         if (EFI_ERROR (Status)) {
           DEBUG ((DEBUG_WARN, "Perf handler MMI not found or communicate failed. Status = %r.\n", Status));
         } else if (EFI_ERROR (SmmCommData->ReturnStatus)) {
@@ -327,7 +343,14 @@ InternalGetSmmPerfData (
               MmCommBufferHeader->MessageLength = sizeof (SMM_BOOT_RECORD_COMMUNICATE) + BootRecordDataPayloadSize;
               CommSize                          = OFFSET_OF (EFI_MM_COMMUNICATE_HEADER, Data) + (UINTN)MmCommBufferHeader->MessageLength;
 
-              Status = Communication->Communicate (Communication, SmmBootRecordCommBuffer, &CommSize);
+              if (Communication2 != NULL) {
+                Status = Communication2->Communicate (Communication2, SmmBootRecordCommBuffer, SmmBootRecordCommBuffer, &CommSize);
+              } else if (Communication != NULL) {
+                Status = Communication->Communicate (Communication, SmmBootRecordCommBuffer, &CommSize);
+              } else {
+                Status = EFI_NOT_FOUND;
+              }
+
               ASSERT_EFI_ERROR (Status);
               if (EFI_ERROR (Status) || EFI_ERROR (SmmCommData->ReturnStatus)) {
                 break;
