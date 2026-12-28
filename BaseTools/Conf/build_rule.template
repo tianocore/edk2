@@ -322,6 +322,27 @@
     <Command.XCODE>
         "$(DLINK)" $(DLINK_FLAGS) -o ${dst} $(DLINK_SPATH) -filelist $(STATIC_LIBRARY_FILES_LIST)  $(DLINK2_FLAGS)
 
+#
+# AARCH64 GCC/CLANGDWARF builds require GnuNoteBti.s be built to link into the binary
+#
+[Static-Library-File.COMMON.AARCH64]
+    <InputFile>
+        *.lib
+
+    <ExtraDependency>
+        $(MAKE_FILE)
+
+    <OutputFile>
+        $(DEBUG_DIR)(+)$(MODULE_NAME).dll
+
+    <Command.CLANGDWARF>
+        "$(ASM)" $(ASM_FLAGS) -I$(EDK_TOOLS_PATH)/GccLto -o $(OUTPUT_DIR)/liblto-aarch64.a $(EDK_TOOLS_PATH)/GccLto/liblto-aarch64.s
+        "$(DLINK)" -o ${dst} $(DLINK_FLAGS) -Wl,--start-group,@$(STATIC_LIBRARY_FILES_LIST),--end-group $(CC_FLAGS) $(DLINK2_FLAGS)
+
+    <Command.GCC>
+        "$(ASM)" $(ASM_FLAGS) -I$(EDK_TOOLS_PATH)/GccLto -o $(OUTPUT_DIR)/liblto-aarch64.a $(EDK_TOOLS_PATH)/GccLto/liblto-aarch64.s
+        "$(DLINK)" -o ${dst} $(DLINK_FLAGS) -Wl,--start-group,@$(STATIC_LIBRARY_FILES_LIST),--end-group $(CC_FLAGS) $(DLINK2_FLAGS)
+        "$(OBJCOPY)" $(OBJCOPY_FLAGS) ${dst}
 
 [Static-Library-File.SEC, Static-Library-File.PEI_CORE, Static-Library-File.PEIM]
     <InputFile>
@@ -345,6 +366,24 @@
     <Command.CLANGPDB>
         "$(DLINK)" /OUT:${dst} $(DLINK_FLAGS) $(DLINK_SPATH) @$(STATIC_LIBRARY_FILES_LIST) $(DLINK2_FLAGS) $(DLINK_XIPFLAGS)
 
+#
+# AARCH64 GCC/CLANGDWARF builds require GnuNoteBti.s be built to link into the binary
+#
+[Static-Library-File.SEC.AARCH64, Static-Library-File.PEI_CORE.AARCH64, Static-Library-File.PEIM.AARCH64]
+    <InputFile>
+        *.lib
+
+    <ExtraDependency>
+        $(MAKE_FILE)
+
+    <OutputFile>
+        $(DEBUG_DIR)(+)$(MODULE_NAME).dll
+
+    <Command.GCC, Command.CLANGDWARF>
+        "$(ASM)" $(ASM_FLAGS) -I$(EDK_TOOLS_PATH)/GccLto -o $(OUTPUT_DIR)/liblto-aarch64.a $(EDK_TOOLS_PATH)/GccLto/liblto-aarch64.s
+        "$(DLINK)" -o ${dst} $(DLINK_FLAGS) $(DLINK_XIPFLAGS) -Wl,--start-group,@$(STATIC_LIBRARY_FILES_LIST),--end-group $(CC_FLAGS) $(CC_XIPFLAGS) $(DLINK2_FLAGS)
+        "$(OBJCOPY)" $(OBJCOPY_FLAGS) ${dst}
+
 [Static-Library-File.USER_DEFINED]
     <InputFile>
         *.lib
@@ -363,6 +402,23 @@
 
     <Command.XCODE>
         "$(DLINK)" -o ${dst} $(DLINK_FLAGS)  $(DLINK_SPATH) -filelist $(STATIC_LIBRARY_FILES_LIST)  $(DLINK2_FLAGS)
+
+#
+# AARCH64 GCC/CLANGDWARF builds require GnuNoteBti.s be built to link into the binary
+#
+[Static-Library-File.USER_DEFINED.AARCH64]
+    <InputFile>
+        *.lib
+
+    <ExtraDependency>
+        $(MAKE_FILE)
+
+    <OutputFile>
+        $(DEBUG_DIR)(+)$(MODULE_NAME)
+
+    <Command.GCC, Command.CLANGDWARF>
+        "$(ASM)" $(ASM_FLAGS) -I$(EDK_TOOLS_PATH)/GccLto -o $(OUTPUT_DIR)/liblto-aarch64.a $(EDK_TOOLS_PATH)/GccLto/liblto-aarch64.s
+        "$(DLINK)" $(DLINK_FLAGS) -Wl,--start-group,@$(STATIC_LIBRARY_FILES_LIST),--end-group $(DLINK2_FLAGS)
 
 [Static-Library-File.HOST_APPLICATION]
     <InputFile>
@@ -387,6 +443,23 @@
 
     <Command.XCODE>
         "$(DLINK)" -o ${dst} $(DLINK_FLAGS)  $(DLINK_SPATH) -filelist $(STATIC_LIBRARY_FILES_LIST)  $(DLINK2_FLAGS)
+
+#
+# AARCH64 GCC/CLANGDWARF builds require GnuNoteBti.s be built to link into the binary
+#
+[Static-Library-File.HOST_APPLICATION.AARCH64]
+    <InputFile>
+        *.lib
+
+    <ExtraDependency>
+        $(MAKE_FILE)
+
+    <OutputFile>
+        $(DEBUG_DIR)(+)$(MODULE_NAME)
+
+    <Command.GCC, Command.CLANGDWARF>
+        "$(ASM)" $(ASM_FLAGS) -I$(EDK_TOOLS_PATH)/GccLto -o $(OUTPUT_DIR)/liblto-aarch64.a $(EDK_TOOLS_PATH)/GccLto/liblto-aarch64.s
+        "$(DLINK)" $(DLINK_FLAGS) -Wl,--start-group,@$(STATIC_LIBRARY_FILES_LIST),--end-group $(DLINK2_FLAGS)
 
 
 [Dynamic-Library-File]
@@ -731,3 +804,21 @@
 
     <Command.XCODE>
         "$(GENFW)" -o $(OUTPUT_DIR)(+)$(MODULE_NAME)hii.rc -g $(MODULE_GUID) --hiibinpackage $(HII_BINARY_PACKAGES) $(GENFW_FLAGS)
+
+#
+# AARCH64 GCC/CLANGDWARF builds require GnuNoteBti.s be built to link into the binary
+#
+[Hii-Binary-Package.UEFI_HII.AARCH64]
+    <InputFile>
+        *.hpk
+
+    <OutputFile.GCC, OutputFile.CLANGDWARF>
+        $(OUTPUT_DIR)(+)$(MODULE_NAME)hii.lib
+
+    <Command.GCC, Command.CLANGDWARF>
+        "$(ASM)" $(ASM_FLAGS) -o $(OUTPUT_DIR)/GnuNoteBti.obj $(EDK_TOOLS_PATH)/GccLto/GnuNoteBti.s
+        "$(RC)" -O binary --only-section=.note.gnu.property $(OUTPUT_DIR)/GnuNoteBti.obj $(OUTPUT_DIR)/GnuNoteBti.bin
+        "$(GENFW)" -o $(OUTPUT_DIR)(+)$(MODULE_NAME)hii.rc -g $(MODULE_GUID) $(GENFWHII_FLAGS) $(HII_BINARY_PACKAGES) $(GENFW_FLAGS)
+        "$(RC)" $(RC_FLAGS) $(OUTPUT_DIR)(+)$(MODULE_NAME)hii.rc
+        -$(CP) $(OUTPUT_DIR)(+)$(MODULE_NAME)hii.res $(OUTPUT_DIR)(+)$(MODULE_NAME)hii.rc
+        $(CP) $(OUTPUT_DIR)(+)$(MODULE_NAME)hii.rc ${dst}

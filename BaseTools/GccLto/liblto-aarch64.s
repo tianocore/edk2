@@ -19,3 +19,5 @@
   .long memset - .
   .long __stack_chk_fail - .
   .long __stack_chk_guard - .
+
+  .include "GnuNoteBti.s"

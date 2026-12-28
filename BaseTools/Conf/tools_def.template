@@ -36,8 +36,9 @@
 #      - Add CLANGDWARF support for LoongArch64
 #4.00  - Remove VS2015 support
 #4.01  - Remove VS2017 support
+#4.02  - Build AARCH64 LTO object and BTI note from source
 #
-#!VERSION=4.01
+#!VERSION=4.02
 
 IDENTIFIER = Default TOOL_CHAIN_CONF
 
@@ -608,7 +609,7 @@ DEFINE GCC_DTCPP_FLAGS                 = -E -x assembler-with-cpp -imacros AutoG
 DEFINE GCC_IA32_RC_FLAGS               = -I binary -O elf32-i386          -B i386        --rename-section .data=.hii
 DEFINE GCC_X64_RC_FLAGS                = -I binary -O elf64-x86-64        -B i386        --rename-section .data=.hii
 DEFINE GCC_AARCH64_RC_FLAGS            = -I binary -O elf64-littleaarch64 -B aarch64     --rename-section .data=.hii
-DEFINE GCC_AARCH64_RC_BTI_FLAGS        = --add-section .note.gnu.property=$(WORKSPACE)/BaseTools/Bin/GnuNoteBti.bin --set-section-flags .note.gnu.property=alloc,readonly
+DEFINE GCC_AARCH64_RC_BTI_FLAGS        = --add-section .note.gnu.property=$(OUTPUT_DIR)/GnuNoteBti.bin --set-section-flags .note.gnu.property=alloc,readonly
 DEFINE GCC_RISCV64_RC_FLAGS            = -I binary -O elf64-littleriscv   -B riscv       --rename-section .data=.hii
 DEFINE GCC_LOONGARCH64_RC_FLAGS        = -I binary -O elf64-loongarch     -B loongarch64 --rename-section .data=.hii
 
@@ -901,10 +902,10 @@ RELEASE_GCC_X64_DLINK_FLAGS     = DEF(GCC_X64_DLINK_FLAGS) -flto -Os -z common-p
 *_GCC_AARCH64_CC_XIPFLAGS       = DEF(GCC_AARCH64_CC_XIPFLAGS)
 
   DEBUG_GCC_AARCH64_CC_FLAGS    = DEF(GCC_AARCH64_CC_FLAGS) -flto
-  DEBUG_GCC_AARCH64_DLINK_FLAGS = DEF(GCC_AARCH64_DLINK_FLAGS) -flto -Os -L$(WORKSPACE)/BaseTools/Bin/GccLto -llto-aarch64 -Wl,-plugin-opt=-pass-through=-llto-aarch64 -Wno-lto-type-mismatch -z common-page-size=0x1000
+  DEBUG_GCC_AARCH64_DLINK_FLAGS = DEF(GCC_AARCH64_DLINK_FLAGS) -flto -Os -L$(OUTPUT_DIR) -llto-aarch64 -Wl,-plugin-opt=-pass-through=-llto-aarch64 -Wno-lto-type-mismatch -z common-page-size=0x1000
 
 RELEASE_GCC_AARCH64_CC_FLAGS    = DEF(GCC_AARCH64_CC_FLAGS) -flto
-RELEASE_GCC_AARCH64_DLINK_FLAGS = DEF(GCC_AARCH64_DLINK_FLAGS) -flto -Os -L$(WORKSPACE)/BaseTools/Bin/GccLto -llto-aarch64 -Wl,-plugin-opt=-pass-through=-llto-aarch64 -Wno-lto-type-mismatch -z common-page-size=0x1000
+RELEASE_GCC_AARCH64_DLINK_FLAGS = DEF(GCC_AARCH64_DLINK_FLAGS) -flto -Os -L$(OUTPUT_DIR) -llto-aarch64 -Wl,-plugin-opt=-pass-through=-llto-aarch64 -Wno-lto-type-mismatch -z common-page-size=0x1000
 
   NOOPT_GCC_AARCH64_CC_FLAGS    = DEF(GCC_AARCH64_CC_FLAGS) -O0
   NOOPT_GCC_AARCH64_DLINK_FLAGS = DEF(GCC_AARCH64_DLINK_FLAGS) -O0 -z common-page-size=0x1000
@@ -1301,10 +1302,10 @@ NOOPT_CLANGDWARF_X64_DLINK2_FLAGS     = DEF(CLANGDWARF_X64_DLINK2_FLAGS) -O0 -fu
 *_CLANGDWARF_AARCH64_OBJCOPY_FLAGS        =
 
 DEBUG_CLANGDWARF_AARCH64_CC_FLAGS         = DEF(CLANGDWARF_AARCH64_CC_FLAGS) $(PLATFORM_FLAGS) -flto -O1
-DEBUG_CLANGDWARF_AARCH64_DLINK_FLAGS      = DEF(CLANGDWARF_AARCH64_DLINK_FLAGS) -flto -Wl,-O1 -fuse-ld=lld -L$(WORKSPACE)/BaseTools/Bin/GccLto -llto-aarch64 -Wl,-plugin-opt=-pass-through=-llto-aarch64 -Wl,--no-pie,--no-relax,--apply-dynamic-relocs
+DEBUG_CLANGDWARF_AARCH64_DLINK_FLAGS      = DEF(CLANGDWARF_AARCH64_DLINK_FLAGS) -flto -Wl,-O1 -fuse-ld=lld -L$(OUTPUT_DIR) -llto-aarch64 -Wl,-plugin-opt=-pass-through=-llto-aarch64 -Wl,--no-pie,--no-relax,--apply-dynamic-relocs
 
 RELEASE_CLANGDWARF_AARCH64_CC_FLAGS       = DEF(CLANGDWARF_AARCH64_CC_FLAGS) $(PLATFORM_FLAGS) -flto -Oz
-RELEASE_CLANGDWARF_AARCH64_DLINK_FLAGS    = DEF(CLANGDWARF_AARCH64_DLINK_FLAGS) -flto -Wl,-O3 -fuse-ld=lld -L$(WORKSPACE)/BaseTools/Bin/GccLto -llto-aarch64 -Wl,-plugin-opt=-pass-through=-llto-aarch64 -Wl,--no-pie,--no-relax,--apply-dynamic-relocs
+RELEASE_CLANGDWARF_AARCH64_DLINK_FLAGS    = DEF(CLANGDWARF_AARCH64_DLINK_FLAGS) -flto -Wl,-O3 -fuse-ld=lld -L$(OUTPUT_DIR) -llto-aarch64 -Wl,-plugin-opt=-pass-through=-llto-aarch64 -Wl,--no-pie,--no-relax,--apply-dynamic-relocs
 
 NOOPT_CLANGDWARF_AARCH64_CC_FLAGS         = DEF(CLANGDWARF_AARCH64_CC_FLAGS) $(PLATFORM_FLAGS) -O0
 NOOPT_CLANGDWARF_AARCH64_DLINK_FLAGS      = DEF(CLANGDWARF_AARCH64_DLINK_FLAGS) -fuse-ld=lld -Wl,--no-pie,--no-relax,--apply-dynamic-relocs
