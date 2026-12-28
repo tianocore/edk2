@@ -233,6 +233,7 @@ BuildFitLoadablesFvHob (
   CONST FDT_PROPERTY      *PropertyPtr;
   INT32                   TempLen;
   CONST CHAR8             *Fvname;
+  UINTN                   DataStart;
   UINT32                  DataOffset;
   UINT32                  DataSize;
   UINT32                  *Data32;
@@ -247,13 +248,18 @@ BuildFitLoadablesFvHob (
   }
 
   if (Fdt == NULL) {
+    DEBUG ((DEBUG_ERROR, "No gUniversalPayloadBaseGuid HOB, cannot find the UPL FIT\n"));
     return EFI_UNSUPPORTED;
   }
 
   Status = FdtCheckHeader (Fdt);
   if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_ERROR, "PayloadBase Entry 0x%lx is not a FIT header\n", (UINT64)(UINTN)Fdt));
     return EFI_UNSUPPORTED;
   }
+
+  // Image data-offset is relative to the end of the FIT metadata
+  DataStart = (UINTN)PayloadBase->Entry + ALIGN_VALUE (FdtTotalSize (Fdt), 4);
 
   ConfigNode = FdtSubnodeOffsetNameLen (Fdt, 0, "configurations", (INT32)AsciiStrLen ("configurations"));
   if (ConfigNode <= 0) {
@@ -288,17 +294,17 @@ BuildFitLoadablesFvHob (
     DataSize    = SwapBytes32 (*Data32);
 
     if (AsciiStrCmp (Fvname, "uefi-fv") == 0) {
-      *DxeFv = (EFI_FIRMWARE_VOLUME_HEADER *)((UINTN)PayloadBase->Entry + (UINTN)DataOffset);
+      *DxeFv = (EFI_FIRMWARE_VOLUME_HEADER *)(DataStart + (UINTN)DataOffset);
       ASSERT ((*DxeFv)->FvLength == DataSize);
     } else {
-      BuildFvHob (((UINTN)PayloadBase->Entry + (UINTN)DataOffset), DataSize);
+      BuildFvHob ((DataStart + (UINTN)DataOffset), DataSize);
     }
 
     DEBUG ((
       DEBUG_INFO,
       "UPL Multiple fv[%a], Base=0x%08x, size=0x%08x\n",
       Fvname,
-      ((UINTN)PayloadBase->Entry + (UINTN)DataOffset),
+      (DataStart + (UINTN)DataOffset),
       DataSize
       ));
     Depth  = FdtNodeDepth (Fdt, FvNode);

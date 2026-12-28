@@ -2,6 +2,11 @@
 # This file is a script to build fit image.
 # It generate a dtb header and combine a binary file after this header.
 #
+# The FIT layout follows the Universal Payload specification: data-offset is
+# relative to the end of the FIT metadata, "load" is the address of the image
+# data, "entry-start" and "reloc-start" are offsets within the image data, and
+# machine-word sized values match the image architecture.
+#
 # Copyright (c) 2023, Intel Corporation. All rights reserved.<BR>
 # SPDX-License-Identifier: BSD-2-Clause-Patent
 ##
@@ -11,6 +16,21 @@ import libfdt
 from ctypes import *
 import time
 import os
+
+# Alignment of each image within the FIT data
+IMAGE_ALIGN = 0x1000
+
+def AlignUp(Value, Alignment):
+    return (Value + Alignment - 1) & ~(Alignment - 1)
+
+def DataStart(Fdt):
+    return AlignUp(libfdt.fdt_totalsize(Fdt), 4)
+
+def SetWordProp(Fdt, Node, Name, Value, Arch):
+    if Arch.lower() in ('x86_64', 'arm64', 'aarch64', 'riscv64'):
+        libfdt.fdt_setprop_u64(Fdt, Node, Name, Value)
+    else:
+        libfdt.fdt_setprop_u32(Fdt, Node, Name, Value)
 
 class FIT_IMAGE_INFO_HEADER:
     """Class for user setting data to use MakeFitImage()
@@ -58,6 +78,8 @@ def BuildConfNode(Fdt, ParentNode, MultiImage):
 
     libfdt.fdt_setprop(Fdt, ConfNode1, 'require-fit', b'', 0)
     libfdt.fdt_setprop(Fdt, ConfNode1, 'firmware', bytes('tianocore', 'utf-8'), len('tianocore') + 1)
+    libfdt.fdt_setprop(Fdt, ConfNode1, 'description', bytes('Universal Payload', 'utf-8'), len('Universal Payload') + 1)
+    libfdt.fdt_setprop(Fdt, ParentNode, 'default', bytes('conf-1', 'utf-8'), len('conf-1') + 1)
 
 def BuildFvImageNode(Fdt, InfoHeader, ParentNode, DataOffset, DataSize, Description, Arch):
     libfdt.fdt_setprop_u32(Fdt, ParentNode, 'data-size', DataSize)
@@ -74,11 +96,11 @@ def BuildTianoImageNode(Fdt, InfoHeader, ParentNode, DataOffset, DataSize, Descr
     # They would be set again when Fdt completes or this function parses target binary file.
     #
     if InfoHeader.LoadAddr is not None:
-        libfdt.fdt_setprop_u64(Fdt, ParentNode, 'load', InfoHeader.LoadAddr)
+        SetWordProp(Fdt, ParentNode, 'load', InfoHeader.LoadAddr, InfoHeader.Arch)
     if InfoHeader.Entry is not None:
-        libfdt.fdt_setprop_u64(Fdt, ParentNode, 'entry-start', InfoHeader.Entry)
+        SetWordProp(Fdt, ParentNode, 'entry-start', InfoHeader.Entry, InfoHeader.Arch)
     if InfoHeader.RelocStart is not None:
-        libfdt.fdt_setprop_u32(Fdt, ParentNode, 'reloc-start', InfoHeader.RelocStart)
+        SetWordProp(Fdt, ParentNode, 'reloc-start', InfoHeader.RelocStart, InfoHeader.Arch)
     if InfoHeader.DataSize is not None:
        libfdt.fdt_setprop_u32(Fdt, ParentNode, 'data-size', DataSize)
     if InfoHeader.DataOffset is not None:
@@ -120,18 +142,20 @@ def BuildFitImage(Fdt, InfoHeader, Arch):
     ConfNode  = libfdt.fdt_add_subnode(Fdt, 0, 'configurations')
     BuildConfNode(Fdt, ConfNode, MultiImage)
 
-    # Build image
-    DataOffset = InfoHeader.DataOffset
+    # Build image, with each image aligned within the data following the FIT metadata
+    DataOffset = 0
     for Index in range (0, len (MultiImage)):
         _, Path, _, _, _, _ = MultiImage[Index]
         if exists(Path) == 1:
             TempBinary = open(Path, 'rb')
             BinaryData = TempBinary.read()
             TempBinary.close()
+            DataOffset = AlignUp (DataOffset, IMAGE_ALIGN)
             MultiImage[Index][-2] = BinaryData
             MultiImage[Index][-1] = DataOffset
             DataOffset += len (BinaryData)
-    libfdt.fdt_setprop_u32(Fdt, 0, 'size', DataOffset)
+    libfdt.fdt_setprop_u32(Fdt, 0, 'size', DataStart (Fdt) + DataOffset)
+    libfdt.fdt_setprop_u32(Fdt, 0, 'align', IMAGE_ALIGN)
     posix_time = int(time.time())
     libfdt.fdt_setprop_u32(Fdt, 0, 'timestamp', posix_time)
     DescriptionFit = 'Uefi OS Loader'
@@ -151,10 +175,12 @@ def BuildFitImage(Fdt, InfoHeader, Arch):
     DtbFile = open(InfoHeader.TargetPath, "wb")
     DtbFile.truncate()
     DtbFile.write(Fdt)
+    DtbFile.write(b'\x00' * (DataStart (Fdt) - len (Fdt)))
     for Item in MultiImage:
-        _, FilePath, _, _, BinaryData, _ = Item
+        _, FilePath, _, _, BinaryData, DataOffset = Item
         if os.path.exists (Item[1]) == False:
             continue
+        DtbFile.write(b'\x00' * (DataStart (Fdt) + DataOffset - DtbFile.tell ()))
         DtbFile.write(BinaryData)
     DtbFile.close()
 
@@ -162,7 +188,8 @@ def BuildFitImage(Fdt, InfoHeader, Arch):
 
 def MakeFitImage(InfoHeader, Arch):
     #
-    # Allocate fdt byte array.
+    # Allocate fdt byte array. InfoHeader.DataOffset is the size reserved for
+    # the FIT metadata, and must be a multiple of 4.
     #
     Fdt = bytearray(InfoHeader.DataOffset)
 
@@ -187,6 +214,7 @@ def ReplaceFv (UplBinary, SectionFvFile, SectionName, Arch):
         Fit          = libfdt.Fdt (Dtb)
         NewFitHeader = bytearray(Dtb[0:Fit.totalsize()])
         FitSize      = len(Dtb)
+        Start        = DataStart (NewFitHeader)
 
         LoadablesList = []
         ImagesNode    = libfdt.fdt_subnode_offset(NewFitHeader, 0, 'images')
@@ -207,7 +235,7 @@ def ReplaceFv (UplBinary, SectionFvFile, SectionName, Arch):
             ImageNode    = libfdt.fdt_subnode_offset(NewFitHeader, ImagesNode, Item)
             ImageOffset  = int.from_bytes (libfdt.fdt_getprop (NewFitHeader, ImageNode, 'data-offset')[0], 'big')
             ImageSize    = int.from_bytes (libfdt.fdt_getprop (NewFitHeader, ImageNode, 'data-size')[0], 'big')
-            MultiFvList.append ([Item, Dtb[ImageOffset:ImageOffset + ImageSize]])
+            MultiFvList.append ([Item, Dtb[Start + ImageOffset:Start + ImageOffset + ImageSize]])
 
         IsFvExist = False
         for Index in range (0, len (MultiFvList)):
@@ -231,8 +259,9 @@ def ReplaceFv (UplBinary, SectionFvFile, SectionName, Arch):
                 SectionFvFileBinary = File.read ()
             MultiFvList.append ([SectionName, SectionFvFileBinary])
             FvNode = libfdt.fdt_add_subnode(NewFitHeader, ImagesNode, SectionName)
-            BuildFvImageNode (NewFitHeader, None, FvNode, FitSize, len(SectionFvFileBinary), SectionName + " Firmware Volume", Arch)
-            FitSize += len(SectionFvFileBinary)
+            NewOffset = AlignUp (FitSize - Start, IMAGE_ALIGN)
+            BuildFvImageNode (NewFitHeader, None, FvNode, NewOffset, len(SectionFvFileBinary), SectionName + " Firmware Volume", Arch)
+            FitSize = Start + NewOffset + len(SectionFvFileBinary)
         else:
             for Index in range (0, len (MultiFvList)):
                 ImageNode    = libfdt.fdt_subnode_offset(NewFitHeader, ImagesNode, MultiFvList[Index][0])
@@ -253,17 +282,17 @@ def ReplaceFv (UplBinary, SectionFvFile, SectionName, Arch):
         TianoNode     = libfdt.fdt_subnode_offset(NewFitHeader, ImagesNode, 'tianocore')
         TianoOffset   = int.from_bytes (libfdt.fdt_getprop (NewFitHeader, TianoNode, 'data-offset')[0], 'big')
         TianoSize     = int.from_bytes (libfdt.fdt_getprop (NewFitHeader, TianoNode, 'data-size')[0], 'big')
-        TianoBinary   = Dtb[TianoOffset:TianoOffset + TianoSize]
+        TianoBinary   = Dtb[Start + TianoOffset:Start + TianoOffset + TianoSize]
 
         print("\nGenerate new fit image:")
         NewUplBinary = bytearray(FitSize)
         print("Update fit header\t to 0x0\t\t ~ " + str(hex(len(NewFitHeader))))
         NewUplBinary[:len(NewFitHeader)] = NewFitHeader
-        print("Update tiano image\t to " + str(hex(len(NewFitHeader))) + "\t ~ " + str(hex(len(NewFitHeader) + len(TianoBinary))))
-        NewUplBinary[len(NewFitHeader):len(NewFitHeader) + len(TianoBinary)] = TianoBinary
+        print("Update tiano image\t to " + str(hex(Start + TianoOffset)) + "\t ~ " + str(hex(Start + TianoOffset + len(TianoBinary))))
+        NewUplBinary[Start + TianoOffset:Start + TianoOffset + len(TianoBinary)] = TianoBinary
         for Index in range (0, len (MultiFvList)):
             ImageNode   = libfdt.fdt_subnode_offset(NewFitHeader, ImagesNode, MultiFvList[Index][0])
-            ImageOffset = int.from_bytes (libfdt.fdt_getprop (NewFitHeader, ImageNode, 'data-offset')[0], 'big')
+            ImageOffset = Start + int.from_bytes (libfdt.fdt_getprop (NewFitHeader, ImageNode, 'data-offset')[0], 'big')
             ImageSize   = int.from_bytes (libfdt.fdt_getprop (NewFitHeader, ImageNode, 'data-size')[0], 'big')
             NewUplBinary[ImageOffset:ImageOffset + ImageSize] = MultiFvList[Index][1]
             print("Update " + MultiFvList[Index][0] + "\t\t to " + str(hex(ImageOffset)) + "\t ~ " + str(hex(ImageOffset + ImageSize)))

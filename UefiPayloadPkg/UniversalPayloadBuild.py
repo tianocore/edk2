@@ -259,7 +259,7 @@ def BuildUniversalPayload(Args):
 
 
         #
-        # Rebase PECOFF to load address
+        # Rebase PECOFF to load address, which is the address of the image data
         #
         RunCommand (
             "GenFw -e SEC -o {} {}".format (
@@ -268,14 +268,19 @@ def BuildUniversalPayload(Args):
             ))
         RunCommand (
             "GenFw --rebase 0x{:02X} -o {} {} ".format (
-              fit_image_info_header.LoadAddr + fit_image_info_header.DataOffset,
+              fit_image_info_header.LoadAddr,
               TargetRebaseFile,
               TargetRebaseFile,
             ))
 
         #
-        # Open PECOFF relocation table binary.
+        # Convert the PECOFF relocations to Universal Payload relocation
+        # records: (offset within the image, type) pairs of 64-bit words
         #
+        UplRelocType = {
+            pefile.RELOCATION_TYPE['IMAGE_REL_BASED_HIGHLOW']: 1,
+            pefile.RELOCATION_TYPE['IMAGE_REL_BASED_DIR64']:   2,
+        }
         RelocBinary     = b''
         PeCoff = pefile.PE (TargetRebaseFile)
         if hasattr(PeCoff, 'DIRECTORY_ENTRY_BASERELOC'):
@@ -283,10 +288,10 @@ def BuildUniversalPayload(Args):
                 for entry in reloc.entries:
                     if (entry.type == 0):
                         continue
-                    Type = entry.type
-                    Offset = entry.rva + fit_image_info_header.DataOffset
-                    RelocBinary += Offset.to_bytes (8, 'little') + Type.to_bytes (8, 'little')
-        RelocBinary += b'\x00' * (0x1000 - (len(RelocBinary) % 0x1000))
+                    if entry.type not in UplRelocType:
+                        print('\nUnsupported relocation type {} at 0x{:X}'.format (entry.type, entry.rva))
+                        sys.exit(1)
+                    RelocBinary += entry.rva.to_bytes (8, 'little') + UplRelocType[entry.type].to_bytes (8, 'little')
 
         #
         # Output UniversalPayload.entry
@@ -295,8 +300,8 @@ def BuildUniversalPayload(Args):
         TianoBinary = TempBinary.read ()
         TempBinary.close ()
 
+        # The relocation records must run to the end of the image data
         TianoEntryBinary = TianoBinary + RelocBinary
-        TianoEntryBinary += (b'\x00' * (0x1000 - (len(TianoBinary) % 0x1000)))
         TianoEntryBinarySize = len (TianoEntryBinary)
 
         TempBinary = open(TargetRebaseEntryFile, "wb")
@@ -305,10 +310,10 @@ def BuildUniversalPayload(Args):
         TempBinary.close()
 
         #
-        # Calculate entry and update relocation table start address and data-size.
+        # Calculate entry and update relocation table start and data-size, as offsets within the image data.
         #
-        fit_image_info_header.Entry      = PeCoff.OPTIONAL_HEADER.ImageBase + PeCoff.OPTIONAL_HEADER.AddressOfEntryPoint
-        fit_image_info_header.RelocStart = fit_image_info_header.DataOffset + len(TianoBinary)
+        fit_image_info_header.Entry      = PeCoff.OPTIONAL_HEADER.AddressOfEntryPoint
+        fit_image_info_header.RelocStart = len(TianoBinary)
         fit_image_info_header.DataSize   = TianoEntryBinarySize
         fit_image_info_header.Binary     = TargetRebaseEntryFile
 
