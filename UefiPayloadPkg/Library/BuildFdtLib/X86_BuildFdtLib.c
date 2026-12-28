@@ -460,6 +460,9 @@ BuildFdtForPciRootBridge (
   UINT8                                             Index;
   PCI_TYPE00                                        PciData;
   UNIVERSAL_PAYLOAD_SERIAL_PORT_PARENT_DEVICE_INFO  *SerialParent;
+  BOOLEAN                                           RangeValid[3];
+  UINT8                                             Range;
+  UINT8                                             RangeCount;
 
   Fdt               = FdtBase;
   BusNumber         = 0;
@@ -631,7 +634,19 @@ BuildFdtForPciRootBridge (
       RegData[20] = CpuToFdt32 (Data32);
       DEBUG ((DEBUG_INFO, "PciRootBridge->Io.base size [20] %x, \n", Data32));
 
-      Status = FdtSetProp (Fdt, TempNode, "ranges", &RegData, sizeof (RegData));
+      // Omit the apertures that the root bridge does not have (Base > Limit)
+      RangeValid[0] = (PciRootBridgeInfo->RootBridge[Index].Mem.Base <= PciRootBridgeInfo->RootBridge[Index].Mem.Limit);
+      RangeValid[1] = (PciRootBridgeInfo->RootBridge[Index].MemAbove4G.Base <= PciRootBridgeInfo->RootBridge[Index].MemAbove4G.Limit);
+      RangeValid[2] = (PciRootBridgeInfo->RootBridge[Index].Io.Base <= PciRootBridgeInfo->RootBridge[Index].Io.Limit);
+      RangeCount    = 0;
+      for (Range = 0; Range < ARRAY_SIZE (RangeValid); Range++) {
+        if (RangeValid[Range]) {
+          CopyMem (&RegData[RangeCount * 7], &RegData[Range * 7], 7 * sizeof (UINT32));
+          RangeCount++;
+        }
+      }
+
+      Status = FdtSetProp (Fdt, TempNode, "ranges", &RegData, RangeCount * 7 * sizeof (UINT32));
       ASSERT_EFI_ERROR (Status);
 
       // non-reloc/non-prefetch/memory, child-addr, parent-addr, length
