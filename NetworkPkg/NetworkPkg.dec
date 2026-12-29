@@ -86,6 +86,16 @@
   gIp4IScsiConfigGuid                = { 0x6456ed61, 0x3579, 0x41c9, { 0x8a, 0x26, 0x0a, 0x0b, 0xd6, 0x2b, 0x78, 0xfc }}
   gIScsiCHAPAuthInfoGuid             = { 0x786ec0ac, 0x65ae, 0x4d1b, { 0xb1, 0x37, 0xd, 0x11, 0xa, 0x48, 0x37, 0x97 }}
 
+  ## Named event signaled by SnpDxe after each successful Initialize() call.
+  #  Register with EfiNamedEventListen(); this GUID is not an event group.
+  #  The event can recur for the same adapter. Reinitialization can reset a
+  #  station address programmed by a listener.
+  #  The event does not identify the adapter. Locate the relevant SNP instance
+  #  and verify that its state is EfiSimpleNetworkInitialized.
+  #  Call SNP functions only at TPL_CALLBACK or lower.
+  #  Do not rely on drivers other than SnpDxe to signal this event.
+  gSnpNetworkInitializedEventGuid = {0x535d6e06, 0xc6f4, 0x4945, {0x89, 0xb7, 0x6d, 0xaf, 0x0f, 0x20, 0xc3, 0xa0}}
+
 [Protocols]
   ## Include/Protocol/Dpc.h
   gEfiDpcProtocolGuid           = {0x480f8ae9, 0xc46, 0x4aa9,  { 0xbc, 0x89, 0xdb, 0x9f, 0xba, 0x61, 0x98, 0x6 }}

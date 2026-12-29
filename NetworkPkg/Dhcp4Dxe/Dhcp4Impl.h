@@ -37,15 +37,15 @@ typedef struct _DHCP_PROTOCOL  DHCP_PROTOCOL;
 #define DHCP_CHECK_MEDIA_WAITING_TIME  EFI_TIMER_PERIOD_SECONDS(20)
 
 //
-// The state of the DHCP service. It starts as UNCONFIGED. If
+// The state of the DHCP service. It starts as UNCONFIGURED. If
 // and active child configures the service successfully, it
-// goes to CONFIGED. If the active child configures NULL, it
-// goes back to UNCONFIGED. It becomes DESTROY if it is (partly)
+// goes to CONFIGURED. If the active child configures NULL, it
+// goes back to UNCONFIGURED. It becomes DESTROY if it is (partly)
 // destroyed.
 //
-#define DHCP_UNCONFIGED  0
-#define DHCP_CONFIGED    1
-#define DHCP_DESTROY     2
+#define DHCP_UNCONFIGURED  0
+#define DHCP_CONFIGURED    1
+#define DHCP_DESTROY       2
 
 struct _DHCP_PROTOCOL {
   UINT32                              Signature;
@@ -62,19 +62,19 @@ struct _DHCP_PROTOCOL {
   EFI_DHCP4_TRANSMIT_RECEIVE_TOKEN    *Token;
   UDP_IO                              *UdpIo; // The UDP IO used for TransmitReceive.
   UINT32                              Timeout;
-  UINT16                              ElaspedTime;
+  UINT16                              ElapsedTime;
   NET_BUF_QUEUE                       ResponseQueue;
 };
 
 //
-// DHCP driver is specical in that it is a singleton. Although it
+// DHCP driver is special in that it is a singleton. Although it
 // has a service binding, there can be only one active child.
 //
 struct _DHCP_SERVICE {
   UINT32                          Signature;
   EFI_SERVICE_BINDING_PROTOCOL    ServiceBinding;
 
-  INTN                            ServiceState; // CONFIGED, UNCONFIGED, and DESTROY
+  INTN                            ServiceState; // CONFIGURED, UNCONFIGURED, and DESTROY
 
   EFI_HANDLE                      Controller;
   EFI_HANDLE                      Image;
@@ -97,7 +97,7 @@ struct _DHCP_SERVICE {
   UINT32                          Lease;
   UINT32                          T1;
   UINT32                          T2;
-  INTN                            ExtraRefresh; // This refresh is reqested by user
+  INTN                            ExtraRefresh; // This refresh is requested by user
 
   UDP_IO                          *UdpIo;       // Udp child receiving all DHCP message
   UDP_IO                          *LeaseIoPort; // Udp child with lease IP

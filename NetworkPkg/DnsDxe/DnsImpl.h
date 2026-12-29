@@ -74,9 +74,9 @@ extern EFI_DNS6_PROTOCOL             mDns6Protocol;
 #define DNS_PROTOCOL_UDP  EFI_IP_PROTO_UDP
 #define DNS_PROTOCOL_TCP  EFI_IP_PROTO_TCP
 
-#define DNS_STATE_UNCONFIGED  0
-#define DNS_STATE_CONFIGED    1
-#define DNS_STATE_DESTROY     2
+#define DNS_STATE_UNCONFIGURED  0
+#define DNS_STATE_CONFIGURED    1
+#define DNS_STATE_DESTROY       2
 
 #define DNS_DEFAULT_TIMEOUT  2
 
@@ -154,7 +154,7 @@ typedef struct {
   UINT16       QuestionsNum;
   UINT16       AnswersNum;
   UINT16       AuthorityNum;
-  UINT16       AditionalNum;
+  UINT16       AdditionalNum;
 } DNS_HEADER;
 
 typedef struct {
@@ -177,7 +177,7 @@ typedef struct {
 /**
   Remove TokenEntry from TokenMap.
 
-  @param[in] TokenMap          All DNSv4 Token entrys.
+  @param[in] TokenMap          All DNSv4 Token entries.
   @param[in] TokenEntry        TokenEntry need to be removed.
 
   @retval EFI_SUCCESS          Remove TokenEntry from TokenMap successfully.
@@ -193,7 +193,7 @@ Dns4RemoveTokenEntry (
 /**
   Remove TokenEntry from TokenMap.
 
-  @param[in] TokenMap           All DNSv6 Token entrys.
+  @param[in] TokenMap           All DNSv6 Token entries.
   @param[in] TokenEntry         TokenEntry need to be removed.
 
   @retval EFI_SUCCESS           Remove TokenEntry from TokenMap successfully.
@@ -257,7 +257,7 @@ Dns6CancelTokens (
 /**
   Get the TokenEntry from the TokensMap.
 
-  @param[in]  TokensMap           All DNSv4 Token entrys
+  @param[in]  TokensMap           All DNSv4 Token entries
   @param[in]  Token               Pointer to the token to be get.
   @param[out] TokenEntry          Pointer to TokenEntry corresponding Token.
 
@@ -276,7 +276,7 @@ GetDns4TokenEntry (
 /**
   Get the TokenEntry from the TokensMap.
 
-  @param[in]  TokensMap           All DNSv6 Token entrys
+  @param[in]  TokensMap           All DNSv6 Token entries
   @param[in]  Token               Pointer to the token to be get.
   @param[out] TokenEntry          Pointer to TokenEntry corresponding Token.
 

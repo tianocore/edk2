@@ -1086,7 +1086,7 @@ WifiMgrOnConnectFinished (
   Status = gBS->LocateProtocol (&gEdkiiWiFiProfileSyncProtocolGuid, NULL, (VOID **)&WiFiProfileSyncProtocol);
   if (!EFI_ERROR (Status)) {
     WiFiProfileSyncProtocol->SetConnectState (ConfigToken->Token.ConnectNetworkToken->ResultCode);
-    if ((mWifiConnectionCount < MAX_WIFI_CONNETION_ATTEMPTS) &&
+    if ((mWifiConnectionCount < MAX_WIFI_CONNECTION_ATTEMPTS) &&
         (ConfigToken->Token.ConnectNetworkToken->ResultCode != ConnectSuccess))
     {
       mWifiConnectionCount++;

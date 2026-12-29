@@ -95,7 +95,7 @@ DnsCreateInstance (
 
   DnsIns->Signature = DNS_INSTANCE_SIGNATURE;
   InitializeListHead (&DnsIns->Link);
-  DnsIns->State     = DNS_STATE_UNCONFIGED;
+  DnsIns->State     = DNS_STATE_UNCONFIGURED;
   DnsIns->InDestroy = FALSE;
   DnsIns->Service   = Service;
 

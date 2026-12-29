@@ -102,7 +102,7 @@ Ip4ProcessIcmpRedirect (
 
   //
   // Find the interface whose IP address is the source of the
-  // orgianl IP packet.
+  // original IP packet.
   //
   IpIf    = Ip4FindInterface (IpSb, NTOHL (Icmp->IpHead.Src));
   Gateway = NTOHL (Icmp->Fourth);
@@ -190,7 +190,7 @@ Ip4ProcessIcmpError (
 /**
   Replay an ICMP echo request.
 
-  @param[in]  IpSb               The IP4 service that receivd the packet
+  @param[in]  IpSb               The IP4 service that received the packet
   @param[in]  Head               The IP4 head of the ICMP error packet
   @param[in]  Packet             The content of the ICMP error with IP4 head
                                  removed.
@@ -230,7 +230,13 @@ Ip4IcmpReplyEcho (
   // update is omitted.
   //
   Icmp = (IP4_ICMP_QUERY_HEAD *)NetbufGetByte (Data, 0, NULL);
-  ASSERT (Icmp != NULL);
+  if (Icmp == NULL) {
+    ASSERT (Icmp != NULL);
+    Status = EFI_INVALID_PARAMETER;
+    NetbufFree (Data);
+    goto ON_EXIT;
+  }
+
   Icmp->Head.Type     = ICMP_ECHO_REPLY;
   Icmp->Head.Checksum = 0;
   Icmp->Head.Checksum = (UINT16)(~NetblockChecksum ((UINT8 *)Icmp, Data->TotalSize));
@@ -270,7 +276,7 @@ ON_EXIT:
   Process the ICMP query message. If it is an ICMP echo
   request, answer it. Otherwise deliver it to upper layer.
 
-  @param[in]  IpSb               The IP4 service that receivd the packet
+  @param[in]  IpSb               The IP4 service that received the packet
   @param[in]  Head               The IP4 head of the ICMP query packet
   @param[in]  Packet             The content of the ICMP query with IP4 head
                                  removed.
@@ -308,7 +314,7 @@ Ip4ProcessIcmpQuery (
   then according to the message types, process it as query or
   error packet.
 
-  @param[in]  IpSb               The IP4 service that receivd the packet.
+  @param[in]  IpSb               The IP4 service that received the packet.
   @param[in]  Head               The IP4 head of the ICMP query packet.
   @param[in]  Packet             The content of the ICMP query with IP4 head
                                  removed.

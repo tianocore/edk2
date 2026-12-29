@@ -414,7 +414,7 @@ Udp4CheckTimeout (
 
     NET_LIST_FOR_EACH_SAFE (WrapEntry, NextEntry, &Instance->RcvdDgramQue) {
       //
-      // Iterate all the rxdatas belonging to this udp instance.
+      // Iterate all receive-data entries belonging to this UDP instance.
       //
       Wrap = NET_LIST_USER_STRUCT (WrapEntry, UDP4_RXDATA_WRAP, Link);
 
@@ -1161,7 +1161,7 @@ Udp4CancelTokens (
 }
 
 /**
-  This function removes all the Wrap datas in the RcvdDgramQue.
+  This function removes all the wrap entries in the RcvdDgramQue.
 
   @param[in]  Instance           Pointer to the udp instance context data.
 
@@ -1733,7 +1733,7 @@ Udp4SendPortUnreach (
   IcmpErrHdr->Fourth        = 0;
 
   //
-  // Copy the IP header of the datagram tragged the error.
+  // Copy the IP header of the datagram that triggered the error.
   //
   CopyMem (&IcmpErrHdr->IpHead, IpHdr, EFI_IP4_HEADER_LEN (IpHdr));
 

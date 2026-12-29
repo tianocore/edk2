@@ -51,8 +51,8 @@ Ip6CandidateSource (
     IP6_COPY_ADDRESS (&Copy->Address, &IpSb->LinkLocalAddr);
     Copy->IsAnycast         = FALSE;
     Copy->PrefixLength      = IP6_LINK_LOCAL_PREFIX_LENGTH;
-    Copy->ValidLifetime     = (UINT32)IP6_INFINIT_LIFETIME;
-    Copy->PreferredLifetime = (UINT32)IP6_INFINIT_LIFETIME;
+    Copy->ValidLifetime     = (UINT32)IP6_INFINITE_LIFETIME;
+    Copy->PreferredLifetime = (UINT32)IP6_INFINITE_LIFETIME;
 
     InsertTailList (SourceList, &Copy->Link);
     (*SourceCount)++;
@@ -386,7 +386,7 @@ Ip6PrependHead (
 
   //
   // HeadLen is the length of the fixed part of the sequences of fragments, i.e.
-  // the unfragment part.
+  // the unfragmentable part.
   //
   PacketHead = (EFI_IP6_HEADER *)NetbufAllocSpace (Packet, HeadLen, NET_BUF_HEAD);
   if (PacketHead == NULL) {
@@ -888,7 +888,7 @@ Ip6Output (
     }
 
     //
-    // The unfragment part which appears in every fragmented IPv6 packet includes
+    // The unfragmentable part which appears in every fragmented IPv6 packet includes
     // the IPv6 header, the unfragmentable extension hdrs and the fragment header.
     //
     UnFragmentLen = sizeof (EFI_IP6_HEADER) + UnFragmentHdrsLen + sizeof (IP6_FRAGMENT_HEADER);

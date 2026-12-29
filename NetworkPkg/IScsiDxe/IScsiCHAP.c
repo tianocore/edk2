@@ -290,7 +290,7 @@ IScsiCHAPOnRspReceived (
 
       //
       // Initiator mandates CHAP authentication but target replies without
-      // "CHAP", or initiator suggets "None" but target replies with some kind of
+      // "CHAP", or initiator suggests "None" but target replies with some kind of
       // auth method.
       //
       if (Session->AuthType == ISCSI_AUTH_TYPE_NONE) {

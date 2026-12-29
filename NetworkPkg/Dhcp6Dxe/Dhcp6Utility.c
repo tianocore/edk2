@@ -383,8 +383,7 @@ Dhcp6CalculateLeaseTime (
   MaxLt = 0;
 
   //
-  // Calculate minlt as min of all valid life time, and maxlt as max of all
-  // valid life time.
+  // Calculate the minimum and maximum of all valid lifetimes.
   //
   for (Index = 0; Index < IaCb->Ia->IaAddressCount; Index++) {
     MinLt = MIN (MinLt, IaCb->Ia->IaAddress[Index].ValidLifetime);
@@ -392,8 +391,8 @@ Dhcp6CalculateLeaseTime (
   }
 
   //
-  // Take 50% minlt as t1, and 80% maxlt as t2 if Dhcp6 server doesn't offer
-  // such information.
+  // Use 50% of the minimum lifetime for T1 and 80% of the minimum lifetime
+  // for T2 if the DHCPv6 server doesn't provide those values.
   //
   IaCb->T1            = (IaCb->T1 != 0) ? IaCb->T1 : (UINT32)(MinLt * 5 / 10);
   IaCb->T2            = (IaCb->T2 != 0) ? IaCb->T2 : (UINT32)(MinLt * 8 / 10);
@@ -495,8 +494,8 @@ Dhcp6DepriveAddress (
     // If release all Ia addresses, just copy the configured Ia and then set
     // its address count as zero.
     // We may decline/release part of addresses at the beginning. So it's a
-    // forwarding step to update address infor for decline/release, while the
-    // other infor such as Ia state will be updated when receiving reply.
+    // forwarding step to update address information for decline/release, while the
+    // other information such as Ia state will be updated when receiving reply.
     //
     CopyMem (IaCopy, Ia, IaCopySize);
     Ia->IaAddressCount = 0;

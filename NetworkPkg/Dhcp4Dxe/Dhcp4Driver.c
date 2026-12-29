@@ -206,7 +206,7 @@ Dhcp4CreateService (
   }
 
   DhcpSb->Signature    = DHCP_SERVICE_SIGNATURE;
-  DhcpSb->ServiceState = DHCP_UNCONFIGED;
+  DhcpSb->ServiceState = DHCP_UNCONFIGURED;
   DhcpSb->Controller   = Controller;
   DhcpSb->Image        = ImageHandle;
   InitializeListHead (&DhcpSb->Children);
@@ -507,7 +507,7 @@ DhcpInitProtocol (
   Instance->RenewRebindEvent = NULL;
   Instance->Token            = NULL;
   Instance->UdpIo            = NULL;
-  Instance->ElaspedTime      = 0;
+  Instance->ElapsedTime      = 0;
   NetbufQueInit (&Instance->ResponseQueue);
 }
 

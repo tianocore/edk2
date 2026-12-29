@@ -210,7 +210,7 @@ Mtftp4WrqHandleAck (
   1. It only include options requested by us
   2. It can only include a smaller block size
   3. It can't change the proposed time out value.
-  4. Other requirements of the individal MTFTP options as required.
+  4. Other requirements of the individual MTFTP options as required.
 
   @param  Reply                 The options included in the OACK
   @param  Request               The options we requested

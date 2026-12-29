@@ -2,7 +2,7 @@
 #  This module produces EFI MTFTPv4 Protocol and EFI MTFTPv4 Service Binding Protocol.
 #
 #  This module produces EFI MTFTPv4 Protocol upon EFI UDPv4 Protocol, to provide
-#  basic services for client-side unicast and/or multicase TFTP operations.
+#  basic services for client-side unicast and/or multicast TFTP operations.
 #
 #  Copyright (c) 2007 - 2018, Intel Corporation. All rights reserved.<BR>
 #  SPDX-License-Identifier: BSD-2-Clause-Patent

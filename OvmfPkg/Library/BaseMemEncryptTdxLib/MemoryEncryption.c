@@ -607,13 +607,12 @@ SetOrClearSharedBit (
 
   DEBUG ((
     DEBUG_VERBOSE,
-    "%a:%a: pte=0x%Lx AddressEncMask=0x%Lx Mode=0x%x MapGPA Status=0x%x\n",
+    "%a:%a: pte=0x%Lx AddressEncMask=0x%Lx Mode=0x%x\n",
     gEfiCallerBaseName,
     __func__,
     *PageTablePointer,
     AddressEncMask,
-    Mode,
-    Status
+    Mode
     ));
 
   return EFI_SUCCESS;

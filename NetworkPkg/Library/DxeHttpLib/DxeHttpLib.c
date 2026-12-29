@@ -168,7 +168,7 @@ NetHttpParseAuthority (
   HTTP_URL_PARSE_STATE  State;
   UINT32                Field;
   UINT32                OldField;
-  BOOLEAN               IsrightBracket;
+  BOOLEAN               IsRightBracket;
 
   ASSERT ((UrlParser->FieldBitMap & BIT (HTTP_URI_FIELD_AUTHORITY)) != 0);
 
@@ -181,13 +181,13 @@ NetHttpParseAuthority (
     State = UrlParserHost;
   }
 
-  IsrightBracket = FALSE;
+  IsRightBracket = FALSE;
   Field          = HTTP_URI_FIELD_MAX;
   OldField       = Field;
   Authority      = Url + UrlParser->FieldData[HTTP_URI_FIELD_AUTHORITY].Offset;
   Length         = UrlParser->FieldData[HTTP_URI_FIELD_AUTHORITY].Length;
   for (Char = Authority; Char < Authority + Length; Char++) {
-    State = NetHttpParseAuthorityChar (*Char, State, &IsrightBracket);
+    State = NetHttpParseAuthorityChar (*Char, State, &IsRightBracket);
     switch (State) {
       case UrlParserStateMax:
         return EFI_INVALID_PARAMETER;
@@ -686,6 +686,7 @@ HttpUrlGetIp6 (
   Get the port number from a HTTP URL.
 
   This function will return the port number according to the Url and previous parse result.
+  Percent-encoded port digits are decoded before conversion.
 
   @param[in]    Url                The pointer to a HTTP URL string.
   @param[in]    UrlParser          URL Parse result returned by NetHttpParseUrl().
@@ -695,6 +696,7 @@ HttpUrlGetIp6 (
   @retval EFI_INVALID_PARAMETER    Uri is NULL or Port is NULL or UrlParser is invalid.
   @retval EFI_NOT_FOUND            No port number in the URL.
   @retval EFI_OUT_OF_RESOURCES     Could not allocate needed resources.
+  @retval EFI_UNSUPPORTED          The port number exceeds the range of UINTN.
 
 **/
 EFI_STATUS
@@ -751,9 +753,12 @@ HttpUrlGetPort (
     Index++;
   }
 
-  Status =  AsciiStrDecimalToUintnS (Url + Parser->FieldData[HTTP_URI_FIELD_PORT].Offset, (CHAR8 **)NULL, &Data);
+  Status = AsciiStrDecimalToUintnS (PortString, NULL, &Data);
+  if (EFI_ERROR (Status)) {
+    goto ON_EXIT;
+  }
 
-  if (EFI_ERROR (Status) || (Data > HTTP_URI_PORT_MAX_NUM)) {
+  if (Data > HTTP_URI_PORT_MAX_NUM) {
     Status = EFI_INVALID_PARAMETER;
     goto ON_EXIT;
   }
@@ -1541,10 +1546,12 @@ HttpSetFieldNameAndValue (
 
   if (HttpHeader->FieldName != NULL) {
     FreePool (HttpHeader->FieldName);
+    HttpHeader->FieldName = NULL;
   }
 
   if (HttpHeader->FieldValue != NULL) {
     FreePool (HttpHeader->FieldValue);
+    HttpHeader->FieldValue = NULL;
   }
 
   FieldNameSize         = AsciiStrSize (FieldName);
@@ -1560,6 +1567,7 @@ HttpSetFieldNameAndValue (
   HttpHeader->FieldValue = AllocateZeroPool (FieldValueSize);
   if (HttpHeader->FieldValue == NULL) {
     FreePool (HttpHeader->FieldName);
+    HttpHeader->FieldName = NULL;
     return EFI_OUT_OF_RESOURCES;
   }
 
@@ -2141,7 +2149,7 @@ HttpIsValidHttpHeader (
 /**
   Create a HTTP_IO_HEADER to hold the HTTP header items.
 
-  @param[in]  MaxHeaderCount         The maximun number of HTTP header in this holder.
+  @param[in]  MaxHeaderCount         The maximum number of HTTP header in this holder.
 
   @return    A pointer of the HTTP header holder or NULL if failed.
 

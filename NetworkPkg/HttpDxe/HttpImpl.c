@@ -67,7 +67,7 @@ EfiHttpGetModeData (
     return EFI_INVALID_PARAMETER;
   }
 
-  if (HttpInstance->State < HTTP_STATE_HTTP_CONFIGED) {
+  if (HttpInstance->State < HTTP_STATE_HTTP_CONFIGURED) {
     return EFI_NOT_STARTED;
   }
 
@@ -155,7 +155,7 @@ EfiHttpConfigure (
     //
     // Now configure this HTTP instance.
     //
-    if (HttpInstance->State != HTTP_STATE_UNCONFIGED) {
+    if (HttpInstance->State != HTTP_STATE_UNCONFIGURED) {
       return EFI_ALREADY_STARTED;
     }
 
@@ -187,14 +187,14 @@ EfiHttpConfigure (
       return Status;
     }
 
-    HttpInstance->State = HTTP_STATE_HTTP_CONFIGED;
+    HttpInstance->State = HTTP_STATE_HTTP_CONFIGURED;
     return EFI_SUCCESS;
   } else {
     //
     // Reset all the resources related to HttpInstance.
     //
     HttpCleanProtocol (HttpInstance);
-    HttpInstance->State = HTTP_STATE_UNCONFIGED;
+    HttpInstance->State = HTTP_STATE_UNCONFIGURED;
     return EFI_SUCCESS;
   }
 }
@@ -291,6 +291,10 @@ EfiHttpRequest (
   // Only support GET, HEAD, DELETE, CONNECT, PATCH, PUT and POST method in current implementation.
   //
   if (Request != NULL) {
+    if (Request->Url == NULL) {
+      return EFI_INVALID_PARAMETER;
+    }
+
     switch (Request->Method) {
       case HttpMethodGet:
       case HttpMethodHead:
@@ -320,7 +324,7 @@ EfiHttpRequest (
     HttpInstance->Method = Request->Method;
   }
 
-  if (HttpInstance->State < HTTP_STATE_HTTP_CONFIGED) {
+  if (HttpInstance->State < HTTP_STATE_HTTP_CONFIGURED) {
     return EFI_NOT_STARTED;
   }
 
@@ -338,7 +342,7 @@ EfiHttpRequest (
     //
     // For PUT/POST/PATCH, we need to have the TCP already configured. Bail out if it is not!
     //
-    if (HttpInstance->State < HTTP_STATE_TCP_CONFIGED) {
+    if (HttpInstance->State < HTTP_STATE_TCP_CONFIGURED) {
       return EFI_INVALID_PARAMETER;
     }
 
@@ -717,7 +721,7 @@ EfiHttpRequest (
     HttpUrlFreeParser (EndPointUrlParser);
   } else {
     FileUrl = Url;
-    if ((Url != NULL) && (*FileUrl != '/')) {
+    if ((FileUrl != NULL) && (*FileUrl != '/')) {
       //
       // Convert the absolute-URI to the absolute-path
       //
@@ -1201,7 +1205,12 @@ HttpResponseWorker (
       goto Error;
     }
 
-    ASSERT (HttpHeaders != NULL);
+    if ((HttpHeaders == NULL) || (EndofHeader == NULL)) {
+      ASSERT (HttpHeaders != NULL);
+      ASSERT (EndofHeader != NULL);
+      Status = EFI_DEVICE_ERROR;
+      goto Error;
+    }
 
     //
     // Cache the part of body.

@@ -289,7 +289,7 @@ CompareFiles (
   UINTN        TempAddress;
   UINTN        Index;
   UINTN        DiffPointAddress;
-  UINT8        ReportedDiffPointCount;
+  UINT64       ReportedDiffPointCount;
   READ_STATUS  ReadStatus;
 
   ReadStatus             = OutOfDiffPoint;
@@ -302,7 +302,7 @@ CompareFiles (
   OneByteFromFile2       = 0;
   ReportedDiffPointCount = 0;
 
-  while ((UINT64)ReportedDiffPointCount < DifferentCount) {
+  while (ReportedDiffPointCount < DifferentCount) {
     DataSizeFromFile1 = 1;
     DataSizeFromFile2 = 1;
     OneByteFromFile1  = 0;
@@ -493,7 +493,7 @@ MainCmdComp (
       ShellStatus = SHELL_INVALID_PARAMETER;
     } else {
       if (gUnicodeCollation->StriColl (gUnicodeCollation, (CHAR16 *)TempParam, L"all") == 0) {
-        DifferentCount = MAX_UINTN;
+        DifferentCount = MAX_UINT64;
       } else {
         Status = ShellConvertStringToUint64 (TempParam, &DifferentCount, FALSE, TRUE);
         if (EFI_ERROR (Status) || (DifferentCount == 0)) {

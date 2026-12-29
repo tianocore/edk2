@@ -79,7 +79,7 @@ Dns4GetModeData (
   OldTpl = gBS->RaiseTPL (TPL_CALLBACK);
 
   Instance = DNS_INSTANCE_FROM_THIS_PROTOCOL4 (This);
-  if (Instance->State == DNS_STATE_UNCONFIGED) {
+  if (Instance->State == DNS_STATE_UNCONFIGURED) {
     Status = EFI_NOT_STARTED;
     goto ON_EXIT;
   }
@@ -226,7 +226,7 @@ Dns4Configure (
 
     ZeroMem (&Instance->Dns4CfgData, sizeof (EFI_DNS4_CONFIG_DATA));
 
-    Instance->State = DNS_STATE_UNCONFIGED;
+    Instance->State = DNS_STATE_UNCONFIGURED;
   } else {
     //
     // Configure the parameters for new operation.
@@ -299,7 +299,7 @@ Dns4Configure (
       goto ON_EXIT;
     }
 
-    Instance->State = DNS_STATE_CONFIGED;
+    Instance->State = DNS_STATE_CONFIGURED;
   }
 
 ON_EXIT:
@@ -371,7 +371,7 @@ Dns4HostNameToIp (
 
   ConfigData = &(Instance->Dns4CfgData);
 
-  if (Instance->State != DNS_STATE_CONFIGED) {
+  if (Instance->State != DNS_STATE_CONFIGURED) {
     Status = EFI_NOT_STARTED;
     goto ON_EXIT;
   }
@@ -625,7 +625,7 @@ Dns4GeneralLookUp (
 
   ConfigData = &(Instance->Dns4CfgData);
 
-  if (Instance->State != DNS_STATE_CONFIGED) {
+  if (Instance->State != DNS_STATE_CONFIGURED) {
     Status = EFI_NOT_STARTED;
     goto ON_EXIT;
   }
@@ -803,7 +803,7 @@ Dns4Poll (
 
   Instance = DNS_INSTANCE_FROM_THIS_PROTOCOL4 (This);
 
-  if (Instance->State == DNS_STATE_UNCONFIGED) {
+  if (Instance->State == DNS_STATE_UNCONFIGURED) {
     return EFI_NOT_STARTED;
   } else if (Instance->State == DNS_STATE_DESTROY) {
     return EFI_DEVICE_ERROR;
@@ -856,7 +856,7 @@ Dns4Cancel (
 
   Instance = DNS_INSTANCE_FROM_THIS_PROTOCOL4 (This);
 
-  if (Instance->State == DNS_STATE_UNCONFIGED) {
+  if (Instance->State == DNS_STATE_UNCONFIGURED) {
     return EFI_NOT_STARTED;
   }
 
@@ -927,7 +927,7 @@ Dns6GetModeData (
   OldTpl = gBS->RaiseTPL (TPL_CALLBACK);
 
   Instance = DNS_INSTANCE_FROM_THIS_PROTOCOL6 (This);
-  if (Instance->State == DNS_STATE_UNCONFIGED) {
+  if (Instance->State == DNS_STATE_UNCONFIGURED) {
     Status =  EFI_NOT_STARTED;
     goto ON_EXIT;
   }
@@ -1070,7 +1070,7 @@ Dns6Configure (
 
     ZeroMem (&Instance->Dns6CfgData, sizeof (EFI_DNS6_CONFIG_DATA));
 
-    Instance->State = DNS_STATE_UNCONFIGED;
+    Instance->State = DNS_STATE_UNCONFIGURED;
   } else {
     //
     // Configure the parameters for new operation.
@@ -1138,7 +1138,7 @@ Dns6Configure (
       goto ON_EXIT;
     }
 
-    Instance->State = DNS_STATE_CONFIGED;
+    Instance->State = DNS_STATE_CONFIGURED;
   }
 
 ON_EXIT:
@@ -1212,7 +1212,7 @@ Dns6HostNameToIp (
 
   ConfigData = &(Instance->Dns6CfgData);
 
-  if (Instance->State != DNS_STATE_CONFIGED) {
+  if (Instance->State != DNS_STATE_CONFIGURED) {
     Status = EFI_NOT_STARTED;
     goto ON_EXIT;
   }
@@ -1469,7 +1469,7 @@ Dns6GeneralLookUp (
 
   ConfigData = &(Instance->Dns6CfgData);
 
-  if (Instance->State != DNS_STATE_CONFIGED) {
+  if (Instance->State != DNS_STATE_CONFIGURED) {
     Status = EFI_NOT_STARTED;
     goto ON_EXIT;
   }
@@ -1650,7 +1650,7 @@ Dns6Poll (
 
   Instance = DNS_INSTANCE_FROM_THIS_PROTOCOL6 (This);
 
-  if (Instance->State == DNS_STATE_UNCONFIGED) {
+  if (Instance->State == DNS_STATE_UNCONFIGURED) {
     return EFI_NOT_STARTED;
   } else if (Instance->State == DNS_STATE_DESTROY) {
     return EFI_DEVICE_ERROR;
@@ -1704,7 +1704,7 @@ Dns6Cancel (
 
   Instance = DNS_INSTANCE_FROM_THIS_PROTOCOL6 (This);
 
-  if (Instance->State == DNS_STATE_UNCONFIGED) {
+  if (Instance->State == DNS_STATE_UNCONFIGURED) {
     return EFI_NOT_STARTED;
   }
 

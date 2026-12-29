@@ -98,7 +98,7 @@ struct _IP6_INTERFACE {
   INTN           RefCnt;
 
   //
-  // IP address and prefix length of the interface.  The fileds
+  // IP address and prefix length of the interface.  The fields
   // are invalid if (Configured == FALSE)
   //
   LIST_ENTRY     AddressList;

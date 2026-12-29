@@ -718,7 +718,7 @@ SimpleNetworkDriverStart (
 
   if (PcdGetBool (PcdSnpCreateExitBootServicesEvent)) {
     //
-    // Create EXIT_BOOT_SERIVES Event
+    // Create EXIT_BOOT_SERVICES Event
     //
     Status = gBS->CreateEventEx (
                     EVT_NOTIFY_SIGNAL,

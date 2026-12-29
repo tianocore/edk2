@@ -45,7 +45,7 @@ InternalMemSetMem (
 
   if ((((UINTN)Buffer & 0x7) == 0) && (Length >= 8)) {
     // Generate the 64bit value
-    Value32 = (Value << 24) | (Value << 16) | (Value << 8) | Value;
+    Value32 = ((UINT32)Value << 24) | (Value << 16) | (Value << 8) | Value;
     Value64 = LShiftU64 (Value32, 32) | Value32;
 
     Pointer64 = (UINT64 *)Buffer;
@@ -58,7 +58,7 @@ InternalMemSetMem (
     Pointer8 = (UINT8 *)Pointer64;
   } else if ((((UINTN)Buffer & 0x3) == 0) && (Length >= 4)) {
     // Generate the 32bit value
-    Value32 = (Value << 24) | (Value << 16) | (Value << 8) | Value;
+    Value32 = ((UINT32)Value << 24) | (Value << 16) | (Value << 8) | Value;
 
     Pointer32 = (UINT32 *)Buffer;
     while (Length >= 4) {

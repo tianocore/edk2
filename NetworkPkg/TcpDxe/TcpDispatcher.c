@@ -242,7 +242,7 @@ TcpBind (
 
   if (0 != *Port) {
     //
-    // Check if a same endpoing is bound.
+    // Check if a same endpoint is bound.
     //
     if (TcpFindTcbByPeer (&Local, *Port, IpVersion)) {
       return EFI_INVALID_PARAMETER;

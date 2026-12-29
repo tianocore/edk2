@@ -887,8 +887,8 @@ Ip6OnDADFinished (
       Ip6CreatePrefixListEntry (
         IpSb,
         TRUE,
-        (UINT32)IP6_INFINIT_LIFETIME,
-        (UINT32)IP6_INFINIT_LIFETIME,
+        (UINT32)IP6_INFINITE_LIFETIME,
+        (UINT32)IP6_INFINITE_LIFETIME,
         IP6_LINK_LOCAL_PREFIX_LENGTH,
         &IpSb->LinkLocalAddr
         );
@@ -1695,7 +1695,7 @@ Ip6ProcessNeighborSolicit (
 
     if (UpdateCache) {
       Neighbor->State = EfiNeighborStale;
-      Neighbor->Ticks = (UINT32)IP6_INFINIT_LIFETIME;
+      Neighbor->Ticks = (UINT32)IP6_INFINITE_LIFETIME;
       CopyMem (Neighbor->LinkAddress.Addr, LinkLayerOption.EtherAddr, 6);
       //
       // Send queued packets if exist.
@@ -1906,7 +1906,7 @@ Ip6ProcessNeighborAdvertise (
       Neighbor->Ticks = IP6_GET_TICKS (IpSb->ReachableTime);
     } else {
       Neighbor->State = EfiNeighborStale;
-      Neighbor->Ticks = (UINT32)IP6_INFINIT_LIFETIME;
+      Neighbor->Ticks = (UINT32)IP6_INFINITE_LIFETIME;
       //
       // Send any packets queued for the neighbor awaiting address resolution.
       //
@@ -1924,7 +1924,7 @@ Ip6ProcessNeighborAdvertise (
       //
       if (Neighbor->State == EfiNeighborReachable) {
         Neighbor->State = EfiNeighborStale;
-        Neighbor->Ticks = (UINT32)IP6_INFINIT_LIFETIME;
+        Neighbor->Ticks = (UINT32)IP6_INFINITE_LIFETIME;
       }
     } else {
       if (Compare != 0) {
@@ -1940,7 +1940,7 @@ Ip6ProcessNeighborAdvertise (
       } else {
         if (Compare != 0) {
           Neighbor->State = EfiNeighborStale;
-          Neighbor->Ticks = (UINT32)IP6_INFINIT_LIFETIME;
+          Neighbor->Ticks = (UINT32)IP6_INFINITE_LIFETIME;
         }
       }
 
@@ -2207,7 +2207,7 @@ Ip6ProcessRouterAdvertise (
 
           NeighborCache->IsRouter = TRUE;
           NeighborCache->State    = EfiNeighborStale;
-          NeighborCache->Ticks    = (UINT32)IP6_INFINIT_LIFETIME;
+          NeighborCache->Ticks    = (UINT32)IP6_INFINITE_LIFETIME;
         } else {
           Result = CompareMem (&LinkLayerAddress, &NeighborCache->LinkAddress, 6);
 
@@ -2219,7 +2219,7 @@ Ip6ProcessRouterAdvertise (
           if ((NeighborCache->State == EfiNeighborInComplete) || (Result != 0)) {
             CopyMem (&NeighborCache->LinkAddress, &LinkLayerAddress, 6);
 
-            NeighborCache->Ticks = (UINT32)IP6_INFINIT_LIFETIME;
+            NeighborCache->Ticks = (UINT32)IP6_INFINITE_LIFETIME;
 
             if (NeighborCache->State == EfiNeighborInComplete) {
               //
@@ -2504,7 +2504,7 @@ Ip6ProcessRedirect (
   // ICMP length (derived from the IP length) is 40 or more octets.
   //
   if ((Head->HopLimit != IP6_HOP_LIMIT) || (Icmp->Head.Code != 0) ||
-      (Head->PayloadLength < IP6_REDITECT_LENGTH))
+      (Head->PayloadLength < IP6_REDIRECT_LENGTH))
   {
     goto Exit;
   }
@@ -2526,9 +2526,9 @@ Ip6ProcessRedirect (
   //
   // All included options have a length that is greater than zero.
   //
-  OptionLen = (UINT16)(Head->PayloadLength - IP6_REDITECT_LENGTH);
+  OptionLen = (UINT16)(Head->PayloadLength - IP6_REDIRECT_LENGTH);
   if (OptionLen != 0) {
-    Option = NetbufGetByte (Packet, IP6_REDITECT_LENGTH, NULL);
+    Option = NetbufGetByte (Packet, IP6_REDIRECT_LENGTH, NULL);
     if (Option == NULL) {
       ASSERT (Option != NULL);
       Status = EFI_OUT_OF_RESOURCES;
@@ -2693,7 +2693,7 @@ Ip6ProcessRedirect (
       }
 
       NeighborCache->State = EfiNeighborStale;
-      NeighborCache->Ticks = (UINT32)IP6_INFINIT_LIFETIME;
+      NeighborCache->Ticks = (UINT32)IP6_INFINITE_LIFETIME;
     } else {
       Result = CompareMem (LinkLayerOption->EtherAddr, &NeighborCache->LinkAddress, 6);
 
@@ -2705,7 +2705,7 @@ Ip6ProcessRedirect (
       if ((NeighborCache->State == EfiNeighborInComplete) || (Result != 0)) {
         CopyMem (&NeighborCache->LinkAddress, LinkLayerOption->EtherAddr, 6);
 
-        NeighborCache->Ticks = (UINT32)IP6_INFINIT_LIFETIME;
+        NeighborCache->Ticks = (UINT32)IP6_INFINITE_LIFETIME;
 
         if (NeighborCache->State == EfiNeighborInComplete) {
           //
@@ -2795,7 +2795,7 @@ Ip6AddNeighbor (
     Neighbor->Ticks   = IP6_GET_TICKS (Timeout / TICKS_PER_MS);
     Neighbor->Dynamic = TRUE;
   } else {
-    Neighbor->Ticks = (UINT32)IP6_INFINIT_LIFETIME;
+    Neighbor->Ticks = (UINT32)IP6_INFINITE_LIFETIME;
   }
 
   return EFI_SUCCESS;
@@ -3044,7 +3044,7 @@ Ip6NdFasterTimerTicking (
         // This entry is inserted by EfiIp6Neighbors() as static entry
         // and will not timeout.
         //
-        if (!NeighborCache->Dynamic && (NeighborCache->Ticks == IP6_INFINIT_LIFETIME)) {
+        if (!NeighborCache->Dynamic && (NeighborCache->Ticks == IP6_INFINITE_LIFETIME)) {
           break;
         }
 
@@ -3068,7 +3068,7 @@ Ip6NdFasterTimerTicking (
             }
           } else {
             NeighborCache->State = EfiNeighborStale;
-            NeighborCache->Ticks = (UINT32)IP6_INFINIT_LIFETIME;
+            NeighborCache->Ticks = (UINT32)IP6_INFINITE_LIFETIME;
           }
         }
 
@@ -3208,9 +3208,9 @@ Ip6NdTimerTicking (
   //
   NET_LIST_FOR_EACH_SAFE (Entry, Next, &IpSb->AutonomousPrefix) {
     PrefixOption = NET_LIST_USER_STRUCT (Entry, IP6_PREFIX_LIST_ENTRY, Link);
-    if (PrefixOption->ValidLifetime != (UINT32)IP6_INFINIT_LIFETIME) {
+    if (PrefixOption->ValidLifetime != (UINT32)IP6_INFINITE_LIFETIME) {
       if ((PrefixOption->ValidLifetime > 0) && (--PrefixOption->ValidLifetime > 0)) {
-        if ((PrefixOption->PreferredLifetime != (UINT32)IP6_INFINIT_LIFETIME) &&
+        if ((PrefixOption->PreferredLifetime != (UINT32)IP6_INFINITE_LIFETIME) &&
             (PrefixOption->PreferredLifetime > 0)
             )
         {
@@ -3224,7 +3224,7 @@ Ip6NdTimerTicking (
 
   NET_LIST_FOR_EACH_SAFE (Entry, Next, &IpSb->OnlinkPrefix) {
     PrefixOption = NET_LIST_USER_STRUCT (Entry, IP6_PREFIX_LIST_ENTRY, Link);
-    if (PrefixOption->ValidLifetime != (UINT32)IP6_INFINIT_LIFETIME) {
+    if (PrefixOption->ValidLifetime != (UINT32)IP6_INFINITE_LIFETIME) {
       if ((PrefixOption->ValidLifetime == 0) || (--PrefixOption->ValidLifetime == 0)) {
         Ip6DestroyPrefixListEntry (IpSb, PrefixOption, TRUE, TRUE);
       }

@@ -14,9 +14,9 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 ///
 #define IP4_MAX_IPSEC_HEADLEN  54
 
-#define IP4_ASSEMLE_HASH_SIZE  31
-#define IP4_FRAGMENT_LIFE      120
-#define IP4_MAX_PACKET_SIZE    65535
+#define IP4_ASSEMBLE_HASH_SIZE  31
+#define IP4_FRAGMENT_LIFE       120
+#define IP4_MAX_PACKET_SIZE     65535
 
 ///
 /// Per packet information for input process. LinkFlag specifies whether
@@ -68,13 +68,13 @@ typedef struct {
 /// as hash table.
 ///
 typedef struct {
-  LIST_ENTRY    Bucket[IP4_ASSEMLE_HASH_SIZE];
+  LIST_ENTRY    Bucket[IP4_ASSEMBLE_HASH_SIZE];
 } IP4_ASSEMBLE_TABLE;
 
 #define IP4_GET_CLIP_INFO(Packet)  ((IP4_CLIP_INFO *) ((Packet)->ProtoData))
 
 #define IP4_ASSEMBLE_HASH(Dst, Src, Id, Proto)  \
-          (((Dst) + (Src) + ((Id) << 16) + (Proto)) % IP4_ASSEMLE_HASH_SIZE)
+          (((Dst) + (Src) + ((Id) << 16) + (Proto)) % IP4_ASSEMBLE_HASH_SIZE)
 
 #define IP4_RXDATA_WRAP_SIZE(NumFrag) \
           (sizeof (IP4_RXDATA_WRAP) + sizeof (EFI_IP4_FRAGMENT_DATA) * ((NumFrag) - 1))
@@ -117,7 +117,7 @@ Ip4CleanAssembleTable (
 
 **/
 VOID
-Ip4AccpetFrame (
+Ip4AcceptFrame (
   IN IP4_PROTOCOL  *Ip4Instance,
   IN NET_BUF       *Packet,
   IN EFI_STATUS    IoStatus,
@@ -126,7 +126,7 @@ Ip4AccpetFrame (
   );
 
 /**
-  Demultiple the packet. the packet delivery is processed in two
+  Demultiplex the packet. the packet delivery is processed in two
   passes. The first pass will enqueue a shared copy of the packet
   to each IP4 child that accepts the packet. The second pass will
   deliver a non-shared copy of the packet to each IP4 child that
@@ -169,7 +169,7 @@ Ip4Demultiplex (
 
 **/
 INTN
-Ip4InterfaceEnquePacket (
+Ip4InterfaceEnqueuePacket (
   IN IP4_SERVICE    *IpSb,
   IN IP4_HEAD       *Head,
   IN NET_BUF        *Packet,
@@ -210,7 +210,7 @@ Ip4PacketTimerTicking (
 
 /**
   The work function to locate IPsec protocol to process the inbound or
-  outbound IP packets. The process routine handls the packet with following
+  outbound IP packets. The process routine handles the packet with following
   actions: bypass the packet, discard the packet, or protect the packet.
 
   @param[in]       IpSb          The IP4 service instance.

@@ -891,7 +891,7 @@ Udp4Poll (
   Ip       = Instance->IpInfo->Ip.Ip4;
 
   //
-  // Invode the Ip instance consumed by the udp instance to do the poll operation.
+  // Invoke the Ip instance consumed by the udp instance to do the poll operation.
   //
   return Ip->Poll (Ip);
 }

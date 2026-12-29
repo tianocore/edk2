@@ -640,7 +640,7 @@ Ip4DriverBindingStart (
   // Ip4Config2SetPolicy maybe call Ip4ReceiveFrame() to set the default interface's RecvRequest first after
   // Ip4Config2 instance is initialized. So, EFI_ALREADY_STARTED is the allowed return status.
   //
-  Status = Ip4ReceiveFrame (IpSb->DefaultInterface, NULL, Ip4AccpetFrame, IpSb);
+  Status = Ip4ReceiveFrame (IpSb->DefaultInterface, NULL, Ip4AcceptFrame, IpSb);
 
   if (EFI_ERROR (Status) && (Status != EFI_ALREADY_STARTED)) {
     goto UNINSTALL_PROTOCOL;
@@ -788,7 +788,7 @@ Ip4DriverBindingStop (
     IpSb->DefaultInterface = IpIf;
     InsertHeadList (&IpSb->Interfaces, &IpIf->Link);
     IpSb->DefaultRouteTable = RouteTable;
-    Ip4ReceiveFrame (IpIf, NULL, Ip4AccpetFrame, IpSb);
+    Ip4ReceiveFrame (IpIf, NULL, Ip4AcceptFrame, IpSb);
 
     IpSb->State = IP4_SERVICE_UNSTARTED;
   } else if (IsListEmpty (&IpSb->Children)) {

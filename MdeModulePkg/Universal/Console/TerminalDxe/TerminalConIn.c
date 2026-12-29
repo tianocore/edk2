@@ -583,7 +583,7 @@ TerminalConInTimerHandler (
   UINT8                   Input;
   EFI_SERIAL_IO_MODE      *Mode;
   EFI_SERIAL_IO_PROTOCOL  *SerialIo;
-  UINTN                   SerialInTimeOut;
+  UINT64                  TimerInterval;
 
   TerminalDevice = (TERMINAL_DEV *)Context;
 
@@ -599,19 +599,11 @@ TerminalConInTimerHandler (
   //
   Mode = SerialIo->Mode;
   if (Mode->Timeout != TerminalDevice->SerialInTimeOut) {
-    SerialInTimeOut = 0;
-    if (Mode->BaudRate != 0) {
-      //
-      // According to BAUD rate to calculate the timeout value.
-      //
-      SerialInTimeOut = (1 + Mode->DataBits + Mode->StopBits) * 2 * 1000000 / (UINTN)Mode->BaudRate;
-    }
-
     Status = SerialIo->SetAttributes (
                          SerialIo,
                          Mode->BaudRate,
                          Mode->ReceiveFifoDepth,
-                         (UINT32)SerialInTimeOut,
+                         CalculateSerialTimeoutInUs (Mode),
                          (EFI_PARITY_TYPE)(Mode->Parity),
                          (UINT8)Mode->DataBits,
                          (EFI_STOP_BITS_TYPE)(Mode->StopBits)
@@ -620,7 +612,20 @@ TerminalConInTimerHandler (
     if (EFI_ERROR (Status)) {
       TerminalDevice->SerialInTimeOut = 0;
     } else {
-      TerminalDevice->SerialInTimeOut = SerialInTimeOut;
+      TerminalDevice->SerialInTimeOut = Mode->Timeout;
+    }
+  }
+
+  TimerInterval = CalculateTimerIntervalIn100ns (Mode);
+  if (TimerInterval != TerminalDevice->TimerIntervalIn100ns) {
+    Status = gBS->SetTimer (
+                    TerminalDevice->TimerEvent,
+                    TimerPeriodic,
+                    TimerInterval
+                    );
+
+    if (!EFI_ERROR (Status)) {
+      TerminalDevice->TimerIntervalIn100ns = TimerInterval;
     }
   }
 

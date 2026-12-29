@@ -346,7 +346,7 @@ Ip6SendMldDone (
 
   @param[in]  IpSb              The IP6 service whose MLD is to be initialized.
 
-  @retval EFI_OUT_OF_RESOURCES  There are not sufficient resourcet to complete the
+  @retval EFI_OUT_OF_RESOURCES  There are not sufficient resources to complete the
                                 operation.
   @retval EFI_SUCCESS           The MLD module successfully initialized.
 
@@ -368,7 +368,7 @@ Ip6InitMld (
 
   Ip6SetToAllNodeMulticast (FALSE, IP6_LINK_LOCAL_SCOPE, &AllNodes);
 
-  Group = Ip6CreateMldEntry (IpSb, &AllNodes, (UINT32)IP6_INFINIT_LIFETIME);
+  Group = Ip6CreateMldEntry (IpSb, &AllNodes, (UINT32)IP6_INFINITE_LIFETIME);
   if (Group == NULL) {
     return EFI_OUT_OF_RESOURCES;
   }

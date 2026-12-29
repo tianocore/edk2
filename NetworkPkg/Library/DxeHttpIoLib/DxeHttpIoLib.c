@@ -219,7 +219,7 @@ HttpIoCreateIo (
   }
 
   //
-  // Create events for variuos asynchronous operations.
+  // Create events for various asynchronous operations.
   //
   Status = gBS->CreateEvent (
                   EVT_NOTIFY_SIGNAL,
@@ -282,7 +282,7 @@ ON_ERROR:
   @param[in]   BodyLength       Length in bytes of the HTTP body.
   @param[in]   Body             Body associated with the HTTP request.
 
-  @retval EFI_SUCCESS            The HTTP request is trasmitted.
+  @retval EFI_SUCCESS            The HTTP request is transmitted.
   @retval EFI_INVALID_PARAMETER  One or more parameters are invalid.
   @retval EFI_OUT_OF_RESOURCES   Failed to allocate memory.
   @retval EFI_DEVICE_ERROR       An unexpected network or system error occurred.
@@ -535,19 +535,36 @@ HttpIoSendChunkedTransfer (
       }
 
       NewHeaders = AllocateZeroPool ((RequestMessage->HeaderCount + AddNewHeader) * sizeof (EFI_HTTP_HEADER));
+      if (NewHeaders == NULL) {
+        return EFI_OUT_OF_RESOURCES;
+      }
+
       CopyMem ((VOID *)NewHeaders, (VOID *)RequestMessage->Headers, RequestMessage->HeaderCount * sizeof (EFI_HTTP_HEADER));
       if (AddNewHeader == 0) {
         //
         // Override content-length to Transfer-Encoding.
         //
-        ContentLengthHeader             = HttpFindHeader (RequestMessage->HeaderCount, NewHeaders, HTTP_HEADER_CONTENT_LENGTH);
+        ContentLengthHeader = HttpFindHeader (RequestMessage->HeaderCount, NewHeaders, HTTP_HEADER_CONTENT_LENGTH);
+        if (ContentLengthHeader == NULL) {
+          FreePool (NewHeaders);
+          return EFI_INVALID_PARAMETER;
+        }
+
         ContentLengthHeader->FieldName  = NULL;
         ContentLengthHeader->FieldValue = NULL;
       } else {
         ContentLengthHeader = NewHeaders + RequestMessage->HeaderCount;
       }
 
-      HttpSetFieldNameAndValue (ContentLengthHeader, HTTP_HEADER_TRANSFER_ENCODING, HTTP_HEADER_TRANSFER_ENCODING_CHUNKED);
+      Status = HttpSetFieldNameAndValue (
+                 ContentLengthHeader,
+                 HTTP_HEADER_TRANSFER_ENCODING,
+                 HTTP_HEADER_TRANSFER_ENCODING_CHUNKED
+                 );
+      if (EFI_ERROR (Status)) {
+        goto ON_EXIT;
+      }
+
       HeaderCount       = RequestMessage->HeaderCount + AddNewHeader;
       MessageBodyLength = 0;
       MessageBody       = NULL;
@@ -580,14 +597,14 @@ HttpIoSendChunkedTransfer (
       }
 
       //
-      // Build up the chunk transfer paylaod.
+      // Build up the chunk transfer payload.
       //
       CopyMem (MessageBody, ChunkLengthStr, ChunkLength);
       CopyMem (MessageBody + ChunkLength, RequestMessage->Body, MessageBodyLength);
       *(MessageBody + ChunkLength + MessageBodyLength)     = CHUNKED_TRANSFER_CODING_CR;
       *(MessageBody + ChunkLength + MessageBodyLength + 1) = CHUNKED_TRANSFER_CODING_LF;
       //
-      // Change variables for the next chunk trasnfer.
+      // Change variables for the next chunk transfer.
       //
       RequestMessage->BodyLength -= MessageBodyLength;
       RequestMessage->Body        = (VOID *)((CHAR8 *)RequestMessage->Body + MessageBodyLength);
@@ -634,6 +651,8 @@ HttpIoSendChunkedTransfer (
              MessageBodyLength,
              MessageBody
              );
+
+ON_EXIT:
   if (ContentLengthHeader != NULL) {
     if (ContentLengthHeader->FieldName != NULL) {
       FreePool (ContentLengthHeader->FieldName);
@@ -864,7 +883,7 @@ HttpIoGetChunkedTransferContent (
 
   *ContentLength = TotalLength;
   *ChunkListHead = HttpChunks;
-  DEBUG ((DEBUG_INFO, "     Total of lengh of chunks :%d\n", TotalLength));
+  DEBUG ((DEBUG_INFO, "     Total length of chunks: %d\n", TotalLength));
   return EFI_SUCCESS;
 
 ExitDeleteChunks:
