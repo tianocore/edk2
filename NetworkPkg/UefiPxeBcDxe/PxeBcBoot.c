@@ -886,6 +886,7 @@ PxeBcDiscoverBootServer (
   @retval EFI_SUCCESS          Successfully obtained all the boot information .
   @retval EFI_BUFFER_TOO_SMALL The buffer size is not enough for boot file.
   @retval EFI_ABORTED          User cancel current operation.
+  @retval EFI_DEVICE_ERROR     The active network stack was removed.
   @retval Others               Failed to parse out the boot information.
 
 **/
@@ -901,11 +902,13 @@ PxeBcDiscoverBootFile (
   UINT16                      Type;
   UINT16                      Layer;
   BOOLEAN                     UseBis;
+  BOOLEAN                     UsingIpv6;
 
-  PxeBc = &Private->PxeBc;
-  Mode  = PxeBc->Mode;
-  Type  = EFI_PXE_BASE_CODE_BOOT_TYPE_BOOTSTRAP;
-  Layer = EFI_PXE_BASE_CODE_BOOT_LAYER_INITIAL;
+  PxeBc     = &Private->PxeBc;
+  Mode      = PxeBc->Mode;
+  UsingIpv6 = Mode->UsingIpv6;
+  Type      = EFI_PXE_BASE_CODE_BOOT_TYPE_BOOTSTRAP;
+  Layer     = EFI_PXE_BASE_CODE_BOOT_LAYER_INITIAL;
 
   //
   // Start D.O.R.A/S.A.R.R exchange to acquire station ip address and
@@ -920,6 +923,9 @@ PxeBcDiscoverBootFile (
   // Select a boot server from boot server list.
   //
   Status = PxeBcSelectBootPrompt (Private);
+  if (PXEBC_IS_DISCONNECTED (Private, UsingIpv6)) {
+    return EFI_DEVICE_ERROR;
+  }
 
   if (Status == EFI_SUCCESS) {
     //
@@ -989,9 +995,8 @@ PxeBcDiscoverBootFile (
 /**
   Install PxeBaseCodeCallbackProtocol if not installed before.
 
-  @param[in, out] Private           Pointer to PxeBc private data.
-  @param[out]     NewMakeCallback   If TRUE, it is a new callback.
-                                    Otherwise, it is not new callback.
+  @param[in, out]  Private          Pointer to PxeBc private data.
+  @param[out]      CallbackHandle   Handle of the newly installed callback, or NULL.
   @retval EFI_SUCCESS          PxeBaseCodeCallbackProtocol installed successfully.
   @retval Others               Failed to install PxeBaseCodeCallbackProtocol.
 
@@ -999,21 +1004,32 @@ PxeBcDiscoverBootFile (
 EFI_STATUS
 PxeBcInstallCallback (
   IN OUT PXEBC_PRIVATE_DATA  *Private,
-  OUT BOOLEAN                *NewMakeCallback
+  OUT EFI_HANDLE             *CallbackHandle
   )
 {
   EFI_PXE_BASE_CODE_PROTOCOL  *PxeBc;
   EFI_STATUS                  Status;
+  EFI_HANDLE                  Controller;
+  BOOLEAN                     UsingIpv6;
+  BOOLEAN                     MakeCallback;
+
+  *CallbackHandle = NULL;
+  PxeBc           = &Private->PxeBc;
+  UsingIpv6       = Private->Mode.UsingIpv6;
+  Controller      = UsingIpv6 ? Private->Ip6Nic->Controller : Private->Ip4Nic->Controller;
 
   //
   // Check whether PxeBaseCodeCallbackProtocol already installed.
   //
-  PxeBc  = &Private->PxeBc;
   Status = gBS->HandleProtocol (
-                  Private->Mode.UsingIpv6 ? Private->Ip6Nic->Controller : Private->Ip4Nic->Controller,
+                  Controller,
                   &gEfiPxeBaseCodeCallbackProtocolGuid,
                   (VOID **)&Private->PxeBcCallback
                   );
+  if (PXEBC_IS_DISCONNECTED (Private, UsingIpv6)) {
+    return EFI_DEVICE_ERROR;
+  }
+
   if (Status == EFI_UNSUPPORTED) {
     CopyMem (
       &Private->LoadFileCallback,
@@ -1025,15 +1041,22 @@ PxeBcInstallCallback (
     // Install a default callback if user didn't offer one.
     //
     Status = gBS->InstallProtocolInterface (
-                    Private->Mode.UsingIpv6 ? &Private->Ip6Nic->Controller : &Private->Ip4Nic->Controller,
+                    &Controller,
                     &gEfiPxeBaseCodeCallbackProtocolGuid,
                     EFI_NATIVE_INTERFACE,
                     &Private->LoadFileCallback
                     );
 
-    (*NewMakeCallback) = (BOOLEAN)(Status == EFI_SUCCESS);
+    MakeCallback = (BOOLEAN)(Status == EFI_SUCCESS);
+    if (MakeCallback) {
+      *CallbackHandle = Controller;
+    }
 
-    Status = PxeBc->SetParameters (PxeBc, NULL, NULL, NULL, NULL, NewMakeCallback);
+    if (PXEBC_IS_DISCONNECTED (Private, UsingIpv6)) {
+      return EFI_DEVICE_ERROR;
+    }
+
+    Status = PxeBc->SetParameters (PxeBc, NULL, NULL, NULL, NULL, &MakeCallback);
     if (EFI_ERROR (Status)) {
       PxeBc->Stop (PxeBc);
       return Status;
@@ -1047,30 +1070,39 @@ PxeBcInstallCallback (
   Uninstall PxeBaseCodeCallbackProtocol.
 
   @param[in]  Private           Pointer to PxeBc private data.
-  @param[in]  NewMakeCallback   If TRUE, it is a new callback.
-                                Otherwise, it is not new callback.
+  @param[in]  CallbackHandle    Handle of the callback owned by this invocation, if any.
+  @param[in]  UsingIpv6         Whether this invocation is using IPv6.
 
 **/
 VOID
 PxeBcUninstallCallback (
   IN PXEBC_PRIVATE_DATA  *Private,
-  IN BOOLEAN             NewMakeCallback
+  IN EFI_HANDLE          CallbackHandle  OPTIONAL,
+  IN BOOLEAN             UsingIpv6
   )
 {
   EFI_PXE_BASE_CODE_PROTOCOL  *PxeBc;
+  BOOLEAN                     MakeCallback;
+  EFI_STATUS                  Status;
 
-  PxeBc = &Private->PxeBc;
+  if (CallbackHandle == NULL) {
+    return;
+  }
 
-  if (NewMakeCallback) {
-    NewMakeCallback = FALSE;
+  if (!PXEBC_IS_DISCONNECTED (Private, UsingIpv6) && (Private->Mode.UsingIpv6 == UsingIpv6)) {
+    PxeBc        = &Private->PxeBc;
+    MakeCallback = FALSE;
+    PxeBc->SetParameters (PxeBc, NULL, NULL, NULL, NULL, &MakeCallback);
+  }
 
-    PxeBc->SetParameters (PxeBc, NULL, NULL, NULL, NULL, &NewMakeCallback);
-
-    gBS->UninstallProtocolInterface (
-           Private->Mode.UsingIpv6 ? Private->Ip6Nic->Controller : Private->Ip4Nic->Controller,
-           &gEfiPxeBaseCodeCallbackProtocolGuid,
-           &Private->LoadFileCallback
-           );
+  // The installed callback keeps its handle alive after the virtual NIC is removed.
+  Status = gBS->UninstallProtocolInterface (
+                  CallbackHandle,
+                  &gEfiPxeBaseCodeCallbackProtocolGuid,
+                  &Private->LoadFileCallback
+                  );
+  if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_WARN, "%a: failed to uninstall PXE callback: %r\n", __func__, Status));
   }
 }
 
@@ -1144,25 +1176,26 @@ PxeBcLoadBootFile (
   IN     VOID                *Buffer         OPTIONAL
   )
 {
-  BOOLEAN                     NewMakeCallback;
+  EFI_HANDLE                  CallbackHandle;
+  BOOLEAN                     UsingIpv6;
   UINT64                      RequiredSize;
   UINT64                      CurrentSize;
   EFI_STATUS                  Status;
   EFI_PXE_BASE_CODE_PROTOCOL  *PxeBc;
   EFI_PXE_BASE_CODE_MODE      *PxeBcMode;
 
-  NewMakeCallback = FALSE;
-  PxeBc           = &Private->PxeBc;
-  PxeBcMode       = &Private->Mode;
-  CurrentSize     = *BufferSize;
-  RequiredSize    = 0;
+  PxeBc        = &Private->PxeBc;
+  PxeBcMode    = &Private->Mode;
+  UsingIpv6    = PxeBcMode->UsingIpv6;
+  CurrentSize  = *BufferSize;
+  RequiredSize = 0;
 
   //
   // Install pxebc callback protocol if hasn't been installed yet.
   //
-  Status = PxeBcInstallCallback (Private, &NewMakeCallback);
+  Status = PxeBcInstallCallback (Private, &CallbackHandle);
   if (EFI_ERROR (Status)) {
-    return Status;
+    goto ON_EXIT;
   }
 
   if (Private->BootFileSize == 0) {
@@ -1238,7 +1271,10 @@ PxeBcLoadBootFile (
 
 ON_EXIT:
   *BufferSize = (UINTN)CurrentSize;
-  PxeBcUninstallCallback (Private, NewMakeCallback);
+  PxeBcUninstallCallback (Private, CallbackHandle, UsingIpv6);
+  if (PXEBC_IS_DISCONNECTED (Private, UsingIpv6)) {
+    Status = EFI_DEVICE_ERROR;
+  }
 
   if (Status == EFI_SUCCESS) {
     AsciiPrint ("\n  NBP file downloaded successfully.\n");
