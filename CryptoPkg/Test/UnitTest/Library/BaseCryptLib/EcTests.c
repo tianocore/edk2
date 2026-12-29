@@ -293,6 +293,22 @@ TestVerifyEcBasic (
 
     Status = EcPointEqual (Group, Point2, Point1, NULL);
     UT_ASSERT_TRUE (Status);
+
+    //
+    // Free the objects of this curve before the next iteration overwrites them.
+    //
+    EcPointDeInit (Point1, TRUE);
+    EcPointDeInit (Point2, TRUE);
+    EcPointDeInit (PointRes, TRUE);
+    BigNumFree (BnX, TRUE);
+    BigNumFree (BnY, TRUE);
+    EcGroupFree (Group);
+    Point1   = NULL;
+    Point2   = NULL;
+    PointRes = NULL;
+    BnX      = NULL;
+    BnY      = NULL;
+    Group    = NULL;
   }
 
   return UNIT_TEST_PASSED;
