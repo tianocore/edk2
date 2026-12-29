@@ -165,6 +165,8 @@ AddMemLatBwInfo (
   ASSERT (ProximityDomainCount > 0);
   ASSERT (RecordLength != NULL);
 
+  *RecordLength = 0;
+
   if (CmMemLatBwRelationCount == 0) {
     return EFI_INVALID_PARAMETER;
   }

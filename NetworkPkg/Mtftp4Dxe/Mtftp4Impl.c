@@ -394,7 +394,7 @@ Mtftp4Start (
 
   OldTpl = gBS->RaiseTPL (TPL_CALLBACK);
 
-  if (Instance->State != MTFTP4_STATE_CONFIGED) {
+  if (Instance->State != MTFTP4_STATE_CONFIGURED) {
     Status = EFI_NOT_STARTED;
   }
 
@@ -654,7 +654,7 @@ EfiMtftp4Configure (
 
     Mtftp4CleanOperation (Instance, EFI_ABORTED);
     ZeroMem (&Instance->Config, sizeof (EFI_MTFTP4_CONFIG_DATA));
-    Instance->State = MTFTP4_STATE_UNCONFIGED;
+    Instance->State = MTFTP4_STATE_UNCONFIGURED;
 
     gBS->RestoreTPL (OldTpl);
   } else {
@@ -689,13 +689,13 @@ EfiMtftp4Configure (
 
     OldTpl = gBS->RaiseTPL (TPL_CALLBACK);
 
-    if ((Instance->State == MTFTP4_STATE_CONFIGED) && (Instance->Operation != 0)) {
+    if ((Instance->State == MTFTP4_STATE_CONFIGURED) && (Instance->Operation != 0)) {
       gBS->RestoreTPL (OldTpl);
       return EFI_ACCESS_DENIED;
     }
 
     CopyMem (&Instance->Config, ConfigData, sizeof (*ConfigData));
-    Instance->State = MTFTP4_STATE_CONFIGED;
+    Instance->State = MTFTP4_STATE_CONFIGURED;
 
     gBS->RestoreTPL (OldTpl);
   }
@@ -1085,7 +1085,7 @@ EfiMtftp4Poll (
 
   Instance = MTFTP4_PROTOCOL_FROM_THIS (This);
 
-  if (Instance->State == MTFTP4_STATE_UNCONFIGED) {
+  if (Instance->State == MTFTP4_STATE_UNCONFIGURED) {
     return EFI_NOT_STARTED;
   } else if (Instance->State == MTFTP4_STATE_DESTROY) {
     return EFI_DEVICE_ERROR;

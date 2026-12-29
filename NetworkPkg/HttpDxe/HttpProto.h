@@ -24,22 +24,21 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
   )
 
 //
-// The state of HTTP protocol. It starts from UNCONFIGED.
+// The state of HTTP protocol. It starts from UNCONFIGURED.
 //
-#define HTTP_STATE_UNCONFIGED      0
-#define HTTP_STATE_HTTP_CONFIGED   1
-#define HTTP_STATE_TCP_CONFIGED    2
-#define HTTP_STATE_TCP_UNCONFIGED  3
-#define HTTP_STATE_TCP_CONNECTED   4
-#define HTTP_STATE_TCP_CLOSED      5
+#define HTTP_STATE_UNCONFIGURED      0
+#define HTTP_STATE_HTTP_CONFIGURED   1
+#define HTTP_STATE_TCP_CONFIGURED    2
+#define HTTP_STATE_TCP_UNCONFIGURED  3
+#define HTTP_STATE_TCP_CONNECTED     4
+#define HTTP_STATE_TCP_CLOSED        5
 
 //
 // TCP configured data.
 //
-#define HTTP_TOS_DEAULT           8
-#define HTTP_TTL_DEAULT           255
+#define HTTP_TOS_DEFAULT          8
+#define HTTP_TTL_DEFAULT          255
 #define HTTP_MAX_SYN_BACK_LOG     5
-#define HTTP_CONNECTION_TIMEOUT   60
 #define HTTP_DATA_RETRIES         12
 #define HTTP_FIN_TIMEOUT          2
 #define HTTP_KEEP_ALIVE_PROBES    6

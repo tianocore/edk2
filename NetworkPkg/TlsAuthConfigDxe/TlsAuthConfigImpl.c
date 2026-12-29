@@ -494,18 +494,18 @@ CleanFileContext (
 
 /**
   Read file content into BufferPtr, the size of the allocate buffer
-  is *FileSize plus AddtionAllocateSize.
+  is *FileSize plus AdditionalAllocateSize.
 
-  @param[in]       FileHandle            The file to be read.
-  @param[in, out]  BufferPtr             Pointers to the pointer of allocated buffer.
-  @param[out]      FileSize              Size of input file
-  @param[in]       AddtionAllocateSize   Addtion size the buffer need to be allocated.
-                                         In case the buffer need to contain others besides the file content.
+  @param[in]       FileHandle              The file to be read.
+  @param[in, out]  BufferPtr               Pointers to the pointer of allocated buffer.
+  @param[out]      FileSize                Size of input file
+  @param[in]       AdditionalAllocateSize  Additional size the buffer need to be allocated.
+                                           In case the buffer need to contain others besides the file content.
 
-  @retval   EFI_SUCCESS                  The file was read into the buffer.
-  @retval   EFI_INVALID_PARAMETER        A parameter was invalid.
-  @retval   EFI_OUT_OF_RESOURCES         A memory allocation failed.
-  @retval   others                       Unexpected error.
+  @retval   EFI_SUCCESS                    The file was read into the buffer.
+  @retval   EFI_INVALID_PARAMETER          A parameter was invalid.
+  @retval   EFI_OUT_OF_RESOURCES           A memory allocation failed.
+  @retval   others                         Unexpected error.
 
 **/
 EFI_STATUS
@@ -513,7 +513,7 @@ ReadFileContent (
   IN      EFI_FILE_HANDLE  FileHandle,
   IN OUT  VOID             **BufferPtr,
   OUT  UINTN               *FileSize,
-  IN      UINTN            AddtionAllocateSize
+  IN      UINTN            AdditionalAllocateSize
   )
 
 {
@@ -546,7 +546,7 @@ ReadFileContent (
     goto ON_EXIT;
   }
 
-  BufferSize = (UINTN)SourceFileSize + AddtionAllocateSize;
+  BufferSize = (UINTN)SourceFileSize + AdditionalAllocateSize;
   Buffer     =  AllocateZeroPool (BufferSize);
   if (Buffer == NULL) {
     return EFI_OUT_OF_RESOURCES;
@@ -614,7 +614,11 @@ ExtractFileNameFromDevicePath (
 
   ASSERT (DevicePath != NULL);
 
-  String      = DevicePathToStr (DevicePath);
+  String = DevicePathToStr (DevicePath);
+  if (String == NULL) {
+    return NULL;
+  }
+
   MatchString = String;
   LastMatch   = String;
   FileName    = NULL;
@@ -1225,9 +1229,18 @@ TlsAuthConfigAccessExtractConfig (
     // followed by "&OFFSET=0&WIDTH=WWWWWWWWWWWWWWWW" followed by a Null-terminator
     //
     ConfigRequestHdr = HiiConstructConfigHdr (&gTlsAuthConfigGuid, mTlsAuthConfigStorageName, Private->DriverHandle);
-    Size             = (StrLen (ConfigRequestHdr) + 32 + 1) * sizeof (CHAR16);
-    ConfigRequest    = AllocateZeroPool (Size);
-    ASSERT (ConfigRequest != NULL);
+    if (ConfigRequestHdr == NULL) {
+      return EFI_OUT_OF_RESOURCES;
+    }
+
+    Size          = (StrLen (ConfigRequestHdr) + 32 + 1) * sizeof (CHAR16);
+    ConfigRequest = AllocateZeroPool (Size);
+    if (ConfigRequest == NULL) {
+      ASSERT (ConfigRequest != NULL);
+      FreePool (ConfigRequestHdr);
+      return EFI_OUT_OF_RESOURCES;
+    }
+
     AllocatedRequest = TRUE;
     UnicodeSPrint (ConfigRequest, Size, L"%s&OFFSET=0&WIDTH=%016LX", ConfigRequestHdr, (UINT64)BufferSize);
     FreePool (ConfigRequestHdr);
@@ -1500,13 +1513,13 @@ TlsAuthConfigAccessCallback (
           &gEfiTlsCaCertificateGuid,
           LABEL_CA_DELETE,
           TLS_AUTH_CONFIG_FORMID5_FORM,
-          OPTION_DEL_CA_ESTION_ID
+          OPTION_DEL_CA_SECTION_ID
           );
         break;
 
       default:
-        if ((QuestionId >= OPTION_DEL_CA_ESTION_ID) &&
-            (QuestionId < (OPTION_DEL_CA_ESTION_ID + OPTION_CONFIG_RANGE)))
+        if ((QuestionId >= OPTION_DEL_CA_SECTION_ID) &&
+            (QuestionId < (OPTION_DEL_CA_SECTION_ID + OPTION_CONFIG_RANGE)))
         {
           DeleteCert (
             Private,
@@ -1514,8 +1527,8 @@ TlsAuthConfigAccessCallback (
             &gEfiTlsCaCertificateGuid,
             LABEL_CA_DELETE,
             TLS_AUTH_CONFIG_FORMID5_FORM,
-            OPTION_DEL_CA_ESTION_ID,
-            QuestionId - OPTION_DEL_CA_ESTION_ID
+            OPTION_DEL_CA_SECTION_ID,
+            QuestionId - OPTION_DEL_CA_SECTION_ID
             );
         }
 

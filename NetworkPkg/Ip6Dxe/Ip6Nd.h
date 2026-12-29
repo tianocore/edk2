@@ -45,7 +45,7 @@ enum {
 
   IP6_ND_LENGTH           = 24,
   IP6_RA_LENGTH           = 16,
-  IP6_REDITECT_LENGTH     = 40,
+  IP6_REDIRECT_LENGTH     = 40,
   IP6_DAD_ENTRY_SIGNATURE = SIGNATURE_32 ('I', 'P', 'D', 'E')
 };
 

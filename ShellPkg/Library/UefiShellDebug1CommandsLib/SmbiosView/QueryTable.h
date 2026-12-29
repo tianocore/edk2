@@ -463,6 +463,18 @@ DisplayOnboardDeviceTypes (
   );
 
 /**
+  Display Onboard Devices Extended Information (Type 41) types.
+
+  @param[in] Type       The key of the structure.
+  @param[in] Option     The optional information.
+**/
+VOID
+DisplayOnboardDeviceExtendedTypes (
+  IN UINT8  Type,
+  IN UINT8  Option
+  );
+
+/**
   Display System Event Log (Type 15) types.
 
   @param[in] Type       The key of the structure.

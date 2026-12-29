@@ -216,6 +216,8 @@ TestVerifyHash (
 
   UT_ASSERT_MEM_EQUAL (Digest, HashTestContext->Digest, HashTestContext->DigestSize);
 
+  FreePool (HashCopyContext);
+
   return UNIT_TEST_PASSED;
 }
 

@@ -521,7 +521,6 @@ UnitTestInstallProtocolInterfaceNotify (
   PROTOCOL_ENTRY      *ProtEntry;
   IHANDLE             *Handle;
   EFI_STATUS          Status;
-  VOID                *ExistingInterface;
 
   //
   // returns EFI_INVALID_PARAMETER if InterfaceType is invalid.
@@ -545,7 +544,14 @@ UnitTestInstallProtocolInterfaceNotify (
   Handle = NULL;
 
   if (*UserHandle != NULL) {
-    Status = UnitTestHandleProtocol (*UserHandle, Protocol, (VOID **)&ExistingInterface);
+    Status = UnitTestOpenProtocol (
+               *UserHandle,
+               Protocol,
+               NULL,
+               gImageHandle,
+               NULL,
+               EFI_OPEN_PROTOCOL_TEST_PROTOCOL
+               );
     if (!EFI_ERROR (Status)) {
       return EFI_INVALID_PARAMETER;
     }

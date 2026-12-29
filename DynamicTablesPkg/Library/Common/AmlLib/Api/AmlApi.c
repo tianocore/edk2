@@ -2,6 +2,7 @@
   AML Api.
 
   Copyright (c) 2020 - 2021, Arm Limited. All rights reserved.<BR>
+  Copyright (c) 2026, Google LLC. All rights reserved.<BR>
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
@@ -20,6 +21,7 @@
 #include <AmlInclude.h>
 #include <Api/AmlApiHelper.h>
 #include <String/AmlString.h>
+#include <Utils/AmlUtility.h>
 
 /** Update the name of a DeviceOp object node.
 
@@ -96,6 +98,61 @@ AmlDeviceOpUpdateName (
 
 exit_handler:
   FreePool (NewAmlNameString);
+  return Status;
+}
+
+/** Get an integer value defined by a NameOp object node.
+
+  The NameOpNode must contain an integer (Byte/Word/DWord/QWord/Zero/One).
+  AML_ONES_OP is not supported.
+
+  @param  [in]  NameOpNode   NameOp object node.
+                             Must have an OpCode=AML_NAME_OP, SubOpCode=0.
+                             NameOp object nodes are defined in ASL
+                             using the "Name ()" function.
+  @param  [out] OutInt       Pointer holding the integer value.
+
+  @retval EFI_SUCCESS             The function completed successfully.
+  @retval EFI_INVALID_PARAMETER   Invalid parameter.
+**/
+EFI_STATUS
+EFIAPI
+AmlNameOpGetInteger (
+  IN  AML_OBJECT_NODE_HANDLE  NameOpNode,
+  OUT UINT64                  *OutInt
+  )
+{
+  EFI_STATUS              Status;
+  AML_OBJECT_NODE_HANDLE  IntegerOpNode;
+
+  if ((NameOpNode == NULL)                                             ||
+      (AmlGetNodeType ((AML_NODE_HANDLE)NameOpNode) != EAmlNodeObject) ||
+      (!AmlNodeHasOpCode (NameOpNode, AML_NAME_OP, 0))                 ||
+      (OutInt == NULL))
+  {
+    ASSERT (0);
+    return EFI_INVALID_PARAMETER;
+  }
+
+  // Get the Integer object node defined by the "Name ()" function:
+  // it must have an Integer OpCode (Byte/Word/DWord/QWord).
+  // It is the 2nd fixed argument (i.e. index 1) of the NameOp node.
+  // This can also be a ZeroOp or OneOp node.
+  IntegerOpNode = (AML_OBJECT_NODE_HANDLE)AmlGetFixedArgument (
+                                            NameOpNode,
+                                            EAmlParseIndexTerm1
+                                            );
+  if ((IntegerOpNode == NULL)  ||
+      (AmlGetNodeType ((AML_NODE_HANDLE)IntegerOpNode) != EAmlNodeObject))
+  {
+    ASSERT (0);
+    return EFI_INVALID_PARAMETER;
+  }
+
+  // Get the Integer value.
+  Status = AmlNodeGetIntegerValue (IntegerOpNode, OutInt);
+  ASSERT_EFI_ERROR (Status);
+
   return Status;
 }
 

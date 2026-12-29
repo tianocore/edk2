@@ -253,7 +253,7 @@ class CommitMessageCheck:
         for sigtype in self.sig_types:
             sigs = self.find_signatures(sigtype)
 
-    cve_re = re.compile('CVE-[0-9]{4}-[0-9]{5}[^0-9]')
+    cve_re = re.compile(r'CVE-\d{4}-\d{4,}(?!\d)')
 
     def check_overall_format(self):
         lines = self.msg.splitlines()

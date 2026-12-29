@@ -935,6 +935,8 @@ CreateAmlProcessorContainer (
   ASSERT (ProcHierarchyNodeInfo != NULL);
   ASSERT (ProcContainerNodePtr != NULL);
 
+  *ProcContainerNodePtr = NULL;
+
   Status = WriteAslName ('C', ProcContainerName, AslNameProcContainer);
   if (EFI_ERROR (Status)) {
     ASSERT (0);
@@ -1297,7 +1299,7 @@ CreateTopologyFromProcHierarchy (
              CM_NULL_TOKEN,
              ScopeNode,
              FALSE,
-             CheckAcpiTablePresent (CfgMgrProtocol, EStdAcpiTableIdPptt)
+             CheckAcpiTablePresent (CfgMgrProtocol, EStdAcpiTableIdPptt, NULL)
              );
   if (EFI_ERROR (Status)) {
     ASSERT (0);

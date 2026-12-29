@@ -867,7 +867,10 @@ AmlCodeGenBuffer (
       goto error_handler;
     }
 
-    Status = AmlVarListAddTail (
+    // AmlVarListAddTail() increments the PkgLen and BufferSize value.
+    // Use AmlVarListAddTailInternal() to avoid updating the length a
+    // second time.
+    Status = AmlVarListAddTailInternal (
                (AML_NODE_HEADER *)BufferNode,
                (AML_NODE_HEADER *)DataNode
                );

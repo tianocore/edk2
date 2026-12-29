@@ -86,6 +86,9 @@ VerifyBlob (
   } else if (Config->HashAlgorithm == ARM_CCA_RSI_HASH_SHA_512) {
     Sha512HashAll (Buf, BufSize, Hash);
     HashLen = SHA512_DIGEST_SIZE;
+  } else if (Config->HashAlgorithm == ARM_CCA_RSI_HASH_SHA_384) {
+    Sha384HashAll (Buf, BufSize, Hash);
+    HashLen = SHA384_DIGEST_SIZE;
   } else {
     Status = EFI_INVALID_PARAMETER;
     goto ErrorHandler;

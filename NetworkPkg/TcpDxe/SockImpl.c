@@ -110,7 +110,11 @@ SockTcpDataToRcv (
   // Get the first socket receive buffer
   //
   RcvBufEntry = SockBufFirst (SockBuffer);
-  ASSERT (RcvBufEntry != NULL);
+  if (RcvBufEntry == NULL) {
+    ASSERT (RcvBufEntry != NULL);
+    *IsUrg = FALSE;
+    return 0;
+  }
 
   TcpRsvData = (TCP_RSV_DATA *)RcvBufEntry->ProtoData;
 
@@ -548,12 +552,13 @@ SockWakeRcvToken (
     RcvToken       = (SOCK_IO_TOKEN *)SockToken->Token;
     TokenRcvdBytes = SockProcessRcvToken (Sock, RcvToken);
 
+    RemoveEntryList (&(SockToken->TokenList));
+    FreePool (SockToken);
+
     if (0 == TokenRcvdBytes) {
       return;
     }
 
-    RemoveEntryList (&(SockToken->TokenList));
-    FreePool (SockToken);
     RcvdBytes -= TokenRcvdBytes;
   }
 }

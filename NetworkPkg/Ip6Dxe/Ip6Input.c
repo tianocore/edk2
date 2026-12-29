@@ -304,7 +304,7 @@ Ip6Reassemble (
 
   //
   // Update the assemble info: increase the current length. If it is
-  // the frist fragment, update the packet's IP head and per packet
+  // the first fragment, update the packet's IP head and per packet
   // info. If it is the last fragment, update the total length.
   //
   Assemble->CurLen += This->Length;
@@ -316,7 +316,7 @@ Ip6Reassemble (
     // to valid memory area.
     //
     if ((Assemble->Head != NULL) || (Assemble->Packet != NULL)) {
-      goto Error;
+      goto DropAssemble;
     }
 
     //
@@ -324,14 +324,19 @@ Ip6Reassemble (
     //
     Duplicate = NetbufDuplicate (Packet, NULL, sizeof (EFI_IP6_HEADER));
     if (Duplicate == NULL) {
-      goto Error;
+      goto DropAssemble;
     }
 
     //
     // Revert IP head to network order.
     //
     DupHead = NetbufGetByte (Duplicate, 0, NULL);
-    ASSERT (DupHead != NULL);
+    if (DupHead == NULL) {
+      ASSERT (DupHead != NULL);
+      NetbufFree (Duplicate);
+      goto DropAssemble;
+    }
+
     Duplicate->Ip.Ip6 = Ip6NtohHead ((EFI_IP6_HEADER *)DupHead);
     Assemble->Packet  = Duplicate;
 
@@ -352,7 +357,7 @@ Ip6Reassemble (
                      0
                      );
       if (NextHeader == NULL) {
-        goto Error;
+        goto DropAssemble;
       }
 
       *NextHeader = This->NextHeader;
@@ -387,7 +392,7 @@ Ip6Reassemble (
     Fragment = NET_LIST_USER_STRUCT (ListHead->BackLink, NET_BUF, List);
     if (IP6_GET_CLIP_INFO (Fragment)->End != (INTN)Assemble->TotalLen) {
       Ip6FreeAssembleEntry (Assemble);
-      goto Error;
+      return NULL;
     }
 
     Fragment = NET_LIST_HEAD (ListHead, NET_BUF, List);
@@ -399,11 +404,15 @@ Ip6Reassemble (
     // the Fragment Header is excluded.
     //
     TmpPacket = NetbufGetFragment (Fragment, 0, This->HeadLen, 0);
-    ASSERT (TmpPacket != NULL);
+    if (TmpPacket == NULL) {
+      ASSERT (TmpPacket != NULL);
+      Ip6FreeAssembleEntry (Assemble);
+      return NULL;
+    }
 
     NET_LIST_FOR_EACH (Cur, ListHead) {
       //
-      // Trim off the unfragment part plus the fragment header from all fragments.
+      // Trim off the unfragmentable part plus the fragment header from all fragments.
       //
       Fragment = NET_LIST_USER_STRUCT (Cur, NET_BUF, List);
       NetbufTrim (Fragment, This->HeadLen + sizeof (IP6_FRAGMENT_HEADER), TRUE);
@@ -424,7 +433,7 @@ Ip6Reassemble (
 
     if (NewPacket == NULL) {
       Ip6FreeAssembleEntry (Assemble);
-      goto Error;
+      return NULL;
     }
 
     NewPacket->Ip.Ip6 = Assemble->Head;
@@ -434,6 +443,14 @@ Ip6Reassemble (
     return NewPacket;
   }
 
+  return NULL;
+
+DropAssemble:
+  //
+  // Fragment insertion may have changed other fragments and assembly counters.
+  //
+  RemoveEntryList (&Assemble->Link);
+  Ip6FreeAssembleEntry (Assemble);
   return NULL;
 
 Error:
@@ -1120,7 +1137,7 @@ Ip6CreateAssembleTable (
 {
   UINT32  Index;
 
-  for (Index = 0; Index < IP6_ASSEMLE_HASH_SIZE; Index++) {
+  for (Index = 0; Index < IP6_ASSEMBLE_HASH_SIZE; Index++) {
     InitializeListHead (&Table->Bucket[Index]);
   }
 }
@@ -1142,7 +1159,7 @@ Ip6CleanAssembleTable (
   IP6_ASSEMBLE_ENTRY  *Assemble;
   UINT32              Index;
 
-  for (Index = 0; Index < IP6_ASSEMLE_HASH_SIZE; Index++) {
+  for (Index = 0; Index < IP6_ASSEMBLE_HASH_SIZE; Index++) {
     NET_LIST_FOR_EACH_SAFE (Entry, Next, &Table->Bucket[Index]) {
       Assemble = NET_LIST_USER_STRUCT (Entry, IP6_ASSEMBLE_ENTRY, Link);
 
@@ -1277,6 +1294,7 @@ Ip6InstanceFrameAcceptable (
   UINT8                *ExtHdrs;
   UINT16               ErrMsgPayloadLen;
   UINT8                *ErrMsgPayload;
+  BOOLEAN              Valid;
 
   Config = &IpInstance->ConfigData;
   Proto  = NULL;
@@ -1284,7 +1302,7 @@ Ip6InstanceFrameAcceptable (
   //
   // Dirty trick for the Tiano UEFI network stack implementation. If
   // ReceiveTimeout == -1, the receive of the packet for this instance
-  // is disabled. The UEFI spec don't have such captibility. We add
+  // is disabled. The UEFI spec don't have such capability. We add
   // this to improve the performance because IP will make a copy of
   // the received packet for each accepting instance. Some IP instances
   // used by UDP/TCP only send packets, they don't wants to receive.
@@ -1302,19 +1320,19 @@ Ip6InstanceFrameAcceptable (
   //
   ExtHdrs = NetbufGetByte (Packet, 0, NULL);
 
-  if (!Ip6IsExtsValid (
-         IpInstance->Service,
-         Packet,
-         &Head->NextHeader,
-         ExtHdrs,
-         (UINT32)Head->PayloadLength,
-         TRUE,
-         NULL,
-         &Proto,
-         NULL,
-         NULL,
-         NULL
-         ))
+  if (((ExtHdrs == NULL) && (Head->PayloadLength != 0)) || !Ip6IsExtsValid (
+                                                              IpInstance->Service,
+                                                              Packet,
+                                                              &Head->NextHeader,
+                                                              ExtHdrs,
+                                                              (UINT32)Head->PayloadLength,
+                                                              TRUE,
+                                                              NULL,
+                                                              &Proto,
+                                                              NULL,
+                                                              NULL,
+                                                              NULL
+                                                              ))
   {
     return FALSE;
   }
@@ -1324,7 +1342,9 @@ Ip6InstanceFrameAcceptable (
   // invoked by its packet, like UDP.
   //
   if ((*Proto == IP6_ICMP) && (!Config->AcceptAnyProtocol) && (*Proto != Config->DefaultProtocol)) {
-    NetbufCopy (Packet, 0, sizeof (Icmp), (UINT8 *)&Icmp);
+    if (NetbufCopy (Packet, 0, sizeof (Icmp), (UINT8 *)&Icmp) != sizeof (Icmp)) {
+      return FALSE;
+    }
 
     if (Icmp.Head.Type <= ICMP_V6_ERROR_MAX) {
       if (!Config->AcceptIcmpErrors) {
@@ -1334,23 +1354,41 @@ Ip6InstanceFrameAcceptable (
       //
       // Get the protocol of the invoking packet of ICMPv6 error packet.
       //
-      ErrMsgPayloadLen = NTOHS (Icmp.IpHead.PayloadLength);
-      ErrMsgPayload    = NetbufGetByte (Packet, sizeof (Icmp), NULL);
+      ErrMsgPayloadLen = (UINT16)MIN (NTOHS (Icmp.IpHead.PayloadLength), Packet->TotalSize - sizeof (Icmp));
+      ErrMsgPayload    = NULL;
+      if (ErrMsgPayloadLen != 0) {
+        ErrMsgPayload = AllocatePool (ErrMsgPayloadLen);
+        if (ErrMsgPayload == NULL) {
+          DEBUG ((DEBUG_ERROR, "Ip6InstanceFrameAcceptable: Failed to allocate the quoted payload.\n"));
+          return FALSE;
+        }
 
-      if (!Ip6IsExtsValid (
-             NULL,
-             NULL,
-             &Icmp.IpHead.NextHeader,
-             ErrMsgPayload,
-             ErrMsgPayloadLen,
-             TRUE,
-             NULL,
-             &Proto,
-             NULL,
-             NULL,
-             NULL
-             ))
-      {
+        NetbufCopy (Packet, sizeof (Icmp), ErrMsgPayloadLen, ErrMsgPayload);
+      }
+
+      Valid = Ip6IsExtsValid (
+                NULL,
+                NULL,
+                &Icmp.IpHead.NextHeader,
+                ErrMsgPayload,
+                ErrMsgPayloadLen,
+                TRUE,
+                NULL,
+                &Proto,
+                NULL,
+                NULL,
+                NULL
+                );
+      if (Valid) {
+        Icmp.IpHead.NextHeader = *Proto;
+        Proto                  = &Icmp.IpHead.NextHeader;
+      }
+
+      if (ErrMsgPayload != NULL) {
+        FreePool (ErrMsgPayload);
+      }
+
+      if (!Valid) {
         return FALSE;
       }
     }
@@ -1408,7 +1446,7 @@ Ip6InstanceFrameAcceptable (
 
 **/
 EFI_STATUS
-Ip6InstanceEnquePacket (
+Ip6InstanceEnqueuePacket (
   IN IP6_PROTOCOL    *IpInstance,
   IN EFI_IP6_HEADER  *Head,
   IN NET_BUF         *Packet
@@ -1420,7 +1458,7 @@ Ip6InstanceEnquePacket (
   //
   // Check whether the packet is acceptable to this instance.
   //
-  if (IpInstance->State != IP6_STATE_CONFIGED) {
+  if (IpInstance->State != IP6_STATE_CONFIGURED) {
     return EFI_NOT_STARTED;
   }
 
@@ -1506,7 +1544,12 @@ Ip6InstanceDeliverPacket (
       // may be not continuous before the data.
       //
       Head = NetbufAllocSpace (Dup, sizeof (EFI_IP6_HEADER), NET_BUF_HEAD);
-      ASSERT (Head != NULL);
+      if (Head == NULL) {
+        ASSERT (Head != NULL);
+        NetbufFree (Dup);
+        return EFI_OUT_OF_RESOURCES;
+      }
+
       Dup->Ip.Ip6 = (EFI_IP6_HEADER *)Head;
 
       CopyMem (Head, Packet->Ip.Ip6, sizeof (EFI_IP6_HEADER));
@@ -1556,7 +1599,7 @@ Ip6InstanceDeliverPacket (
 
 **/
 INTN
-Ip6InterfaceEnquePacket (
+Ip6InterfaceEnqueuePacket (
   IN IP6_SERVICE     *IpSb,
   IN EFI_IP6_HEADER  *Head,
   IN NET_BUF         *Packet,
@@ -1598,7 +1641,7 @@ Ip6InterfaceEnquePacket (
     IpInstance = NET_LIST_USER_STRUCT (Entry, IP6_PROTOCOL, AddrLink);
     NET_CHECK_SIGNATURE (IpInstance, IP6_PROTOCOL_SIGNATURE);
 
-    if (Ip6InstanceEnquePacket (IpInstance, Head, Packet) == EFI_SUCCESS) {
+    if (Ip6InstanceEnqueuePacket (IpInstance, Head, Packet) == EFI_SUCCESS) {
       Enqueued++;
     }
   }
@@ -1668,7 +1711,7 @@ Ip6Demultiplex (
     IpIf = NET_LIST_USER_STRUCT (Entry, IP6_INTERFACE, Link);
 
     if (IpIf->Configured) {
-      Enqueued += Ip6InterfaceEnquePacket (IpSb, Head, Packet, IpIf);
+      Enqueued += Ip6InterfaceEnqueuePacket (IpSb, Head, Packet, IpIf);
     }
   }
 
@@ -1753,7 +1796,7 @@ Ip6PacketTimerTicking (
   // First, time out the fragments. The packet's life is counting down
   // once the first-arriving fragment of that packet was received.
   //
-  for (Index = 0; Index < IP6_ASSEMLE_HASH_SIZE; Index++) {
+  for (Index = 0; Index < IP6_ASSEMBLE_HASH_SIZE; Index++) {
     NET_LIST_FOR_EACH_SAFE (Entry, Next, &(IpSb->Assemble.Bucket[Index])) {
       Assemble = NET_LIST_USER_STRUCT (Entry, IP6_ASSEMBLE_ENTRY, Link);
 

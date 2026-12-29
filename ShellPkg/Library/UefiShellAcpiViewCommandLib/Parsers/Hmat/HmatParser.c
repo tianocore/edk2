@@ -359,7 +359,7 @@ DumpSllbi (
     return;
   }
 
-  StrCpyS (Buffer, sizeof (Buffer), SllbiNames[*SllbiDataType]);
+  StrCpyS (Buffer, ARRAY_SIZE (Buffer), SllbiNames[*SllbiDataType]);
 
   // Adjust base name depending on Memory Hierarchy in this Structure
   switch (SllbiFlags->MemoryHierarchy) {

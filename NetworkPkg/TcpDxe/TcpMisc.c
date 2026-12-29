@@ -890,7 +890,10 @@ TcpFormatNetbuf (
 
   Seg  = TCPSEG_NETBUF (Nbuf);
   Head = (TCP_HEAD *)NetbufGetByte (Nbuf, 0, NULL);
-  ASSERT (Head != NULL);
+  if (Head == NULL) {
+    ASSERT (Head != NULL);
+    return NULL;
+  }
 
   Nbuf->Tcp = Head;
 
@@ -1132,7 +1135,7 @@ TcpResetConnection (
   )
 {
   NET_BUF   *Nbuf;
-  TCP_HEAD  *Nhead;
+  TCP_HEAD  *NewHeader;
 
   Nbuf = NetbufAlloc (TCP_MAX_HEAD);
 
@@ -1140,27 +1143,31 @@ TcpResetConnection (
     return;
   }
 
-  Nhead = (TCP_HEAD *)NetbufAllocSpace (
-                        Nbuf,
-                        sizeof (TCP_HEAD),
-                        NET_BUF_TAIL
-                        );
+  NewHeader = (TCP_HEAD *)NetbufAllocSpace (
+                            Nbuf,
+                            sizeof (TCP_HEAD),
+                            NET_BUF_TAIL
+                            );
 
-  ASSERT (Nhead != NULL);
+  if (NewHeader == NULL) {
+    ASSERT (NewHeader != NULL);
+    NetbufFree (Nbuf);
+    return;
+  }
 
-  Nbuf->Tcp = Nhead;
+  Nbuf->Tcp = NewHeader;
 
-  Nhead->Flag     = TCP_FLG_RST;
-  Nhead->Seq      = HTONL (Tcb->SndNxt);
-  Nhead->Ack      = HTONL (Tcb->RcvNxt);
-  Nhead->SrcPort  = Tcb->LocalEnd.Port;
-  Nhead->DstPort  = Tcb->RemoteEnd.Port;
-  Nhead->HeadLen  = (UINT8)(sizeof (TCP_HEAD) >> 2);
-  Nhead->Res      = 0;
-  Nhead->Wnd      = HTONS (0xFFFF);
-  Nhead->Checksum = 0;
-  Nhead->Urg      = 0;
-  Nhead->Checksum = TcpChecksum (Nbuf, Tcb->HeadSum);
+  NewHeader->Flag     = TCP_FLG_RST;
+  NewHeader->Seq      = HTONL (Tcb->SndNxt);
+  NewHeader->Ack      = HTONL (Tcb->RcvNxt);
+  NewHeader->SrcPort  = Tcb->LocalEnd.Port;
+  NewHeader->DstPort  = Tcb->RemoteEnd.Port;
+  NewHeader->HeadLen  = (UINT8)(sizeof (TCP_HEAD) >> 2);
+  NewHeader->Res      = 0;
+  NewHeader->Wnd      = HTONS (0xFFFF);
+  NewHeader->Checksum = 0;
+  NewHeader->Urg      = 0;
+  NewHeader->Checksum = TcpChecksum (Nbuf, Tcb->HeadSum);
 
   TcpSendIpPacket (Tcb, Nbuf, &Tcb->LocalEnd.Ip, &Tcb->RemoteEnd.Ip, Tcb->Sk->IpVersion);
 

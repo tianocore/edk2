@@ -22,11 +22,6 @@ UINT8  mInterestedDhcp4Tags[PXEBC_DHCP4_TAG_INDEX_MAX] = {
   DHCP4_TAG_BOOTFILE
 };
 
-//
-// There are 4 times retries with the value of 4, 8, 16 and 32, refers to PXE2.1 spec.
-//
-UINT32  mPxeDhcpTimeout[4] = { 4, 8, 16, 32 };
-
 /**
   Parse a certain dhcp4 option by OptTag in Buffer, and return with start pointer.
 
@@ -849,7 +844,7 @@ PxeBcCacheDhcp4Offer (
       //
       // It's a proxy offer without yiaddr, including PXE10, WFM11a or BINL offer.
       //
-      Private->IsProxyRecved = TRUE;
+      Private->IsProxyReceived = TRUE;
 
       if (OfferType == PxeOfferTypeProxyBinl) {
         //
@@ -979,7 +974,7 @@ PxeBcSelectDhcp4Offer (
         continue;
       }
 
-      if (!Private->IsProxyRecved &&
+      if (!Private->IsProxyReceived &&
           (Private->OfferBuffer[Index].Dhcp4.OfferType == PxeOfferTypeDhcpOnly) &&
           (Private->OfferBuffer[Index].Dhcp4.OptList[PXEBC_DHCP4_TAG_INDEX_BOOTFILE] == NULL))
       {
@@ -1006,7 +1001,7 @@ PxeBcSelectDhcp4Offer (
   @retval     EFI_SUCCESS           Handled the DHCPv4 offer packet successfully.
   @retval     EFI_NO_RESPONSE       No response to the following request packet.
   @retval     EFI_NOT_FOUND         No boot filename received.
-  @retval     EFI_BUFFER_TOO_SMALL  Can't cache the offer pacet.
+  @retval     EFI_BUFFER_TOO_SMALL  Can't cache the offer packet.
 
 **/
 EFI_STATUS
@@ -1040,7 +1035,7 @@ PxeBcHandleDhcp4Offer (
       Status = EFI_NO_RESPONSE;
     }
   } else if (Cache4->OfferType == PxeOfferTypeDhcpOnly) {
-    if (Private->IsProxyRecved) {
+    if (Private->IsProxyReceived) {
       //
       // DhcpOnly offer is selected, so need try to request bootfile name.
       //
@@ -1501,7 +1496,7 @@ PxeBcDhcp4Discover (
   //
   // Send out the request packet to discover the bootfile.
   //
-  for (TryIndex = 1; TryIndex <= PXEBC_BOOT_REQUEST_RETRIES; TryIndex++) {
+  for (TryIndex = 1; (TryIndex <= PXEBC_BOOT_REQUEST_RETRIES) && !Private->Ip4Disconnected; TryIndex++) {
     Token.TimeoutValue                 = (UINT16)(PXEBC_BOOT_REQUEST_TIMEOUT * TryIndex);
     Token.Packet->Dhcp4.Header.Seconds = (UINT16)(PXEBC_BOOT_REQUEST_TIMEOUT * (TryIndex - 1));
 
@@ -1509,6 +1504,11 @@ PxeBcDhcp4Discover (
     if (Token.Status != EFI_TIMEOUT) {
       break;
     }
+  }
+
+  if (Private->Ip4Disconnected) {
+    Status = EFI_DEVICE_ERROR;
+    goto ON_EXIT;
   }
 
   if (TryIndex > PXEBC_BOOT_REQUEST_RETRIES) {
@@ -1664,10 +1664,35 @@ PxeBcDhcp4Dora (
   EFI_DHCP4_PACKET_OPTION  *OptList[PXEBC_DHCP4_OPTION_MAX_NUM];
   UINT8                    Buffer[PXEBC_DHCP4_OPTION_MAX_SIZE];
   UINT32                   OptCount;
+  UINT32                   DiscoverTryCount;
+  UINT32                   *DiscoverTimeout;
   EFI_STATUS               Status;
 
   ASSERT (Dhcp4 != NULL);
   PxeMode = Private->PxeBc.Mode;
+
+  DiscoverTryCount = PcdGet32 (PcdPxeDhcp4DiscoverTryCount);
+  if ((PcdGetSize (PcdPxeDhcp4DiscoverTimeout) % sizeof (UINT32) != 0) ||
+      (DiscoverTryCount == 0) ||
+      (DiscoverTryCount > (PcdGetSize (PcdPxeDhcp4DiscoverTimeout) / sizeof (UINT32))))
+  {
+    DEBUG ((
+      DEBUG_ERROR,
+      "%a: Invalid DHCPv4 Discover PCDs: count=%u, size=%Lu\n",
+      __func__,
+      DiscoverTryCount,
+      (UINT64)PcdGetSize (PcdPxeDhcp4DiscoverTimeout)
+      ));
+    return EFI_INVALID_PARAMETER;
+  }
+
+  DiscoverTimeout = AllocateCopyPool (
+                      DiscoverTryCount * sizeof (UINT32),
+                      PcdGetPtr (PcdPxeDhcp4DiscoverTimeout)
+                      );
+  if (DiscoverTimeout == NULL) {
+    return EFI_OUT_OF_RESOURCES;
+  }
 
   //
   // Build option list for the request packet.
@@ -1682,13 +1707,14 @@ PxeBcDhcp4Dora (
   Config.OptionList       = OptList;
   Config.Dhcp4Callback    = PxeBcDhcp4CallBack;
   Config.CallbackContext  = Private;
-  Config.DiscoverTryCount = PXEBC_DHCP_RETRIES;
-  Config.DiscoverTimeout  = mPxeDhcpTimeout;
+  Config.DiscoverTryCount = DiscoverTryCount;
+  Config.DiscoverTimeout  = DiscoverTimeout;
 
   //
   // Configure the DHCPv4 instance for PXE boot.
   //
   Status = Dhcp4->Configure (Dhcp4, &Config);
+  FreePool (DiscoverTimeout);
   if (EFI_ERROR (Status)) {
     goto ON_EXIT;
   }
@@ -1696,12 +1722,16 @@ PxeBcDhcp4Dora (
   //
   // Initialize the record fields for DHCPv4 offer in private data.
   //
-  Private->IsProxyRecved = FALSE;
-  Private->OfferNum      = 0;
+  Private->IsProxyReceived = FALSE;
+  Private->OfferNum        = 0;
   ZeroMem (Private->OfferCount, sizeof (Private->OfferCount));
   ZeroMem (Private->OfferIndex, sizeof (Private->OfferIndex));
 
   Status = Dhcp4->Start (Dhcp4, NULL);
+  if (Private->Ip4Disconnected) {
+    return EFI_DEVICE_ERROR;
+  }
+
   if (EFI_ERROR (Status)) {
     if (Status == EFI_ICMP_ERROR) {
       PxeMode->IcmpErrorReceived = TRUE;
@@ -1746,13 +1776,19 @@ PxeBcDhcp4Dora (
   AsciiPrint ("\n");
 
 ON_EXIT:
-  if (EFI_ERROR (Status)) {
-    Dhcp4->Stop (Dhcp4);
-    Dhcp4->Configure (Dhcp4, NULL);
+  if (Private->Ip4Disconnected) {
+    Status = EFI_DEVICE_ERROR;
   } else {
-    ZeroMem (&Config, sizeof (EFI_DHCP4_CONFIG_DATA));
-    Dhcp4->Configure (Dhcp4, &Config);
-    Private->IsAddressOk = TRUE;
+    if (EFI_ERROR (Status)) {
+      Dhcp4->Stop (Dhcp4);
+      if (!Private->Ip4Disconnected) {
+        Dhcp4->Configure (Dhcp4, NULL);
+      }
+    } else {
+      ZeroMem (&Config, sizeof (EFI_DHCP4_CONFIG_DATA));
+      Dhcp4->Configure (Dhcp4, &Config);
+      Private->IsAddressOk = TRUE;
+    }
   }
 
   return Status;

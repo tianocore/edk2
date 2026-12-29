@@ -414,7 +414,7 @@ Udp4CheckTimeout (
 
     NET_LIST_FOR_EACH_SAFE (WrapEntry, NextEntry, &Instance->RcvdDgramQue) {
       //
-      // Iterate all the rxdatas belonging to this udp instance.
+      // Iterate all receive-data entries belonging to this UDP instance.
       //
       Wrap = NET_LIST_USER_STRUCT (WrapEntry, UDP4_RXDATA_WRAP, Link);
 
@@ -1161,7 +1161,7 @@ Udp4CancelTokens (
 }
 
 /**
-  This function removes all the Wrap datas in the RcvdDgramQue.
+  This function removes all the wrap entries in the RcvdDgramQue.
 
   @param[in]  Instance           Pointer to the udp instance context data.
 
@@ -1599,7 +1599,11 @@ Udp4Demultiplex (
   // Get the datagram header from the packet buffer.
   //
   Udp4Header = (EFI_UDP_HEADER *)NetbufGetByte (Packet, 0, NULL);
-  ASSERT (Udp4Header != NULL);
+  if (Udp4Header == NULL) {
+    ASSERT (Udp4Header != NULL);
+    NetbufFree (Packet);
+    return;
+  }
 
   if (Udp4Header->Checksum != 0) {
     //
@@ -1714,7 +1718,11 @@ Udp4SendPortUnreach (
   // Allocate space for the IP4_ICMP_ERROR_HEAD.
   //
   IcmpErrHdr = (IP4_ICMP_ERROR_HEAD *)NetbufAllocSpace (Packet, Len, FALSE);
-  ASSERT (IcmpErrHdr != NULL);
+  if (IcmpErrHdr == NULL) {
+    ASSERT (IcmpErrHdr != NULL);
+    NetbufFree (Packet);
+    return;
+  }
 
   //
   // Set the required fields for the icmp port unreachable message.
@@ -1725,7 +1733,7 @@ Udp4SendPortUnreach (
   IcmpErrHdr->Fourth        = 0;
 
   //
-  // Copy the IP header of the datagram tragged the error.
+  // Copy the IP header of the datagram that triggered the error.
   //
   CopyMem (&IcmpErrHdr->IpHead, IpHdr, EFI_IP4_HEADER_LEN (IpHdr));
 
@@ -1789,7 +1797,11 @@ Udp4IcmpHandler (
   }
 
   Udp4Header = (EFI_UDP_HEADER *)NetbufGetByte (Packet, 0, NULL);
-  ASSERT (Udp4Header != NULL);
+  if (Udp4Header == NULL) {
+    ASSERT (Udp4Header != NULL);
+    NetbufFree (Packet);
+    return;
+  }
 
   CopyMem (&Udp4Session.SourceAddress, &NetSession->Source, sizeof (EFI_IPv4_ADDRESS));
   CopyMem (&Udp4Session.DestinationAddress, &NetSession->Dest, sizeof (EFI_IPv4_ADDRESS));

@@ -228,6 +228,8 @@ TestVerifyHmac (
   UT_ASSERT_MEM_EQUAL (Digest, DigestCopy, HmacTestContext->DigestSize);
   UT_ASSERT_MEM_EQUAL (Digest, DigestByAll, HmacTestContext->DigestSize);
 
+  HmacTestContext->HmacFree (HmacCopyContext);
+
   return UNIT_TEST_PASSED;
 }
 

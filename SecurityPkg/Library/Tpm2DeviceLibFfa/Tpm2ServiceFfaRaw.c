@@ -21,6 +21,7 @@
 #include <Library/BaseLib.h>
 #include <Library/BaseMemoryLib.h>
 #include <Library/DebugLib.h>
+#include <Library/MemoryAllocationLib.h>
 #include <Library/Tpm2DeviceLib.h>
 #include <Library/ArmFfaLib.h>
 
@@ -98,26 +99,42 @@ FfaTpm2GetServicePartitionId (
   OUT UINT16  *PartitionId
   )
 {
-  EFI_STATUS              Status;
-  EFI_FFA_PART_INFO_DESC  TpmPartInfo;
+  EFI_STATUS                        Status;
+  EFI_FFA_PART_INFO_DESC_1_3_BETA0  TpmPartInfo1p3;
+  EFI_FFA_PART_INFO_DESC            *TpmPartInfo;
+  UINT32                            TpmPartInfoSize;
 
   if (PartitionId == NULL) {
     return EFI_INVALID_PARAMETER;
   }
 
-  Status = ArmFfaLibGetPartitionInfo (&gTpm2ServiceFfaGuid, &TpmPartInfo);
-  if (EFI_ERROR (Status)) {
-    DEBUG ((DEBUG_ERROR, "Failed to get Tpm2 partition info. Status: %r\n", Status));
+  *PartitionId    = TPM2_FFA_PARTITION_ID_INVALID;
+  TpmPartInfoSize = sizeof (EFI_FFA_PART_INFO_DESC_1_3_BETA0);
+  Status          = ArmFfaLibGetPartitionInfoWithSize (&gTpm2ServiceFfaGuid, (VOID *)&TpmPartInfo1p3, &TpmPartInfoSize);
+  if (Status == EFI_BUFFER_TOO_SMALL) {
+    TpmPartInfoSize = 0;
+    Status          = ArmFfaLibGetAllocatedPartitionInfo (&gTpm2ServiceFfaGuid, (VOID **)&TpmPartInfo, &TpmPartInfoSize);
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+  } else if (EFI_ERROR (Status)) {
     return Status;
+  } else {
+    *PartitionId = TpmPartInfo1p3.PartitionId;
+    return (TpmPartInfo1p3.PartitionId == TPM2_FFA_PARTITION_ID_INVALID) ? EFI_DEVICE_ERROR : EFI_SUCCESS;
   }
 
-  *PartitionId = TpmPartInfo.PartitionId;
-  if (TpmPartInfo.PartitionId == TPM2_FFA_PARTITION_ID_INVALID) {
+  // Got here means the ArmFfaLibGetAllocatedPartitionInfo was engaged and succeeded.
+  *PartitionId = TpmPartInfo->PartitionId;
+  if (TpmPartInfo->PartitionId == TPM2_FFA_PARTITION_ID_INVALID) {
     /*
      * Tpm partition id never be TPM2_FFA_PARTITION_ID_INVALID.
      */
+    FreePool (TpmPartInfo);
     return EFI_DEVICE_ERROR;
   }
+
+  FreePool (TpmPartInfo);
 
   return EFI_SUCCESS;
 }

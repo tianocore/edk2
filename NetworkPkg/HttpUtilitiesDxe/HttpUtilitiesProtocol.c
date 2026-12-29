@@ -45,6 +45,11 @@ EFI_HTTP_UTILITIES_PROTOCOL  mHttpUtilitiesProtocol = {
   @retval EFI_OUT_OF_RESOURCES    Could not allocate memory for NewMessage.
   @retval EFI_INVALID_PARAMETER   One or more of the following conditions is TRUE:
                                   This is NULL.
+                                  NewMessageSize is NULL.
+                                  NewMessage is NULL.
+                                  DeleteCount is not zero and DeleteList is NULL.
+                                  AppendCount is not zero and AppendList is NULL.
+                                  An entry in AppendList is NULL.
 **/
 EFI_STATUS
 EFIAPI
@@ -72,6 +77,13 @@ HttpUtilitiesBuild (
   UINTN            StrLength;
   UINT8            *NewMessagePtr;
 
+  if ((This == NULL) || (NewMessageSize == NULL) || (NewMessage == NULL) ||
+      ((DeleteCount != 0) && (DeleteList == NULL)) ||
+      ((AppendCount != 0) && (AppendList == NULL)))
+  {
+    return EFI_INVALID_PARAMETER;
+  }
+
   SeedHeaderFields = NULL;
   SeedFieldCount   = 0;
   TempHeaderFields = NULL;
@@ -83,11 +95,8 @@ HttpUtilitiesBuild (
   StrLength       = 0;
   NewMessagePtr   = NULL;
   *NewMessageSize = 0;
+  *NewMessage     = NULL;
   Status          = EFI_SUCCESS;
-
-  if (This == NULL) {
-    return EFI_INVALID_PARAMETER;
-  }
 
   if (SeedMessage != NULL) {
     Status = This->Parse (
@@ -98,6 +107,12 @@ HttpUtilitiesBuild (
                      &SeedFieldCount
                      );
     if (EFI_ERROR (Status)) {
+      goto ON_EXIT;
+    }
+
+    if ((SeedFieldCount != 0) && (SeedHeaderFields == NULL)) {
+      ASSERT (SeedHeaderFields != NULL);
+      Status = EFI_DEVICE_ERROR;
       goto ON_EXIT;
     }
   }
@@ -132,6 +147,8 @@ HttpUtilitiesBuild (
   } else {
     TempHeaderFields = SeedHeaderFields;
     TempFieldCount   = SeedFieldCount;
+    SeedHeaderFields = NULL;
+    SeedFieldCount   = 0;
   }
 
   //
@@ -144,6 +161,12 @@ HttpUtilitiesBuild (
   }
 
   for (Index = 0; Index < TempFieldCount; Index++) {
+    if (TempHeaderFields == NULL) {
+      ASSERT (TempHeaderFields != NULL);
+      Status = EFI_DEVICE_ERROR;
+      goto ON_EXIT;
+    }
+
     Status = HttpSetFieldNameAndValue (
                &NewHeaderFields[Index],
                TempHeaderFields[Index].FieldName,
@@ -152,11 +175,16 @@ HttpUtilitiesBuild (
     if (EFI_ERROR (Status)) {
       goto ON_EXIT;
     }
+
+    NewFieldCount++;
   }
 
-  NewFieldCount = TempFieldCount;
-
   for (Index = 0; Index < AppendCount; Index++) {
+    if (AppendList[Index] == NULL) {
+      Status = EFI_INVALID_PARAMETER;
+      goto ON_EXIT;
+    }
+
     HttpHeader = HttpFindHeader (NewFieldCount, NewHeaderFields, AppendList[Index]->FieldName);
     if (HttpHeader != NULL) {
       Status = HttpSetFieldNameAndValue (
@@ -308,6 +336,9 @@ HttpUtilitiesParse (
     return EFI_INVALID_PARAMETER;
   }
 
+  *HeaderFields = NULL;
+  *FieldCount   = 0;
+
   //
   // Append the http response string along with a Null-terminator.
   //
@@ -371,6 +402,7 @@ HttpUtilitiesParse (
     if (EFI_ERROR (Status)) {
       *FieldCount = 0;
       HttpFreeHeaderFields (*HeaderFields, Index);
+      *HeaderFields = NULL;
       goto ON_EXIT;
     }
 

@@ -66,7 +66,6 @@ typedef struct _PXEBC_VIRTUAL_NIC       PXEBC_VIRTUAL_NIC;
 #define PXEBC_DAD_ADDITIONAL_DELAY  30000000   // 3 seconds
 #define PXEBC_MTFTP_TIMEOUT         4
 #define PXEBC_MTFTP_RETRIES         6
-#define PXEBC_DHCP_RETRIES          4          // refers to mPxeDhcpTimeout, also by PXE2.1 spec.
 #define PXEBC_MENU_MAX_NUM          24
 #define PXEBC_OFFER_MAX_NUM         16
 
@@ -157,12 +156,13 @@ struct _PXEBC_PRIVATE_DATA {
 
   EFI_EVENT                                    UdpTimeOutEvent;
   EFI_EVENT                                    ArpUpdateEvent;
+  EFI_EVENT                                    Ip6AddressNotifyEvent;
   EFI_IP4_COMPLETION_TOKEN                     IcmpToken;
   EFI_IP6_COMPLETION_TOKEN                     Icmp6Token;
 
   BOOLEAN                                      IsAddressOk;
   BOOLEAN                                      IsOfferSorted;
-  BOOLEAN                                      IsProxyRecved;
+  BOOLEAN                                      IsProxyReceived;
   BOOLEAN                                      IsDoDiscover;
 
   EFI_IP_ADDRESS                               TmpStationIp;
@@ -219,7 +219,17 @@ struct _PXEBC_PRIVATE_DATA {
   UINT32                     OfferNum;
   UINT32                     OfferCount[PxeOfferTypeMax];
   UINT32                     OfferIndex[PxeOfferTypeMax][PXEBC_OFFER_MAX_NUM];
+
+  //
+  // Mark each stack before tearing down its children. The private data stays
+  // allocated so interrupted operations can check these flags when they resume.
+  //
+  BOOLEAN                    Ip4Disconnected;
+  BOOLEAN                    Ip6Disconnected;
 };
+
+#define PXEBC_IS_DISCONNECTED(Private, UsingIpv6) \
+  ((UsingIpv6) ? (Private)->Ip6Disconnected : (Private)->Ip4Disconnected)
 
 extern EFI_PXE_BASE_CODE_PROTOCOL           gPxeBcProtocolTemplate;
 extern EFI_PXE_BASE_CODE_CALLBACK_PROTOCOL  gPxeBcCallBackTemplate;

@@ -46,6 +46,10 @@ TABLE_ITEM  SystemWakeupTypeTable[] = {
   },
   {
     0x7,
+    L" PCI PME#"
+  },
+  {
+    0x8,
     L" AC Power Restored"
   }
 };
@@ -700,6 +704,10 @@ TABLE_ITEM  ProcessorUpgradeTable[] = {
   {
     0x57,
     L"Socket BGA2833"
+  },
+  {
+    0xFF,
+    L"Not listed, see Socket Type"
   }
 };
 
@@ -1913,6 +1921,14 @@ TABLE_ITEM  SystemSlotLengthTable[] = {
     0x04,
     L" Long Length"
   },
+  {
+    0x05,
+    L" 2.5\" drive form factor"
+  },
+  {
+    0x06,
+    L" 3.5\" drive form factor"
+  }
 };
 
 TABLE_ITEM  SystemSlotHeightTable[] = {
@@ -1977,7 +1993,7 @@ TABLE_ITEM  SlotCharacteristics1Table[] = {
 TABLE_ITEM  SlotCharacteristics2Table[] = {
   {
     0,
-    L" PCI slot supports Power Management Enable (PME#) signal"
+    L" PCI slot supports Power Management Event (PME#) signal"
   },
   {
     1,
@@ -2005,11 +2021,60 @@ TABLE_ITEM  SlotCharacteristics2Table[] = {
   },
   {
     7,
-    L" Reserved"
+    L" Flexbus slot, CXL 3.0 capable"
   }
 };
 
+//
+// Onboard device types for Type 10 (SMBIOS Table 55).
+//
 TABLE_ITEM  OnboardDeviceTypesTable[] = {
+  {
+    0x01,
+    L"  Other"
+  },
+  {
+    0x02,
+    L"  Unknown"
+  },
+  {
+    0x03,
+    L"  Video"
+  },
+  {
+    0x04,
+    L"  SCSI Controller"
+  },
+  {
+    0x05,
+    L"  Ethernet"
+  },
+  {
+    0x06,
+    L"  Token Ring"
+  },
+  {
+    0x07,
+    L"  Sound"
+  },
+  {
+    0x08,
+    L"  Pata Controller"
+  },
+  {
+    0x09,
+    L"  Sata Controller"
+  },
+  {
+    0x0A,
+    L"  Sas Controller"
+  }
+};
+
+//
+// Onboard device types for Type 41 (SMBIOS Table 121).
+//
+TABLE_ITEM  OnboardDeviceExtendedTypesTable[] = {
   {
     0x01,
     L"  Other"
@@ -2073,6 +2138,14 @@ TABLE_ITEM  OnboardDeviceTypesTable[] = {
   {
     0x10,
     L"  UFS Controller"
+  },
+  {
+    0x11,
+    L"  InfiniBand Controller"
+  },
+  {
+    0x12,
+    L"  GPU Controller"
   }
 };
 
@@ -2495,6 +2568,10 @@ TABLE_ITEM  PostResultsBitmapDw2Table[] = {
 };
 
 TABLE_ITEM  SELSysManagementTypesTable[] = {
+  {
+    0x00,
+    L" +2.5V Out of range, #1 "
+  },
   {
     0x01,
     L" +2.5V Out of range, #2 "
@@ -2964,6 +3041,10 @@ TABLE_ITEM  MemoryDeviceTypeDetailTable[] = {
   {
     14,
     L" Unbuffered(Unregistered)"
+  },
+  {
+    15,
+    L" LRDIMM"
   }
 };
 
@@ -3155,6 +3236,14 @@ TABLE_ITEM  PointingDeviceTypeTable[] = {
     0x07,
     L"  Touch Pad"
   },
+  {
+    0x08,
+    L"  Touch Screen"
+  },
+  {
+    0x09,
+    L"  Optical Sensor"
+  }
 };
 
 TABLE_ITEM  PointingDeviceInterfaceTable[] = {
@@ -3188,7 +3277,7 @@ TABLE_ITEM  PointingDeviceInterfaceTable[] = {
   },
   {
     0x08,
-    L" ADB(Apple Desktop Bus"
+    L" ADB(Apple Desktop Bus)"
   },
   {
     0xA0,
@@ -3196,12 +3285,20 @@ TABLE_ITEM  PointingDeviceInterfaceTable[] = {
   },
   {
     0xA1,
-    L" Bus mouse mirco-DIN"
+    L" Bus mouse micro-DIN"
   },
   {
     0xA2,
     L" USB"
   },
+  {
+    0xA3,
+    L" I2C"
+  },
+  {
+    0xA4,
+    L" SPI"
+  }
 };
 
 TABLE_ITEM  PBDeviceChemistryTable[] = {
@@ -3969,12 +4066,20 @@ TABLE_ITEM  StructureTypeInfoTable[] = {
     L" Firmware Inventory Information"
   },
   {
+    46,
+    L" String Property"
+  },
+  {
     0x7E,
     L" Inactive"
   },
   {
     0x7F,
     L" End-of-Table "
+  },
+  {
+    0xFF80,
+    L" OEM defined "
   },
 };
 
@@ -4198,9 +4303,9 @@ DisplaySystemEnclosureType (
   ShellPrintHiiDefaultEx (STRING_TOKEN (STR_SMBIOSVIEW_QUERYTABLE_SYSTEM_CHASSIS_TYPE), gShellDebug1HiiHandle);
   PRINT_INFO_OPTION (Type, Option);
   //
-  // query table and print info
+  // Bits 6:0 are the enclosure type; bit 7 is the chassis lock flag.
   //
-  PRINT_TABLE_ITEM (SystemEnclosureTypeTable, Type);
+  PRINT_TABLE_ITEM (SystemEnclosureTypeTable, Type & 0x7F);
 
   if (BIT (Type, 7) != 0) {
     ShellPrintHiiDefaultEx (STRING_TOKEN (STR_SMBIOSVIEW_QUERYTABLE_CHASSIS_LOCK_PRESENT), gShellDebug1HiiHandle);
@@ -4681,6 +4786,23 @@ DisplayOnboardDeviceTypes (
   ShellPrintHiiDefaultEx (STRING_TOKEN (STR_SMBIOSVIEW_QUERYTABLE_ONBOARD_DEVICE_TYPE), gShellDebug1HiiHandle);
   PRINT_INFO_OPTION (Type, Option);
   PRINT_TABLE_ITEM (OnboardDeviceTypesTable, Type);
+}
+
+/**
+  Display Onboard Devices Extended Information (Type 41) types.
+
+  @param[in] Type       The key of the structure.
+  @param[in] Option     The optional information.
+**/
+VOID
+DisplayOnboardDeviceExtendedTypes (
+  IN UINT8  Type,
+  IN UINT8  Option
+  )
+{
+  ShellPrintHiiDefaultEx (STRING_TOKEN (STR_SMBIOSVIEW_QUERYTABLE_ONBOARD_DEVICE_TYPE), gShellDebug1HiiHandle);
+  PRINT_INFO_OPTION (Type, Option);
+  PRINT_TABLE_ITEM (OnboardDeviceExtendedTypesTable, Type);
 }
 
 /**

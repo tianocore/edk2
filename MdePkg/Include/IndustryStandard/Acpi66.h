@@ -1239,6 +1239,16 @@ typedef struct {
 } EFI_ACPI_6_6_RAS2_FEATURE_TABLE;
 
 ///
+/// RAS2 Version (as defined in ACPI 6.6 spec.)
+///
+#define EFI_ACPI_6_6_RAS2_FEATURE_TABLE_REVISION  0x01
+
+///
+/// ACPI RAS2 Feature Types
+///
+#define EFI_ACPI_6_6_RAS2_FEATURE_TYPE_MEMORY  0x00
+
+///
 /// Memory Power State Table definition.
 ///
 typedef struct {

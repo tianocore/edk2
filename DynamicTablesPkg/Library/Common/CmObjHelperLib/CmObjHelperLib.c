@@ -41,6 +41,8 @@ GET_OBJECT_LIST (
   @param [in]  CfgMgrProtocol         Pointer to the Configuration Manager
                                       Protocol Interface.
   @param [in]  AcpiTableId            Acpi Table Id.
+  @param [out] Revision               Optional pointer to receive the table revision.
+                                      Valid only when TRUE is returned.
 
   @retval TRUE if the ACPI table is in the list of ACPI tables to install.
           FALSE otherwise.
@@ -49,7 +51,8 @@ BOOLEAN
 EFIAPI
 CheckAcpiTablePresent (
   IN  CONST EDKII_CONFIGURATION_MANAGER_PROTOCOL  *CONST  CfgMgrProtocol,
-  IN        ESTD_ACPI_TABLE_ID                            AcpiTableId
+  IN        ESTD_ACPI_TABLE_ID                            AcpiTableId,
+  OUT       UINT8                                         *Revision OPTIONAL
   )
 {
   EFI_STATUS                  Status;
@@ -72,6 +75,10 @@ CheckAcpiTablePresent (
     if (AcpiTableList[Index].TableGeneratorId ==
         CREATE_STD_ACPI_TABLE_GEN_ID (AcpiTableId))
     {
+      if (Revision != NULL) {
+        *Revision = AcpiTableList[Index].AcpiTableRevision;
+      }
+
       return TRUE;
     }
   }

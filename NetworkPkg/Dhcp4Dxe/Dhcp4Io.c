@@ -32,7 +32,7 @@ DhcpInitRequest (
   //
   // Clear initial time to make sure that elapsed-time is set to 0 for first Discover or REQUEST message.
   //
-  DhcpSb->ActiveChild->ElaspedTime = 0;
+  DhcpSb->ActiveChild->ElapsedTime = 0;
 
   if (DhcpSb->DhcpState == Dhcp4Init) {
     DhcpSetState (DhcpSb, Dhcp4Selecting, FALSE);
@@ -913,6 +913,265 @@ ON_EXIT:
 }
 
 /**
+  Remove malformed non-Alert options from the private packet copy.
+
+  Some DHCP servers send optional options with a format that does not
+  strictly comply with RFC standards. Alert options consumed by the
+  DHCP state machine must remain strictly validated, but malformed
+  non-Alert options can be safely removed from the private packet copy
+  before strict validation.
+
+  RFC 3396 allows an option to be split across several same-tag
+  instances. The merged length is used for validation; if the merged
+  value fails, all instances of that tag are removed.
+
+  @param[in, out] Packet  The DHCP packet to sanitize.
+
+**/
+VOID
+DhcpRemoveMalformedNonAlertOptions (
+  IN OUT EFI_DHCP4_PACKET  *Packet
+  )
+{
+  UINT8               *Cur;
+  UINT8               *End;
+  UINT8               Tag;
+  UINT8               Len;
+  UINTN               Index;
+  DHCP_OPTION_FORMAT  *Format;
+  BOOLEAN             RemoveTag[DHCP_MAX_OPTIONS];
+  BOOLEAN             OptionPresent[DHCP_MAX_OPTIONS];
+  UINT16              MergedLen[DHCP_MAX_OPTIONS];
+  UINT16              MergedOffset[DHCP_MAX_OPTIONS];
+  UINT16              WriteOffset[DHCP_MAX_OPTIONS];
+  UINT8               *ScratchBuffer;
+  UINT32              TotalMergedLen;
+  UINT8               *ReadCursor;
+  UINT8               *WriteCursor;
+  UINTN               TailLen;
+
+  //
+  // 1. If OVERLOAD is present, skip sanitization entirely to avoid
+  // complex cross-region parsing. Strict validation will handle it.
+  //
+  Cur = Packet->Dhcp4.Option;
+  End = (UINT8 *)&Packet->Dhcp4 + Packet->Length;
+  while (Cur < End) {
+    Tag = *Cur++;
+
+    if (Tag == DHCP4_TAG_EOP) {
+      break;
+    }
+
+    if (Tag == DHCP4_TAG_PAD) {
+      continue;
+    }
+
+    if (Cur >= End) {
+      break;
+    }
+
+    Len = *Cur++;
+
+    if (Cur + Len > End) {
+      break;
+    }
+
+    if ((Tag == DHCP4_TAG_OVERLOAD) && (Len == 1) && (*Cur != 0)) {
+      return;
+    }
+
+    Cur += Len;
+  }
+
+  SetMem (RemoveTag, sizeof (RemoveTag), 0);
+  SetMem (OptionPresent, sizeof (OptionPresent), 0);
+  SetMem (MergedLen, sizeof (MergedLen), 0);
+  SetMem (MergedOffset, sizeof (MergedOffset), 0);
+  SetMem (WriteOffset, sizeof (WriteOffset), 0);
+
+  //
+  // 2. First pass: compute merged length and presence.
+  //
+  Cur = Packet->Dhcp4.Option;
+  End = (UINT8 *)&Packet->Dhcp4 + Packet->Length;
+  while (Cur < End) {
+    Tag = *Cur++;
+
+    if (Tag == DHCP4_TAG_EOP) {
+      break;
+    }
+
+    if (Tag == DHCP4_TAG_PAD) {
+      continue;
+    }
+
+    if (Cur >= End) {
+      break;
+    }
+
+    Len = *Cur++;
+
+    if (Cur + Len > End) {
+      break;
+    }
+
+    OptionPresent[Tag] = TRUE;
+    MergedLen[Tag]     = (UINT16)(MergedLen[Tag] + Len);
+    Cur               += Len;
+  }
+
+  //
+  // 3. Allocate ONE scratch buffer and partition it.
+  //
+  TotalMergedLen = 0;
+  for (Index = 0; Index < DHCP_MAX_OPTIONS; Index++) {
+    if (OptionPresent[Index]) {
+      MergedOffset[Index] = (UINT16)TotalMergedLen;
+      if (MergedLen[Index] == 0) {
+        TotalMergedLen++; // Reserve one byte for zero-length option
+      } else {
+        TotalMergedLen += MergedLen[Index];
+      }
+    }
+  }
+
+  ScratchBuffer = NULL;
+  if (TotalMergedLen > 0) {
+    ScratchBuffer = AllocateZeroPool (TotalMergedLen);
+    if (ScratchBuffer == NULL) {
+      //
+      // If allocation fails, skip sanitization and let strict validation
+      // handle the packet, avoiding any potential NULL pointer access.
+      //
+      return;
+    }
+  }
+
+  //
+  // 4. Second pass: fill the merged data.
+  //
+  Cur = Packet->Dhcp4.Option;
+  while (Cur < End) {
+    Tag = *Cur++;
+
+    if (Tag == DHCP4_TAG_EOP) {
+      break;
+    }
+
+    if (Tag == DHCP4_TAG_PAD) {
+      continue;
+    }
+
+    if (Cur >= End) {
+      break;
+    }
+
+    Len = *Cur++;
+
+    if (Cur + Len > End) {
+      break;
+    }
+
+    if (OptionPresent[Tag]) {
+      CopyMem (ScratchBuffer + MergedOffset[Tag] + WriteOffset[Tag], Cur, Len);
+      WriteOffset[Tag] += Len;
+    }
+
+    Cur += Len;
+  }
+
+  //
+  // 5. Mark malformed non-Alert tags using real merged data.
+  //
+  for (Index = 0; Index < DHCP_MAX_OPTIONS; Index++) {
+    if (!OptionPresent[Index]) {
+      continue;
+    }
+
+    Tag    = (UINT8)Index;
+    Format = DhcpFindOptionFormat (Tag);
+    if (Format == NULL) {
+      continue;
+    }
+
+    if (Format->Alert) {
+      continue;
+    }
+
+    if (!DhcpOptionIsValid (Format, ScratchBuffer + MergedOffset[Tag], MergedLen[Tag])) {
+      RemoveTag[Tag] = TRUE;
+      DEBUG ((
+        DEBUG_WARN,
+        "DhcpRemoveMalformedNonAlertOptions: Remove Tag=%d\n",
+        Tag
+        ));
+    }
+  }
+
+  if (ScratchBuffer != NULL) {
+    FreePool (ScratchBuffer);
+  }
+
+  //
+  // 6. Third pass: remove all instances of marked tags using read/write cursors (O(n)).
+  //
+  ReadCursor  = Packet->Dhcp4.Option;
+  WriteCursor = ReadCursor;
+  End         = (UINT8 *)&Packet->Dhcp4 + Packet->Length;
+
+  while (ReadCursor < End) {
+    Tag = *ReadCursor;
+
+    if (Tag == DHCP4_TAG_EOP) {
+      TailLen = (UINTN)(End - ReadCursor);
+      if (WriteCursor != ReadCursor) {
+        CopyMem (WriteCursor, ReadCursor, TailLen);
+      }
+
+      WriteCursor += TailLen;
+      break;
+    }
+
+    if (Tag == DHCP4_TAG_PAD) {
+      *WriteCursor++ = DHCP4_TAG_PAD;
+      ReadCursor++;
+      continue;
+    }
+
+    //
+    // Ensure we have at least Tag and Len
+    //
+    if (ReadCursor + 1 >= End) {
+      break;
+    }
+
+    Len = *(ReadCursor + 1);
+
+    //
+    // Ensure we don't read past the end of the packet
+    //
+    if (ReadCursor + 2 + Len > End) {
+      break;
+    }
+
+    if (!RemoveTag[Tag]) {
+      CopyMem (WriteCursor, ReadCursor, 2 + Len);
+      WriteCursor += 2 + Len;
+    }
+
+    ReadCursor += 2 + Len;
+  }
+
+  //
+  // Update Packet Length
+  //
+  Packet->Length = (UINT32)(WriteCursor - (UINT8 *)&Packet->Dhcp4);
+
+  ASSERT (Packet->Length >= sizeof (EFI_DHCP4_HEADER) + sizeof (UINT32));
+}
+
+/**
   Handle the received DHCP packets. This function drives the DHCP
   state machine.
 
@@ -993,14 +1252,26 @@ DhcpInput (
   }
 
   //
-  // Validate the options and retrieve the interested options
+  // Validate the options and retrieve the interested options. Remove
+  // malformed non-Alert options from the private copy first, so
+  // downstream consumers do not read malformed data. Alert options and
+  // public APIs remain strictly validated.
   //
   Para = NULL;
   if ((Packet->Length > sizeof (EFI_DHCP4_HEADER) + sizeof (UINT32)) &&
-      (Packet->Dhcp4.Magik == DHCP_OPTION_MAGIC) &&
-      EFI_ERROR (DhcpValidateOptions (Packet, &Para)))
+      (Packet->Dhcp4.Magik == DHCP_OPTION_MAGIC))
   {
-    goto RESTART;
+    // Reject packets with present-but-empty Alert options (e.g. empty Msg Type)
+    // to prevent incorrect BOOTP classification.
+    if (DhcpHasEmptyAlertOption (Packet)) {
+      goto RESTART;
+    }
+
+    DhcpRemoveMalformedNonAlertOptions (Packet);
+
+    if (EFI_ERROR (DhcpValidateOptions (Packet, &Para))) {
+      goto RESTART;
+    }
   }
 
   //
@@ -1105,6 +1376,7 @@ DhcpOnPacketSent (
                                     sent.
 
   @retval EFI_OUT_OF_RESOURCES  Failed to allocate resources for the packet
+  @retval EFI_INVALID_PARAMETER Required parameters or DHCP state are missing or invalid
   @retval EFI_ACCESS_DENIED     Failed to transmit the packet through UDP
   @retval EFI_SUCCESS           The message is sent
   @retval other                 Other error occurs
@@ -1134,6 +1406,27 @@ DhcpSendMessage (
   UINT16                 MaxMsg;
   UINT32                 Len;
   UINT32                 Index;
+  BOOLEAN                IsSelectingRequest;
+
+  IsSelectingRequest = (BOOLEAN)((Type == DHCP_MSG_REQUEST) && (DhcpSb->DhcpState == Dhcp4Requesting));
+
+  if (((Type == DHCP_MSG_DECLINE) || (Type == DHCP_MSG_RELEASE) ||
+       IsSelectingRequest) &&
+      ((Para == NULL) || (Para->ServerId == 0)))
+  {
+    ASSERT ((Para != NULL) && (Para->ServerId != 0));
+    return EFI_INVALID_PARAMETER;
+  }
+
+  if ((IsSelectingRequest || (Type == DHCP_MSG_DECLINE)) && (Seed == NULL)) {
+    ASSERT (Seed != NULL);
+    return EFI_INVALID_PARAMETER;
+  }
+
+  if (IsSelectingRequest && (DhcpSb->LastPacket == NULL)) {
+    ASSERT (DhcpSb->LastPacket != NULL);
+    return EFI_INVALID_PARAMETER;
+  }
 
   //
   // Allocate a big enough memory block to hold the DHCP packet
@@ -1177,7 +1470,7 @@ DhcpSendMessage (
 
   if ((Type == DHCP_MSG_DECLINE) || (Type == DHCP_MSG_RELEASE)) {
     Head->Seconds = 0;
-  } else if ((Type == DHCP_MSG_REQUEST) && (DhcpSb->DhcpState == Dhcp4Requesting)) {
+  } else if (IsSelectingRequest) {
     //
     // Use the same value as the original DHCPDISCOVER message.
     //
@@ -1200,11 +1493,9 @@ DhcpSendMessage (
   //   3. DHCP request to confirm one lease.
   //
   if ((Type == DHCP_MSG_DECLINE) || (Type == DHCP_MSG_RELEASE) ||
-      ((Type == DHCP_MSG_REQUEST) && (DhcpSb->DhcpState == Dhcp4Requesting))
+      IsSelectingRequest
       )
   {
-    ASSERT ((Para != NULL) && (Para->ServerId != 0));
-
     IpAddr = HTONL (Para->ServerId);
     Buf    = DhcpAppendOption (Buf, DHCP4_TAG_SERVER_ID, 4, (UINT8 *)&IpAddr);
   }
@@ -1221,11 +1512,9 @@ DhcpSendMessage (
     if (DhcpSb->DhcpState == Dhcp4Rebooting) {
       IpAddr = EFI_IP4 (Config->ClientAddress);
     } else if (DhcpSb->DhcpState == Dhcp4Requesting) {
-      ASSERT (SeedHead != NULL);
       IpAddr = EFI_IP4 (SeedHead->YourAddr);
     }
   } else if (Type == DHCP_MSG_DECLINE) {
-    ASSERT (SeedHead != NULL);
     IpAddr = EFI_IP4 (SeedHead->YourAddr);
   }
 
@@ -1473,8 +1762,8 @@ DhcpOnTimerTick (
   //
   // 0xffff is the maximum supported value for elapsed time according to RFC.
   //
-  if ((Instance != NULL) && (Instance->ElaspedTime < 0xffff)) {
-    Instance->ElaspedTime++;
+  if ((Instance != NULL) && (Instance->ElapsedTime < 0xffff)) {
+    Instance->ElapsedTime++;
   }
 
   //
@@ -1488,6 +1777,11 @@ DhcpOnTimerTick (
       Status = DhcpChooseOffer (DhcpSb);
 
       if (EFI_ERROR (Status)) {
+        if (Status == EFI_INVALID_PARAMETER) {
+          DhcpEndSession (DhcpSb, Status);
+          return;
+        }
+
         if (DhcpSb->LastOffer != NULL) {
           FreePool (DhcpSb->LastOffer);
           DhcpSb->LastOffer = NULL;
@@ -1559,7 +1853,7 @@ DhcpOnTimerTick (
       }
 
       if (Instance != NULL) {
-        Instance->ElaspedTime = 0;
+        Instance->ElapsedTime = 0;
       }
 
       Status = DhcpSendMessage (
@@ -1582,7 +1876,7 @@ DhcpOnTimerTick (
       }
 
       if (Instance != NULL) {
-        Instance->ElaspedTime = 0;
+        Instance->ElapsedTime = 0;
       }
 
       Status = DhcpSendMessage (

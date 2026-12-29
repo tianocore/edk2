@@ -776,7 +776,7 @@ HttpBootGetFileFromCache (
   LIST_ENTRY               *Entry2;
   HTTP_BOOT_CACHE_CONTENT  *Cache;
   HTTP_BOOT_ENTITY_DATA    *EntityData;
-  UINTN                    CopyedSize;
+  UINTN                    CopiedSize;
 
   if ((Uri == NULL) || (BufferSize == NULL) || (Buffer == NULL) || (ImageType == NULL)) {
     return EFI_INVALID_PARAMETER;
@@ -807,19 +807,19 @@ HttpBootGetFileFromCache (
       //
       // Fill data to buffer.
       //
-      CopyedSize = 0;
+      CopiedSize = 0;
       NET_LIST_FOR_EACH (Entry2, &Cache->EntityDataList) {
         EntityData = NET_LIST_USER_STRUCT (Entry2, HTTP_BOOT_ENTITY_DATA, Link);
-        if (*BufferSize > CopyedSize) {
+        if (*BufferSize > CopiedSize) {
           CopyMem (
-            Buffer + CopyedSize,
+            Buffer + CopiedSize,
             EntityData->DataStart,
-            MIN (EntityData->DataLength, *BufferSize - CopyedSize)
+            MIN (EntityData->DataLength, *BufferSize - CopiedSize)
             );
-          CopyedSize += MIN (EntityData->DataLength, *BufferSize - CopyedSize);
+          CopiedSize += MIN (EntityData->DataLength, *BufferSize - CopiedSize);
         }
       }
-      *BufferSize = CopyedSize;
+      *BufferSize = CopiedSize;
       return EFI_SUCCESS;
     }
   }
@@ -881,13 +881,13 @@ HttpBootGetBootFileCallback (
   //
   // Copy data if caller has provided a buffer.
   //
-  if (CallbackData->BufferSize > CallbackData->CopyedSize) {
+  if (CallbackData->BufferSize > CallbackData->CopiedSize) {
     CopyMem (
-      CallbackData->Buffer + CallbackData->CopyedSize,
+      CallbackData->Buffer + CallbackData->CopiedSize,
       Data,
-      MIN (Length, CallbackData->BufferSize - CallbackData->CopyedSize)
+      MIN (Length, CallbackData->BufferSize - CallbackData->CopiedSize)
       );
-    CallbackData->CopyedSize += MIN (Length, CallbackData->BufferSize - CallbackData->CopyedSize);
+    CallbackData->CopiedSize += MIN (Length, CallbackData->BufferSize - CallbackData->CopiedSize);
   }
 
   //
@@ -1582,7 +1582,7 @@ HttpBootGetBootFile (
   Parser             = NULL;
   Context.NewBlock   = FALSE;
   Context.Block      = NULL;
-  Context.CopyedSize = 0;
+  Context.CopiedSize = 0;
   Context.Buffer     = Buffer;
   Context.BufferSize = *BufferSize;
   Context.Cache      = Cache;

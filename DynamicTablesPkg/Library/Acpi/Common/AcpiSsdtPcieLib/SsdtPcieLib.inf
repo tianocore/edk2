@@ -29,7 +29,9 @@
   AcpiHelperLib
   AmlLib
   BaseLib
+  CmObjHelperLib
   SsdtPcieSupportLib
 
 [Pcd]
   gEdkiiDynamicTablesPkgTokenSpaceGuid.PcdPciUseSegmentAsUid
+  gEdkiiDynamicTablesPkgTokenSpaceGuid.PcdPciInterruptLinkDevices

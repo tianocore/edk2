@@ -86,7 +86,7 @@ typedef struct {
   // these will be used if the user buffers are above 4GB limit (instead of
   // mapping the user buffers)
   //
-  UINT8                          *ReceiveBufffer;
+  UINT8                          *ReceiveBuffer;
   VOID                           *ReceiveBufferUnmap;
   UINT8                          *FillHeaderBuffer;
   VOID                           *FillHeaderBufferUnmap;
