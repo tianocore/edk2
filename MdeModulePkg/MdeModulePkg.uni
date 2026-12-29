@@ -5,6 +5,7 @@
 // and libraries instances, which are used for those modules.
 //
 // Copyright (c) 2007 - 2021, Intel Corporation. All rights reserved.<BR>
+// (c) Copyright 2026 HP Development Company, L.P.
 //
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 //
@@ -851,6 +852,12 @@
 #string STR_gEfiMdeModulePkgTokenSpaceGuid_PcdMaxFmpEsrtCacheNum_PROMPT  #language en-US "Max FMP ESRT entry number to be synced & cached in repository"
 
 #string STR_gEfiMdeModulePkgTokenSpaceGuid_PcdMaxFmpEsrtCacheNum_HELP  #language en-US "Max FMP ESRT entry number to be synced & cached in repository"
+
+#string STR_gEfiMdeModulePkgTokenSpaceGuid_PcdPiSmmCommunicationRegionPages_PROMPT  #language en-US "Page counts of PI SMM communication region table entries"
+
+#string STR_gEfiMdeModulePkgTokenSpaceGuid_PcdPiSmmCommunicationRegionPages_HELP  #language en-US "Number of pages for each PI SMM communication region table entry.<BR><BR>"
+                                                                                                  "Each byte creates one entry. Ignored if gMmCommBufferHobGuid exists.<BR>"
+                                                                                                  "e.g. {0x04, 0x02, 0x10} creates three entries.<BR>"
 
 #string STR_gEfiMdeModulePkgTokenSpaceGuid_PcdMaxNonFmpEsrtCacheNum_PROMPT  #language en-US " Max Non-FMP ESRT entry number to be cached in repository"
 

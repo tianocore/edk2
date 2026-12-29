@@ -11,6 +11,7 @@
 # Copyright (c) Microsoft Corporation.<BR>
 # Copyright (C) 2024 - 2026 Advanced Micro Devices, Inc. All rights reserved.<BR>
 # Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries. All rights reserved.<BR>
+# (c) Copyright 2026 HP Development Company, L.P.
 # SPDX-License-Identifier: BSD-2-Clause-Patent
 #
 ##
@@ -1826,6 +1827,12 @@
   #
   # @Prompt SATA device ready for operations timoeout (s), default value is 16s.
   gEfiMdeModulePkgTokenSpaceGuid.PcdSataDeviceReadyTimeout|16|UINT8|0x00000038
+
+  ## Number of pages for each PI SMM communication region table entry.<BR><BR>
+  #  Each byte creates one entry. Ignored if gMmCommBufferHobGuid exists.<BR>
+  #  e.g. {0x04, 0x02, 0x10} creates three entries.<BR>
+  # @Prompt Page counts of PI SMM communication region table entries.
+  gEfiMdeModulePkgTokenSpaceGuid.PcdPiSmmCommunicationRegionPages|{0x04}|VOID*|0x00000039
 
 [PcdsPatchableInModule, PcdsDynamic, PcdsDynamicEx]
   ## This PCD defines the Console output row. The default value is 25 according to UEFI spec.
