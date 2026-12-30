@@ -1,0 +1,45 @@
+## @file
+# Host-based unit tests for NvmExpressPei.
+#
+# Exercises PRP1 alignment validation in PassThru and bounce-buffered reads in
+# Recovery Block I/O and Recovery Block I/O 2 against an in-memory mock NVMe
+# controller.
+#
+# Copyright (c) 2026, ShadowMov. All rights reserved.<BR>
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010006
+  BASE_NAME                      = NvmExpressPeiUnitTestHost
+  FILE_GUID                      = 44055E38-921C-4FB2-83ED-58CE1DD069AB
+  MODULE_TYPE                    = HOST_APPLICATION
+  VERSION_STRING                 = 1.0
+
+#
+# The following information is for reference only and not required by the build tools.
+#
+#  VALID_ARCHITECTURES           = IA32 X64 AARCH64
+#
+
+[Sources]
+  NvmExpressPeiUnitTest.c
+  ../DmaMem.c
+  ../NvmExpressPeiBlockIo.c
+  ../NvmExpressPeiPassThru.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  UnitTestFrameworkPkg/UnitTestFrameworkPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  MemoryAllocationLib
+  TimerLib
+  UnitTestLib
+
+[Ppis]
+  gEdkiiIoMmuPpiGuid
