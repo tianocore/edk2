@@ -264,14 +264,56 @@ Dhcp6SeekOption (
   );
 
 /**
+  Check that the DHCPv6 message length of a packet is consistent with its
+  buffer, so that the options field can be walked.
+
+  @param[in]  Packet        The pointer to the DHCPv6 packet.
+
+  @retval     TRUE          Packet->Length covers at least the DHCPv6 message
+                            header and does not exceed the packet buffer.
+  @retval     FALSE         Packet is NULL, or its length is inconsistent.
+
+**/
+BOOLEAN
+Dhcp6IsValidPacketLength (
+  IN EFI_DHCP6_PACKET  *Packet
+  );
+
+/**
+  Seek the address of the first byte of an option header in the options field
+  of a DHCPv6 message.
+
+  The packet length is validated against the DHCPv6 message header size and the
+  packet buffer size before the option walk starts.
+
+  @param[in]  Packet        The pointer to the DHCPv6 packet.
+  @param[in]  OptType       The option type.
+
+  @retval     NULL          If the packet length is inconsistent, or it failed
+                            to seek the option.
+  @retval     others        The position to the option. The whole option,
+                            including its data, lies within the packet.
+
+**/
+UINT8 *
+Dhcp6SeekPacketOption (
+  IN EFI_DHCP6_PACKET  *Packet,
+  IN UINT16            OptType
+  );
+
+/**
   Seek the address of the first byte of the Ia option header.
 
   @param[in]  Buf           The pointer to the buffer.
   @param[in]  SeekLen       The length to seek.
   @param[in]  IaDesc        The pointer to the Ia descriptor.
 
-  @retval     NULL          If failed to seek the Ia option.
-  @retval     others        The position to the Ia option.
+  @retval     NULL          If failed to seek the Ia option, or the options
+                            are malformed before the Ia option is found.
+  @retval     others        The position to the Ia option. The whole option,
+                            including its data, lies within the buffer. An
+                            option of the Ia type whose data is shorter than
+                            an IAID is returned for the caller to reject.
 
 **/
 UINT8 *
@@ -283,6 +325,10 @@ Dhcp6SeekIaOption (
 
 /**
   Parse the address option and update the address info.
+
+  The walk stops at the first inner option whose header or data does not fit
+  in IaInnerLen. Only IA Address options with at least 24 octets of data are
+  counted or copied.
 
   @param[in]      CurrentIa     The pointer to the Ia Address in control block.
   @param[in]      IaInnerOpt    The pointer to the buffer.

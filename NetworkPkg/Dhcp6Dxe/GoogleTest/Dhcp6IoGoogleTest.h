@@ -53,3 +53,105 @@ Dhcp6SeekStsOption (
   IN     EFI_DHCP6_PACKET  *Packet,
   OUT    UINT8             **Option
   );
+
+/**
+  Update Ia according to the new reply message.
+
+  @param[in, out]  Instance        The pointer to the Dhcp6 instance.
+  @param[in]       Packet          The pointer to reply messages.
+
+  @retval EFI_SUCCESS         Updated the Ia information successfully.
+  @retval EFI_DEVICE_ERROR    An unexpected error.
+
+**/
+EFI_STATUS
+Dhcp6UpdateIaInfo (
+  IN OUT DHCP6_INSTANCE    *Instance,
+  IN     EFI_DHCP6_PACKET  *Packet
+  );
+
+/**
+  Verify that a DHCPv6 option lies entirely within the packet that contains
+  it, and return the option data length.
+
+  @param[in]  Packet          The pointer to the packet that contains Option.
+  @param[in]  Option          The pointer to the first octet of the option.
+  @param[out] OptLen          The option data length in host byte order.
+
+  @retval EFI_SUCCESS            The option is within the packet. OptLen is updated.
+  @retval EFI_INVALID_PARAMETER  Packet, Option or OptLen is NULL.
+  @retval EFI_DEVICE_ERROR       The packet length is inconsistent, or the
+                                 option header or data is outside the packet.
+**/
+EFI_STATUS
+Dhcp6GetValidatedOptionLen (
+  IN  EFI_DHCP6_PACKET  *Packet,
+  IN  UINT8             *Option,
+  OUT UINT16            *OptLen
+  );
+
+/**
+  Validate a Server Identifier option and return a pointer to its DUID.
+
+  @param[in]  Packet          The pointer to the packet that contains Option.
+  @param[in]  Option          The pointer to the first octet of the Server
+                              Identifier option.
+  @param[out] ServerId        The pointer to the DUID within Packet. The
+                              Length field is in network byte order and may
+                              be unaligned.
+
+  @retval EFI_SUCCESS            The option is valid. ServerId is updated.
+  @retval EFI_INVALID_PARAMETER  Packet, Option or ServerId is NULL.
+  @retval EFI_DEVICE_ERROR       The option is outside the packet or the DUID
+                                 length is outside the RFC 8415 bounds.
+**/
+EFI_STATUS
+Dhcp6GetValidatedServerId (
+  IN  EFI_DHCP6_PACKET  *Packet,
+  IN  UINT8             *Option,
+  OUT EFI_DHCP6_DUID    **ServerId
+  );
+
+/**
+  Check that a packet has a Client Identifier option that holds the client's
+  DUID (RFC 8415 Sections 16.3 and 16.10).
+
+  @param[in]  Packet          The pointer to the packet to check.
+  @param[in]  ClientId        The pointer to the client's DUID.
+
+  @retval TRUE   The packet has a Client Identifier option that lies inside
+                 the packet and holds exactly the client's DUID.
+  @retval FALSE  Packet or ClientId is NULL, or the option is missing, lies
+                 outside the packet, or does not hold the client's DUID.
+**/
+BOOLEAN
+Dhcp6IsValidClientId (
+  IN EFI_DHCP6_PACKET  *Packet,
+  IN EFI_DHCP6_DUID    *ClientId
+  );
+
+/**
+  Handle with the Dhcp6 advertisement message.
+
+  @param[in]      Instance        The pointer to the Dhcp6 instance.
+  @param[in, out] PacketPtr       On input, the pointer to the received Dhcp6
+                                  advertisement message. On output, the pointer
+                                  to the current packet, which the
+                                  Dhcp6RcvdAdvertise or Dhcp6RcvdReply callback
+                                  may have replaced. The caller owns this
+                                  packet and must free it.
+
+  @retval EFI_SUCCESS           Processed the advertisement message successfully.
+  @retval EFI_NOT_READY         The advertisement message was cached, or the
+                                selected advertisement message was invalid and
+                                has been discarded.
+  @retval EFI_OUT_OF_RESOURCES  Required system resources could not be allocated.
+  @retval EFI_DEVICE_ERROR      An unexpected error.
+  @retval Others                Failed to process the advertise message.
+
+**/
+EFI_STATUS
+Dhcp6HandleAdvertiseMsg (
+  IN     DHCP6_INSTANCE    *Instance,
+  IN OUT EFI_DHCP6_PACKET  **PacketPtr
+  );

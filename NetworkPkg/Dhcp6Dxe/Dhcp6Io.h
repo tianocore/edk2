@@ -237,3 +237,63 @@ Dhcp6SeekInnerOptionSafe (
   OUT UINT8   **IaInnerOpt,
   OUT UINT16  *IaInnerLen
   );
+
+/**
+  Verify that a DHCPv6 option lies entirely within the packet that contains
+  it, and return the option data length.
+
+  @param[in]  Packet          The pointer to the packet that contains Option.
+  @param[in]  Option          The pointer to the first octet of the option.
+  @param[out] OptLen          The option data length in host byte order.
+
+  @retval EFI_SUCCESS            The option is within the packet. OptLen is updated.
+  @retval EFI_INVALID_PARAMETER  Packet, Option or OptLen is NULL.
+  @retval EFI_DEVICE_ERROR       The packet length is inconsistent, or the
+                                 option header or data is outside the packet.
+**/
+EFI_STATUS
+Dhcp6GetValidatedOptionLen (
+  IN  EFI_DHCP6_PACKET  *Packet,
+  IN  UINT8             *Option,
+  OUT UINT16            *OptLen
+  );
+
+/**
+  Validate a Server Identifier option and return a pointer to its DUID.
+
+  @param[in]  Packet          The pointer to the packet that contains Option.
+  @param[in]  Option          The pointer to the first octet of the Server
+                              Identifier option.
+  @param[out] ServerId        The pointer to the DUID within Packet. The
+                              Length field is in network byte order and may
+                              be unaligned.
+
+  @retval EFI_SUCCESS            The option is valid. ServerId is updated.
+  @retval EFI_INVALID_PARAMETER  Packet, Option or ServerId is NULL.
+  @retval EFI_DEVICE_ERROR       The option is outside the packet or the DUID
+                                 length is outside the RFC 8415 bounds.
+**/
+EFI_STATUS
+Dhcp6GetValidatedServerId (
+  IN  EFI_DHCP6_PACKET  *Packet,
+  IN  UINT8             *Option,
+  OUT EFI_DHCP6_DUID    **ServerId
+  );
+
+/**
+  Check that a packet has a Client Identifier option that holds the client's
+  DUID (RFC 8415 Sections 16.3 and 16.10).
+
+  @param[in]  Packet          The pointer to the packet to check.
+  @param[in]  ClientId        The pointer to the client's DUID.
+
+  @retval TRUE   The packet has a Client Identifier option that lies inside
+                 the packet and holds exactly the client's DUID.
+  @retval FALSE  Packet or ClientId is NULL, or the option is missing, lies
+                 outside the packet, or does not hold the client's DUID.
+**/
+BOOLEAN
+Dhcp6IsValidClientId (
+  IN EFI_DHCP6_PACKET  *Packet,
+  IN EFI_DHCP6_DUID    *ClientId
+  );
