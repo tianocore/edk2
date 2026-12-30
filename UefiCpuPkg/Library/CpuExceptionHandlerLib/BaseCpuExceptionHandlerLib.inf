@@ -1,0 +1,42 @@
+## @file
+#  CPU Exception Handler library instance for RISC-V.
+#
+#  Copyright (C) 2026, Alibaba Group Holding Limited.<BR>
+#
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+#
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = BaseCpuExceptionHandlerLib
+  FILE_GUID                      = 361EB3CE-1B48-4928-8F93-06839AFE6854
+  MODULE_TYPE                    = BASE
+  VERSION_STRING                 = 1.1
+  LIBRARY_CLASS                  = CpuExceptionHandlerLib
+
+#
+# The following information is for reference only and not required by the build tools.
+#
+#  VALID_ARCHITECTURES           = RISCV64
+#
+
+[Sources.RISCV64]
+  CpuExceptionHelpers.h
+  SecPeiCpuExceptionHelpers.c
+  RiscV/Backtrace.h
+  RiscV/Backtrace.c
+  RiscV/ExceptionLib.c
+  RiscV/ExceptionHandler.h
+  RiscV/ExceptionHandlerAsm.S | GCC
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+
+[LibraryClasses]
+  BaseLib
+  DebugLib
+  PeCoffGetEntryPointLib
+  PrintLib
+  SerialPortLib

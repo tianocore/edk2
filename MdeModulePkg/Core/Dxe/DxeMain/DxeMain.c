@@ -743,7 +743,7 @@ CoreEfiNotAvailableYetArg5 (
 }
 
 /**
-  Calcualte the 32-bit CRC in a EFI table using the service provided by the
+  Calculate the 32-bit CRC in a EFI table using the service provided by the
   gRuntime service.
 
   @param  Hdr                    Pointer to an EFI standard header
@@ -862,7 +862,7 @@ CoreExitBootServices (
   gBS = NULL;
 
   //
-  // Update the AtRuntime field in Runtiem AP.
+  // Update the AtRuntime field in Runtime AP.
   //
   gRuntime->AtRuntime = TRUE;
 
