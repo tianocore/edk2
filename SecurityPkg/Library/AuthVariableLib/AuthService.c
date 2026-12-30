@@ -501,6 +501,14 @@ UpdatePlatformMode (
   return Status;
 }
 
+STATIC
+EFI_STATUS
+GetSignatureListEntryCount (
+  IN  EFI_SIGNATURE_LIST  *SigList,
+  IN  UINTN               BufferSize,
+  OUT UINTN               *SigCount
+  );
+
 /**
   Check input data form to make sure it is a valid EFI_SIGNATURE_LIST for PK/KEK/db/dbx/dbt variable.
 
@@ -524,11 +532,13 @@ CheckSignatureListFormat (
   EFI_SIGNATURE_LIST  *SigList;
   UINTN               SigDataSize;
   UINT32              Index;
-  UINT32              SigCount;
+  UINTN               SigCount;
+  UINTN               SigListCount;
   BOOLEAN             IsPk;
   VOID                *RsaContext;
   EFI_SIGNATURE_DATA  *CertData;
   UINTN               CertLen;
+  EFI_STATUS          Status;
 
   if (DataSize == 0) {
     return EFI_SUCCESS;
@@ -557,7 +567,17 @@ CheckSignatureListFormat (
   // Walk through the input signature list and check the data format.
   // If any signature is incorrectly formed, the whole check will fail.
   //
-  while ((SigDataSize > 0) && (SigDataSize >= (UINTN)SigList->SignatureListSize)) {
+  while (SigDataSize > 0) {
+    //
+    // A list has to carry its own header, has to fit in the bytes that are
+    // left, and has to hold a whole number of signatures, before any of its
+    // fields can be used.
+    //
+    Status = GetSignatureListEntryCount (SigList, SigDataSize, &SigListCount);
+    if (EFI_ERROR (Status)) {
+      return EFI_INVALID_PARAMETER;
+    }
+
     for (Index = 0; Index < (sizeof (mSupportSigItem) / sizeof (EFI_SIGNATURE_ITEM)); Index++ ) {
       if (CompareGuid (&SigList->SignatureType, &mSupportSigItem[Index].SigType)) {
         //
@@ -589,6 +609,14 @@ CheckSignatureListFormat (
 
     if (CompareGuid (&SigList->SignatureType, &gEfiCertX509Guid)) {
       //
+      // The certificate of the first signature is read below, so the list has
+      // to carry one.
+      //
+      if (SigListCount == 0) {
+        return EFI_INVALID_PARAMETER;
+      }
+
+      //
       // Try to retrieve the RSA public key from the X.509 certificate.
       // If this operation fails, it's not a valid certificate.
       //
@@ -602,11 +630,7 @@ CheckSignatureListFormat (
       RsaFree (RsaContext);
     }
 
-    if ((SigList->SignatureListSize - sizeof (EFI_SIGNATURE_LIST) - SigList->SignatureHeaderSize) % SigList->SignatureSize != 0) {
-      return EFI_INVALID_PARAMETER;
-    }
-
-    SigCount += (SigList->SignatureListSize - sizeof (EFI_SIGNATURE_LIST) - SigList->SignatureHeaderSize) / SigList->SignatureSize;
+    SigCount += SigListCount;
 
     SigDataSize -= SigList->SignatureListSize;
     SigList      = (EFI_SIGNATURE_LIST *)((UINT8 *)SigList + SigList->SignatureListSize);
@@ -1087,7 +1111,11 @@ GetSignatureListEntryCount (
     return EFI_INVALID_PARAMETER;
   }
 
-  if (SigList->SignatureSize == 0) {
+  //
+  // Every EFI_SIGNATURE_DATA starts with the owner GUID, and callers subtract
+  // that from SignatureSize to get the length of the signature itself.
+  //
+  if (SigList->SignatureSize < sizeof (EFI_GUID)) {
     return EFI_INVALID_PARAMETER;
   }
 
@@ -2452,7 +2480,13 @@ VerifyTimeBasedPayload (
       }
     }
   } else if (AuthVarType == AuthVarTypePayload) {
-    CertList        = (EFI_SIGNATURE_LIST *)PayloadPtr;
+    CertList = (EFI_SIGNATURE_LIST *)PayloadPtr;
+    Status   = GetSignatureListEntryCount (CertList, PayloadSize, &CertCount);
+    if (EFI_ERROR (Status) || (CertCount == 0)) {
+      VerifyStatus = FALSE;
+      goto Exit;
+    }
+
     Cert            = (EFI_SIGNATURE_DATA *)((UINT8 *)CertList + sizeof (EFI_SIGNATURE_LIST) + CertList->SignatureHeaderSize);
     TrustedCert     = Cert->SignatureData;
     TrustedCertSize = CertList->SignatureSize - (sizeof (EFI_SIGNATURE_DATA) - 1);
