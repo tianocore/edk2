@@ -655,7 +655,7 @@ SnpUndi32ReceiveFilters (
   network interface allows its station address to be modified, then the current
   station address is changed to the address specified by New. If the network
   interface does not allow its station address to be modified, then
-  EFI_INVALID_PARAMETER will be returned. If the station address is successfully
+  EFI_UNSUPPORTED will be returned. If the station address is successfully
   updated on the network interface, EFI_SUCCESS will be returned. If the driver
   has not been initialized, EFI_DEVICE_ERROR will be returned.
 

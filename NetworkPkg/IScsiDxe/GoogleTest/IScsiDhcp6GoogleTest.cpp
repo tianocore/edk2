@@ -201,15 +201,6 @@ extern "C" {
     ZeroMem (Lun, 8);
     return EFI_SUCCESS;
   }
-
-  EFI_STATUS
-  IScsiNormalizeName (
-    IN OUT CHAR8  *Name,
-    IN     UINTN  Len
-    )
-  {
-    return EFI_SUCCESS;
-  }
 }
 
 TEST (IScsiDhcp6ExtractRootPathTest, ParsesDnsRootPath) {

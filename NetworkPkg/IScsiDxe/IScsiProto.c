@@ -1320,6 +1320,7 @@ IScsiReceivePdu (
   EFI_STATUS    Status;
   UINT32        PadLen;
   UINT32        InDataOffset;
+  UINT32        InDataEnd;
   NET_FRAGMENT  Fragment[2];
   UINT32        FragmentCount;
   NET_BUF       *DataSeg;
@@ -1389,7 +1390,14 @@ IScsiReceivePdu (
       // if the PDU is an iSCSI SCSI data.
       //
       InDataOffset = ISCSI_GET_BUFFER_OFFSET (Header);
-      if ((Context == NULL) || ((InDataOffset + Len) > Context->InDataLen)) {
+
+      Status = SafeUint32Add (InDataOffset, Len, &InDataEnd);
+      if (EFI_ERROR (Status)) {
+        Status = EFI_PROTOCOL_ERROR;
+        goto ON_EXIT;
+      }
+
+      if ((Context == NULL) || (InDataEnd > Context->InDataLen)) {
         Status = EFI_PROTOCOL_ERROR;
         goto ON_EXIT;
       }
