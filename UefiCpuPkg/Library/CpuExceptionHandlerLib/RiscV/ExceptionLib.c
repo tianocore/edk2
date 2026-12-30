@@ -5,6 +5,7 @@
   Copyright (c) 2011 - 2014, ARM Ltd. All rights reserved.<BR>
   Copyright (c) 2023, Intel Corporation. All rights reserved.<BR>
   Copyright (c) 2025, Ventana Micro Systems Inc. All rights reserved.<BR>
+  Copyright (C) 2026, Alibaba Group Holding Limited.<BR>
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 
@@ -73,7 +74,6 @@ STATIC CONST CHAR8  *mIrqNameStr[EXCEPT_RISCV_MAX_IRQS + 1] = {
                       based on the format string specified by Format.
 
 **/
-STATIC
 VOID
 EFIAPI
 InternalPrintMessage (

@@ -1277,7 +1277,7 @@ InitFtwProtocol (
   DEBUG ((DEBUG_INFO, "Ftw: NumberOfWorkBlock - 0x%x, FtwWorkBlockLba - 0x%lx\n", FtwDevice->NumberOfWorkBlock, FtwDevice->FtwWorkBlockLba));
 
   //
-  // Calcualte the LBA and base of work space in spare block.
+  // Calculate the LBA and base of work space in spare block.
   // Note: Do not assume Spare Block and Work Block have same block size.
   //
   WorkSpaceLbaOffset                 = FtwDevice->FtwWorkSpaceLba - FtwDevice->FtwWorkBlockLba;
