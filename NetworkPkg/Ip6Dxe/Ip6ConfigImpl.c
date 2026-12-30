@@ -2465,6 +2465,8 @@ Ip6ConfigInitInstance (
 /**
   Release an IP6_CONFIG_INSTANCE.
 
+  The DHCPv6 child must have been destroyed before releasing its callback data.
+
   @param[in, out] Instance    The buffer of IP6_CONFIG_INSTANCE to be freed.
 
 **/
@@ -2482,10 +2484,6 @@ Ip6ConfigCleanInstance (
 
   if (!Instance->Configured) {
     return;
-  }
-
-  if (Instance->Dhcp6Handle != NULL) {
-    Ip6ConfigDestroyDhcp6 (Instance);
   }
 
   //
@@ -2539,11 +2537,18 @@ Ip6ConfigDestroyDhcp6 (
   Dhcp6 = Instance->Dhcp6;
   ASSERT (Dhcp6 != NULL);
 
+  // Release is best-effort; Configure(NULL) determines whether teardown can proceed.
   Dhcp6->Stop (Dhcp6);
-  Dhcp6->Configure (Dhcp6, NULL);
-  Instance->Dhcp6 = NULL;
+  Status = Dhcp6->Configure (Dhcp6, NULL);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
 
   IpSb = IP6_SERVICE_FROM_IP6_CONFIG_INSTANCE (Instance);
+
+  IpSb->Dhcp6NeedStart       = FALSE;
+  IpSb->Dhcp6NeedInfoRequest = FALSE;
+  Instance->Dhcp6            = NULL;
 
   //
   // Close DHCPv6 protocol and destroy the child.

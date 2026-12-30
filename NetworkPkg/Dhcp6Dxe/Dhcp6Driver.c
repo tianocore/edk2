@@ -765,6 +765,12 @@ Dhcp6ServiceBindingDestroyChild (
 
   OldTpl = gBS->RaiseTPL (TPL_CALLBACK);
 
+  if (Instance->SyncOperationInProgress) {
+    Instance->SyncOperationAbortRequested = TRUE;
+    gBS->RestoreTPL (OldTpl);
+    return EFI_ACCESS_DENIED;
+  }
+
   Instance->InDestroy = TRUE;
 
   Status = gBS->CloseProtocol (

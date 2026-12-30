@@ -58,7 +58,10 @@ typedef struct {
 // These functions are not directly under test - but required to compile
 ////////////////////////////////////////////////////////////////////////
 
-STATIC NET_BUF  *mPendingTransmit;
+STATIC NET_BUF         *mPendingTransmit;
+STATIC EFI_STATUS      mSendDatagramStatus = EFI_SUCCESS;
+STATIC DHCP6_INSTANCE  *mInfoRequestInstance;
+STATIC EFI_TPL         mCurrentTpl;
 
 EFI_STATUS
 EFIAPI
@@ -71,6 +74,10 @@ UdpIoSendDatagram (
   IN  VOID             *Context
   )
 {
+  if (EFI_ERROR (mSendDatagramStatus)) {
+    return mSendDatagramStatus;
+  }
+
   mPendingTransmit = Packet;
   return EFI_SUCCESS;
 }
@@ -103,6 +110,65 @@ CaptureReleasePayload (
   return EFI_SUCCESS;
 }
 
+STATIC
+EFI_STATUS
+EFIAPI
+GetDataForInfoRequest (
+  IN EFI_IP6_CONFIG_PROTOCOL   *This,
+  IN EFI_IP6_CONFIG_DATA_TYPE  DataType,
+  IN OUT UINTN                 *DataSize,
+  IN VOID                      *Data OPTIONAL
+  )
+{
+  EFI_IP6_CONFIG_DUP_ADDR_DETECT_TRANSMITS  *DadXmits;
+
+  EXPECT_EQ (DataType, Ip6ConfigDataTypeDupAddrDetectTransmits);
+  EXPECT_EQ (*DataSize, sizeof (*DadXmits));
+  DadXmits                         = (EFI_IP6_CONFIG_DUP_ADDR_DETECT_TRANSMITS *)Data;
+  DadXmits->DupAddrDetectTransmits = 1;
+  return EFI_SUCCESS;
+}
+
+STATIC
+EFI_STATUS
+EFIAPI
+SetMappingTimer (
+  IN EFI_EVENT        Event,
+  IN EFI_TIMER_DELAY  Type,
+  IN UINT64           TriggerTime
+  )
+{
+  return EFI_SUCCESS;
+}
+
+STATIC
+EFI_STATUS
+EFIAPI
+CheckMappingTimer (
+  IN EFI_EVENT  Event
+  )
+{
+  EFI_TPL  OldTpl;
+
+  OldTpl = gBS->RaiseTPL (TPL_CALLBACK);
+  EXPECT_EQ (EfiDhcp6Stop (&mInfoRequestInstance->Dhcp6), EFI_NOT_READY);
+  EXPECT_EQ (EfiDhcp6Configure (&mInfoRequestInstance->Dhcp6, NULL), EFI_ACCESS_DENIED);
+  gBS->RestoreTPL (OldTpl);
+  return EFI_NOT_READY;
+}
+
+STATIC
+EFI_STATUS
+EFIAPI
+InfoReplyNotExpected (
+  IN EFI_DHCP6_PROTOCOL  *This,
+  IN VOID                *Context,
+  IN EFI_DHCP6_PACKET    *Packet
+  )
+{
+  return EFI_ABORTED;
+}
+
 struct DHCP6_STOP_TEST_UDP {
   EFI_UDP6_PROTOCOL    Protocol;
   DHCP6_INSTANCE       *Instance;
@@ -117,38 +183,83 @@ PollDuringStop (
   )
 {
   DHCP6_STOP_TEST_UDP  *Udp;
+  EFI_TPL              OldTpl;
 
   Udp = BASE_CR (This, DHCP6_STOP_TEST_UDP, Protocol);
   Udp->PollCount++;
-  Udp->Instance->UdpSts = EFI_SUCCESS;
+  if (Udp->PollCount > 1) {
+    Udp->Instance->UdpSts = EFI_TIMEOUT;
+    return EFI_SUCCESS;
+  }
+
+  EXPECT_EQ (mCurrentTpl, (EFI_TPL)TPL_APPLICATION);
+  OldTpl = gBS->RaiseTPL (TPL_CALLBACK);
+  EXPECT_EQ (EfiDhcp6Stop (&Udp->Instance->Dhcp6), EFI_NOT_READY);
+  EXPECT_EQ (EfiDhcp6Configure (&Udp->Instance->Dhcp6, NULL), EFI_ACCESS_DENIED);
+  gBS->RestoreTPL (OldTpl);
   return EFI_SUCCESS;
 }
 
 STATIC
 EFI_TPL
 EFIAPI
-RaiseTplFromCallback (
+TrackRaiseTpl (
   IN EFI_TPL  NewTpl
   )
 {
-  return TPL_CALLBACK;
+  EFI_TPL  OldTpl = mCurrentTpl;
+
+  mCurrentTpl = NewTpl;
+  return OldTpl;
 }
 
 STATIC
 VOID
 EFIAPI
-RestoreCallbackTpl (
+TrackRestoreTpl (
   IN EFI_TPL  OldTpl
   )
 {
+  mCurrentTpl = OldTpl;
 }
 
-TEST (Dhcp6StopTest, CallbackTplReleasesWithoutPollingOrRetrying) {
+TEST (Dhcp6StopTest, InitStateRestoresCallerTpl) {
+  MockUefiBootServicesTableLib  BsMock;
+  DHCP6_INSTANCE                Instance        = { };
+  EFI_DHCP6_CONFIG_DATA         Config          = { };
+  EFI_DHCP6_IA                  Ia              = { };
+  EFI_RAISE_TPL                 SavedRaiseTpl   = gBS->RaiseTPL;
+  EFI_RESTORE_TPL               SavedRestoreTpl = gBS->RestoreTPL;
+
+  mCurrentTpl        = TPL_APPLICATION;
+  Instance.Signature = DHCP6_INSTANCE_SIGNATURE;
+  Instance.Config    = &Config;
+  Instance.IaCb.Ia   = &Ia;
+  Ia.State           = Dhcp6Init;
+  InitializeListHead (&Instance.TxList);
+
+  gBS->RaiseTPL   = TrackRaiseTpl;
+  gBS->RestoreTPL = TrackRestoreTpl;
+
+  EFI_STATUS  Status = EfiDhcp6Stop (&Instance.Dhcp6);
+
+  gBS->RaiseTPL   = SavedRaiseTpl;
+  gBS->RestoreTPL = SavedRestoreTpl;
+
+  EXPECT_EQ (Status, EFI_SUCCESS);
+  EXPECT_EQ (mCurrentTpl, (EFI_TPL)TPL_APPLICATION);
+}
+
+STATIC
+VOID
+CheckStopRelease (
+  IN EFI_TPL  CallerTpl
+  )
+{
   EFI_DHCP6_CONFIG_DATA            Config          = { };
   EFI_DHCP6_DUID                   ClientId        = { };
   DHCP6_SERVICE                    Service         = { };
   DHCP6_INSTANCE                   Instance        = { };
-  EFI_DHCP6_IA                     Ia              = { };
   UDP_IO                           UdpIo           = { };
   DHCP6_STOP_TEST_UDP              Udp             = { };
   UINT8                            ReplyBuffer[64] = { };
@@ -158,6 +269,11 @@ TEST (Dhcp6StopTest, CallbackTplReleasesWithoutPollingOrRetrying) {
   MockUefiRuntimeServicesTableLib  RtMock;
   EFI_TIME                         Time = { };
   UINT8                            *Cursor;
+  EFI_DHCP6_PACKET                 *Reply;
+  EFI_DHCP6_IA                     *Ia;
+  BOOLEAN                          WaitForReply;
+
+  WaitForReply = CallerTpl < TPL_CALLBACK;
 
   EXPECT_CALL (BsMock, gBS_FreePool)
     .Times (2)
@@ -172,24 +288,19 @@ TEST (Dhcp6StopTest, CallbackTplReleasesWithoutPollingOrRetrying) {
   Time.Month = 1;
   Time.Day   = 1;
   EXPECT_CALL (RtMock, gRT_GetTime)
-    .Times (2)
+    .Times (WaitForReply ? 3 : 2)
     .WillRepeatedly (::testing::DoAll (::testing::SetArgPointee<0> (Time), ::testing::Return (EFI_SUCCESS)));
 
-  ClientId.Length        = 1;
-  ClientId.Duid[0]       = 1;
-  Ia.State               = Dhcp6Bound;
-  Ia.Descriptor.Type     = Dhcp6OptIana;
-  Ia.ReplyPacket         = (EFI_DHCP6_PACKET *)ReplyBuffer;
-  Ia.ReplyPacket->Size   = sizeof (ReplyBuffer);
-  Ia.ReplyPacket->Length = sizeof (EFI_DHCP6_HEADER);
-  Cursor                 = Ia.ReplyPacket->Dhcp6.Option;
+  ClientId.Length  = 1;
+  ClientId.Duid[0] = 1;
+  Reply            = (EFI_DHCP6_PACKET *)ReplyBuffer;
+  Reply->Size      = sizeof (ReplyBuffer);
+  Reply->Length    = sizeof (EFI_DHCP6_HEADER);
+  Cursor           = Reply->Dhcp6.Option;
   ASSERT_EQ (
-    Dhcp6AppendOption (Ia.ReplyPacket, &Cursor, HTONS (Dhcp6OptServerId), HTONS (sizeof (ServerId)), &ServerId),
+    Dhcp6AppendOption (Reply, &Cursor, HTONS (Dhcp6OptServerId), HTONS (sizeof (ServerId)), &ServerId),
     EFI_SUCCESS
     );
-  Ia.ReplyPacket = (EFI_DHCP6_PACKET *)AllocateCopyPool (sizeof (ReplyBuffer), ReplyBuffer);
-  ASSERT_NE (Ia.ReplyPacket, nullptr);
-
   Config.Dhcp6Callback   = CaptureReleasePayload;
   Config.CallbackContext = &ReleasePayload;
   Service.ClientId       = &ClientId;
@@ -199,43 +310,161 @@ TEST (Dhcp6StopTest, CallbackTplReleasesWithoutPollingOrRetrying) {
   Udp.Instance           = &Instance;
   Instance.Signature     = DHCP6_INSTANCE_SIGNATURE;
   Instance.Service       = &Service;
-  Instance.Config        = &Config;
-  Instance.IaCb.Ia       = &Ia;
+  Instance.Config        = (EFI_DHCP6_CONFIG_DATA *)AllocateCopyPool (sizeof (Config), &Config);
+  Ia                     = (EFI_DHCP6_IA *)AllocateZeroPool (sizeof (*Ia));
+  ASSERT_NE (Instance.Config, nullptr);
+  ASSERT_NE (Ia, nullptr);
+  Instance.IaCb.Ia    = Ia;
+  Ia->State           = Dhcp6Bound;
+  Ia->Descriptor.Type = Dhcp6OptIana;
+  Ia->ReplyPacket     = (EFI_DHCP6_PACKET *)AllocateCopyPool (sizeof (ReplyBuffer), ReplyBuffer);
+  ASSERT_NE (Ia->ReplyPacket, nullptr);
   InitializeListHead (&Instance.TxList);
   mPendingTransmit = NULL;
 
-  ASSERT_EQ (Dhcp6SendReleaseMsg (&Instance, &Ia, FALSE), EFI_SUCCESS);
+  ASSERT_EQ (Dhcp6SendReleaseMsg (&Instance, Ia, FALSE), EFI_SUCCESS);
   EXPECT_TRUE (IsListEmpty (&Instance.TxList));
   ASSERT_NE (mPendingTransmit, nullptr);
   EXPECT_NE (ReleasePayload, (UINTN)NetbufGetByte (mPendingTransmit, 0, NULL));
   Dhcp6OnTransmitted (mPendingTransmit, NULL, EFI_ABORTED, NULL);
   mPendingTransmit = NULL;
-  Ia.State         = Dhcp6Bound;
+  Ia->State        = Dhcp6Bound;
   ReleasePayload   = 0;
 
   EFI_RAISE_TPL    SavedRaiseTpl   = gBS->RaiseTPL;
   EFI_RESTORE_TPL  SavedRestoreTpl = gBS->RestoreTPL;
 
-  gBS->RaiseTPL   = RaiseTplFromCallback;
-  gBS->RestoreTPL = RestoreCallbackTpl;
+  mCurrentTpl     = CallerTpl;
+  gBS->RaiseTPL   = TrackRaiseTpl;
+  gBS->RestoreTPL = TrackRestoreTpl;
   EFI_STATUS  Status = EfiDhcp6Stop (&Instance.Dhcp6);
 
+  EXPECT_EQ (mCurrentTpl, CallerTpl);
+  EXPECT_EQ (Status, WaitForReply ? EFI_ABORTED : EFI_SUCCESS);
+  EXPECT_EQ (Udp.PollCount, WaitForReply ? 1U : 0U);
+  EXPECT_EQ (Instance.IaCb.Ia, Ia);
+  if (Instance.IaCb.Ia != NULL) {
+    EXPECT_EQ (Instance.IaCb.Ia->State, Dhcp6Init);
+  }
+
+  EXPECT_EQ (EfiDhcp6Configure (&Instance.Dhcp6, NULL), EFI_SUCCESS);
   gBS->RaiseTPL   = SavedRaiseTpl;
   gBS->RestoreTPL = SavedRestoreTpl;
 
-  if (Ia.ReplyPacket != NULL) {
-    FreePool (Ia.ReplyPacket);
-  }
-
-  EXPECT_EQ (Status, EFI_SUCCESS);
-  EXPECT_EQ (Udp.PollCount, 0U);
-  EXPECT_EQ (Ia.State, Dhcp6Init);
   ASSERT_NE (mPendingTransmit, nullptr);
   EXPECT_NE (ReleasePayload, 0U);
   EXPECT_NE (ReleasePayload, (UINTN)NetbufGetByte (mPendingTransmit, 0, NULL));
 
   Dhcp6OnTransmitted (mPendingTransmit, NULL, EFI_ABORTED, NULL);
   mPendingTransmit = NULL;
+}
+
+TEST (Dhcp6StopTest, CallbackTplReleasesWithoutPollingOrRetrying) {
+  CheckStopRelease (TPL_CALLBACK);
+}
+
+TEST (Dhcp6StopTest, NestedTeardownAbortsReleaseWait) {
+  CheckStopRelease (TPL_APPLICATION);
+}
+
+TEST (Dhcp6InfoRequestTest, AsyncMappingWaitDefersNestedTeardown) {
+  MockUefiBootServicesTableLib     BsMock;
+  MockUefiRuntimeServicesTableLib  RtMock;
+  EFI_DHCP6_CONFIG_DATA            Config   = { };
+  DHCP6_SERVICE                    Service  = { };
+  DHCP6_INSTANCE                   Instance = { };
+  EFI_DHCP6_DUID                   ClientId = { };
+  EFI_IP6_CONFIG_PROTOCOL          Ip6Cfg   = { };
+  UDP_IO                           UdpIo    = { };
+  EFI_DHCP6_PACKET_OPTION          *OptionRequest;
+  EFI_DHCP6_RETRANSMISSION         Retransmission                                                   = { };
+  EFI_TIME                         Time                                                             = { };
+  UINT8                            OptionBuffer[sizeof (EFI_DHCP6_PACKET_OPTION) + sizeof (UINT16)] = { };
+  EFI_SET_TIMER                    SavedSetTimer                                                    = gBS->SetTimer;
+  EFI_CHECK_EVENT                  SavedCheckEvent                                                  = gBS->CheckEvent;
+  EFI_RAISE_TPL                    SavedRaiseTpl                                                    = gBS->RaiseTPL;
+  EFI_RESTORE_TPL                  SavedRestoreTpl                                                  = gBS->RestoreTPL;
+  EFI_STATUS                       Status;
+
+  EXPECT_CALL (BsMock, gBS_FreePool)
+    .Times (::testing::AnyNumber ())
+    .WillRepeatedly (
+       [] (VOID *Buffer) {
+    FreePool (Buffer);
+    return EFI_SUCCESS;
+  }
+       );
+  EXPECT_CALL (BsMock, gBS_CreateEvent)
+    .WillOnce (
+       [] (UINT32, EFI_TPL, EFI_EVENT_NOTIFY, VOID *, EFI_EVENT *Event) {
+    *Event = (EFI_EVENT)(UINTN)1;
+    return EFI_SUCCESS;
+  }
+       );
+  EXPECT_CALL (BsMock, gBS_CloseEvent)
+    .WillOnce (::testing::Return (EFI_SUCCESS));
+  Time.Year  = 2026;
+  Time.Month = 1;
+  Time.Day   = 1;
+  EXPECT_CALL (RtMock, gRT_GetTime)
+    .WillRepeatedly (
+       ::testing::DoAll (
+                    ::testing::SetArgPointee<0> (Time),
+                    ::testing::Return (EFI_SUCCESS)
+                    )
+       );
+
+  ClientId.Length    = 1;
+  ClientId.Duid[0]   = 1;
+  Service.ClientId   = &ClientId;
+  Service.UdpIo      = &UdpIo;
+  Service.Ip6Cfg     = &Ip6Cfg;
+  Ip6Cfg.GetData     = GetDataForInfoRequest;
+  Instance.Signature = DHCP6_INSTANCE_SIGNATURE;
+  Instance.Config    = (EFI_DHCP6_CONFIG_DATA *)AllocateCopyPool (sizeof (Config), &Config);
+  Instance.Service   = &Service;
+  Instance.IaCb.Ia   = (EFI_DHCP6_IA *)AllocateZeroPool (sizeof (EFI_DHCP6_IA));
+  ASSERT_NE (Instance.Config, nullptr);
+  ASSERT_NE (Instance.IaCb.Ia, nullptr);
+  InitializeListHead (&Instance.TxList);
+  InitializeListHead (&Instance.InfList);
+
+  OptionRequest         = (EFI_DHCP6_PACKET_OPTION *)OptionBuffer;
+  OptionRequest->OpCode = HTONS (Dhcp6OptRequestOption);
+  OptionRequest->OpLen  = HTONS (sizeof (UINT16));
+  Retransmission.Mrc    = 1;
+  mCurrentTpl           = TPL_APPLICATION;
+  mSendDatagramStatus   = EFI_NO_MAPPING;
+  mInfoRequestInstance  = &Instance;
+  gBS->SetTimer         = SetMappingTimer;
+  gBS->CheckEvent       = CheckMappingTimer;
+  gBS->RaiseTPL         = TrackRaiseTpl;
+  gBS->RestoreTPL       = TrackRestoreTpl;
+
+  Status = EfiDhcp6InfoRequest (
+             &Instance.Dhcp6,
+             TRUE,
+             OptionRequest,
+             0,
+             NULL,
+             &Retransmission,
+             (EFI_EVENT)(UINTN)1,
+             InfoReplyNotExpected,
+             NULL
+             );
+
+  EXPECT_EQ (Status, EFI_ABORTED);
+  EXPECT_FALSE (Instance.SyncOperationInProgress);
+  EXPECT_TRUE (IsListEmpty (&Instance.InfList));
+  EXPECT_EQ (mCurrentTpl, (EFI_TPL)TPL_APPLICATION);
+  EXPECT_EQ (EfiDhcp6Configure (&Instance.Dhcp6, NULL), EFI_SUCCESS);
+
+  gBS->SetTimer        = SavedSetTimer;
+  gBS->CheckEvent      = SavedCheckEvent;
+  gBS->RaiseTPL        = SavedRaiseTpl;
+  gBS->RestoreTPL      = SavedRestoreTpl;
+  mInfoRequestInstance = NULL;
+  mSendDatagramStatus  = EFI_SUCCESS;
 }
 
 ////////////////////////////////////////////////////////////////////////
