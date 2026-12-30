@@ -319,6 +319,15 @@ EfiPxeBcStop (
   }
 
   if (Mode->UsingIpv6) {
+    // Release is best-effort; Configure(NULL) determines whether teardown can proceed.
+    Private->Dhcp6->Stop (Private->Dhcp6);
+    Status = Private->Dhcp6->Configure (Private->Dhcp6, NULL);
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+  }
+
+  if (Mode->UsingIpv6) {
     NotifyEvent = Private->Ip6AddressNotifyEvent;
     if (NotifyEvent != NULL) {
       Private->Ip6AddressNotifyEvent = NULL;
@@ -337,8 +346,6 @@ EfiPxeBcStop (
     //
     ZeroMem (&Private->Udp6CfgData.StationAddress, sizeof (EFI_IPv6_ADDRESS));
     ZeroMem (&Private->Ip6CfgData.StationAddress, sizeof (EFI_IPv6_ADDRESS));
-    Private->Dhcp6->Stop (Private->Dhcp6);
-    Private->Dhcp6->Configure (Private->Dhcp6, NULL);
     Private->Udp6Write->Configure (Private->Udp6Write, NULL);
     Private->Udp6Read->Groups (Private->Udp6Read, FALSE, NULL);
     Private->Udp6Read->Configure (Private->Udp6Read, NULL);

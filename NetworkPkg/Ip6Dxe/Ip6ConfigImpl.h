@@ -280,6 +280,8 @@ Ip6ConfigInitInstance (
 /**
   Release an IP6_CONFIG_INSTANCE.
 
+  The DHCPv6 child must have been destroyed before releasing its callback data.
+
   @param[in, out] Instance    The buffer of IP6_CONFIG_INSTANCE to be freed.
 
 **/
