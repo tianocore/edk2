@@ -314,7 +314,7 @@ VirtioKeyboardConvertKeyCode (
       // If we are processing a shiftable character, clear the explicit shift state (if any)
       // because it is now reflected in the character representation itself.
       // "if a class of printable characters that are normally adjusted by shift modifiers
-      // (e.g. Shift Key + “f” key) would be presented solely as a KeyData.Key.UnicodeChar
+      // (e.g. Shift Key + "f" key) would be presented solely as a KeyData.Key.UnicodeChar
       // without the associated shift state."
       if (MapShift[Code] != Map[Code]) {
         KeyData->KeyState.KeyShiftState &= ~(EFI_LEFT_SHIFT_PRESSED | EFI_RIGHT_SHIFT_PRESSED);
