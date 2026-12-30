@@ -34,15 +34,17 @@ ArmPlatformGetBootMode (
   );
 
 /**
-  First platform specific function to be called in the PEI phase
+  First platform specific function to be called in SEC
 
-  This function is actually the first function called by the PrePi
-  or PrePeiCore modules. It allows to retrieve arguments passed to
-  the UEFI firmware through the CPU registers.
+  This function is actually the first function called by the Sec
+  or PeilessSec module. It allows the platform to retrieve arguments
+  passed to the UEFI firmware through the CPU registers.
 
-  This function might be written into assembler as no stack are set
+  This function must be written in assembly as no stack is set
   when the function is invoked.
 
+  If UEFI runs at EL2, the platform must configure the default
+  values of HCR_EL2. Only TGE will be set by the core code.
 **/
 VOID
 ArmPlatformPeiBootAction (
