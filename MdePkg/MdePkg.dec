@@ -348,7 +348,7 @@
   ##  @libraryclass  Provides function to support FV operatation.
   FvLib|Include/Library/FvLib.h
 
-[LibraryClasses.X64]
+[LibraryClasses.X64, LibraryClasses.RISCV64]
   ##  @libraryclass  Defines a set of interfaces for the MM core entrypoint. The AARCH64 version lives in ArmPkg
   #
   StandaloneMmCoreEntryPoint|Include/Library/StandaloneMmCoreEntryPoint.h
@@ -357,6 +357,11 @@
   ##  @libraryclass  Provides function to make ecalls to SBI
   BaseRiscVSbiLib|Include/Library/BaseRiscVSbiLib.h
   DxeRiscvMpxyLib|Include/Library/DxeRiscvMpxy.h
+
+  ## @libraryclass Provides SBI MPXY communication services for the
+  #  RISC-V Standalone MM core without relying on UEFI Boot Services.
+  #
+  MmRiscvMpxyLib|Include/Library/MmRiscvMpxyLib.h
 
 [LibraryClasses.AARCH64]
   ##  @libraryclass  Provides an interface to Arm registers.
