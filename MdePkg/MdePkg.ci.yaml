@@ -189,6 +189,7 @@
             "Library/MipiSysTLib/mipi_syst.h"   # generated from mipisyst submodule
             ],                       # use gitignore syntax to ignore errors in matching files
         "ExtendWords": [             # words to extend to the dictionary for this package
+            "svpbmt",           # RISC-V Svpbmt extension
             # Deprecated backward-compatible aliases for old misspelled
             # identifiers that will be removed.
             "ahthentication",   # Nvme.h
