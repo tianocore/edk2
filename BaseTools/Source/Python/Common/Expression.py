@@ -401,6 +401,9 @@ class ValueExpression(BaseExpression):
 
         self._Expr = self._Expr.strip()
         if RealValue and Depth == 0:
+            # A simple byte array is returned as is, so do not tokenize it.
+            if _NormalizeSimpleByteArray(self._Expr) is not None:
+                return self._Expr
             self._Token = self._Expr
             if self.__IsNumberToken():
                 return self._Expr
