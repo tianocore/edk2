@@ -1310,6 +1310,12 @@ NetLibDetectMedia (
   fails, fall back to SNP and poll for media to become present for up to the smaller of
   Timeout and SNP_MEDIA_DETECT_WAITING_TIME, with SNP_MEDIA_DETECT_ATTEMPTS attempts.
 
+  If AIP cannot supply the media state and SNP does not support media detection,
+  this function reports EFI_IO_BUS_IP_NETWORK | EFI_IOB_EC_NOT_SUPPORTED with type
+  EFI_ERROR_CODE | EFI_ERROR_MINOR and includes the SNP device path if available.
+  A temporary AIP error can also lead to this report. The report can occur more
+  than once for the same device in one boot.
+
   @param[in]   ServiceHandle    The handle where network service binding protocols are
                                 installed on.
   @param[in]   Timeout          The maximum number of 100ns units to wait when network

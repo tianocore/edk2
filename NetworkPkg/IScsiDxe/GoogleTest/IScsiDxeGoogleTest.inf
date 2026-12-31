@@ -19,10 +19,12 @@
   IScsiDxeGoogleTest.cpp
   IScsiDhcp6GoogleTest.cpp
   IScsiConfigGoogleTest.cpp
+  IScsiProtoGoogleTest.cpp
   ../IScsiConfig.c
   ../IScsiConfigStrings.uni
   ../IScsiDhcp6.c
   ../IScsiInitiatorName.c
+  ../IScsiProto.c
 
 [Packages]
   CryptoPkg/CryptoPkg.dec
@@ -35,8 +37,11 @@
   GoogleTestLib
   DebugLib
   HiiLib
+  MemoryAllocationLib
   NetLib
   PcdLib
+  SafeIntLib
+  UefiBootServicesTableLib
   UefiHiiServicesLib
   UefiRuntimeServicesTableLib
 
@@ -46,6 +51,8 @@
   gEfiDhcp6ServiceBindingProtocolGuid
   gEfiHiiConfigAccessProtocolGuid
   gEfiIScsiInitiatorNameProtocolGuid
+  gEfiTcp4ProtocolGuid
+  gEfiTcp6ProtocolGuid
 
 [Guids]
   gEfiIfrTianoGuid

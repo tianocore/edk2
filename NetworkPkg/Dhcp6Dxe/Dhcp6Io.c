@@ -923,7 +923,7 @@ Dhcp6SeekStsOption (
   @param[in]  Packet          The pointer to transmit message.
   @param[in]  Elapsed         The pointer to the elapsed time value to fill in.
 
-  @retval EFI_SUCCESS           Successfully transmitted the packet.
+  @retval EFI_SUCCESS           The packet was queued for transmission.
   @retval EFI_OUT_OF_RESOURCES  Required system resources could not be allocated.
   @retval Others                Failed to transmit the packet.
 
@@ -937,26 +937,27 @@ Dhcp6TransmitPacket (
 {
   EFI_STATUS     Status;
   NET_BUF        *Wrap;
-  NET_FRAGMENT   Frag;
+  UINT8          *Payload;
   UDP_END_POINT  EndPt;
   DHCP6_SERVICE  *Service;
 
   Service = Instance->Service;
 
   //
-  // Wrap it into a netbuf then send it.
+  // UDP can still be sending after the retry list frees or updates the packet.
   //
-  Frag.Bulk = (UINT8 *)&Packet->Dhcp6.Header;
-  Frag.Len  = Packet->Length;
-
-  //
-  // Do not register free packet here, which will be handled in retry list.
-  //
-  Wrap = NetbufFromExt (&Frag, 1, 0, 0, Dhcp6DummyExtFree, NULL);
-
+  Wrap = NetbufAlloc (Packet->Length);
   if (Wrap == NULL) {
     return EFI_OUT_OF_RESOURCES;
   }
+
+  if (Elapsed != NULL) {
+    SetElapsedTime (Elapsed, Instance);
+  }
+
+  Payload = NetbufAllocSpace (Wrap, Packet->Length, NET_BUF_TAIL);
+  ASSERT (Payload != NULL);
+  CopyMem (Payload, &Packet->Dhcp6.Header, Packet->Length);
 
   //
   // Multicast the Dhcp6 message, unless get the unicast server address by option.
@@ -979,13 +980,6 @@ Dhcp6TransmitPacket (
 
   EndPt.RemotePort = DHCP6_PORT_SERVER;
   EndPt.LocalPort  = DHCP6_PORT_CLIENT;
-
-  //
-  // Update the elapsed time value.
-  //
-  if (Elapsed != NULL) {
-    SetElapsedTime (Elapsed, Instance);
-  }
 
   //
   // Send out the message by the configured Udp6Io.
@@ -1532,8 +1526,9 @@ ON_ERROR:
 
   @param[in]  Instance        The pointer to the Dhcp6 instance.
   @param[in]  RelIa           The pointer to the release Ia.
+  @param[in]  Retransmit      Keep the Release for retries until a Reply or timeout.
 
-  @retval EFI_SUCCESS           Created and sent the release message successfully.
+  @retval EFI_SUCCESS           The Release was queued for transmission.
   @retval EFI_OUT_OF_RESOURCES  Required system resources could not be allocated.
   @retval EFI_DEVICE_ERROR      An unexpected error.
   @retval Others                Failed to send the release message.
@@ -1542,7 +1537,8 @@ ON_ERROR:
 EFI_STATUS
 Dhcp6SendReleaseMsg (
   IN DHCP6_INSTANCE  *Instance,
-  IN EFI_DHCP6_IA    *RelIa
+  IN EFI_DHCP6_IA    *RelIa,
+  IN BOOLEAN         Retransmit
   )
 {
   EFI_STATUS        Status;
@@ -1664,8 +1660,9 @@ Dhcp6SendReleaseMsg (
   Instance->IaCb.Ia->State = Dhcp6Releasing;
 
   Status = Dhcp6TransmitPacket (Instance, Packet, Elapsed);
-  if (EFI_ERROR (Status)) {
-    goto ON_ERROR;
+  if (EFI_ERROR (Status) || !Retransmit) {
+    FreePool (Packet);
+    return Status;
   }
 
   //
