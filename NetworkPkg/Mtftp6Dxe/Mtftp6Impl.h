@@ -118,7 +118,7 @@ struct _MTFTP6_SERVICE {
   UINT16                          ChildrenNum;
   LIST_ENTRY                      Children;
   //
-  // It is used to be as internal calculagraph for all instances.
+  // It is used to be as internal timer for all instances.
   //
   EFI_EVENT                       Timer;
   //

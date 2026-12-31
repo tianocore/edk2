@@ -16,7 +16,7 @@
 ///
 #define IP6_MAX_IPSEC_HEADLEN  54
 
-#define IP6_ASSEMLE_HASH_SIZE  127
+#define IP6_ASSEMBLE_HASH_SIZE  127
 ///
 /// Lift time in seconds.
 ///
@@ -26,7 +26,7 @@
 #define IP6_GET_CLIP_INFO(Packet)  ((IP6_CLIP_INFO *) ((Packet)->ProtoData))
 
 #define IP6_ASSEMBLE_HASH(Dst, Src, Id)  \
-          ((*((UINT32 *) (Dst)) + *((UINT32 *) (Src)) + (Id)) % IP6_ASSEMLE_HASH_SIZE)
+          ((*((UINT32 *) (Dst)) + *((UINT32 *) (Src)) + (Id)) % IP6_ASSEMBLE_HASH_SIZE)
 
 #define IP6_RXDATA_WRAP_SIZE(NumFrag) \
           (sizeof (IP6_RXDATA_WRAP) + sizeof (EFI_IP6_FRAGMENT_DATA) * ((NumFrag) - 1))
@@ -86,7 +86,7 @@ typedef struct {
 // as hash table.
 //
 typedef struct {
-  LIST_ENTRY    Bucket[IP6_ASSEMLE_HASH_SIZE];
+  LIST_ENTRY    Bucket[IP6_ASSEMBLE_HASH_SIZE];
 } IP6_ASSEMBLE_TABLE;
 
 /**
@@ -188,7 +188,7 @@ Ip6CleanAssembleTable (
   );
 
 /**
-  Demultiple the packet. the packet delivery is processed in two
+  Demultiplex the packet. the packet delivery is processed in two
   passes. The first pass will enqueue a shared copy of the packet
   to each IP6 child that accepts the packet. The second pass will
   deliver a non-shared copy of the packet to each IP6 child that

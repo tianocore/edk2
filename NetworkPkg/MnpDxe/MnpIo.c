@@ -188,7 +188,7 @@ MnpBuildTxPacket (
 /**
   Synchronously send out the packet.
 
-  This function places the packet buffer to SNP driver's tansmit queue. The packet
+  This function places the packet buffer to SNP driver's transmit queue. The packet
   can be considered successfully sent out once SNP accept the packet, while the
   packet buffer recycle is deferred for better performance.
 
@@ -539,7 +539,7 @@ MnpQueueRcvdPacket (
   @param[in]  GroupAddress      Pointer to the GroupAddress, the GroupAddress is
                                 non-NULL and it contains the destination multicast
                                 mac address of the received packet if the packet
-                                destinated to a multicast mac address.
+                                destined for a multicast MAC address.
   @param[in]  PktAttr           The received packets attribute.
 
   @return The received packet matches the instance's receive filters or not.
@@ -592,7 +592,7 @@ MnpMatchPacket (
       GroupCtrlBlk = NET_LIST_USER_STRUCT (Entry, MNP_GROUP_CONTROL_BLOCK, CtrlBlkEntry);
       if (GroupCtrlBlk->GroupAddress == GroupAddress) {
         //
-        // The instance is configured to receiveing packets destinated to this
+        // The instance is configured to receive packets destined for this
         // multicast address.
         //
         return TRUE;
@@ -616,7 +616,7 @@ MnpMatchPacket (
                                      result in EFI_MANAGED_NETWORK_RECEIVE_DATA.
   @param[out]      GroupAddress      Pointer to pointer to a MNP_GROUP_ADDRESS used to
                                      pass out the address of the multicast address the
-                                     received packet destinated to.
+                                     received packet is destined for.
   @param[out]      PktAttr           Pointer to the buffer used to save the analysed
                                      packet attribute.
 
@@ -660,7 +660,7 @@ MnpAnalysePacket (
 
   if (!NET_MAC_EQUAL (&SnpMode->CurrentAddress, BufPtr, SnpMode->HwAddressSize)) {
     //
-    // This packet isn't destinated to our current mac address, it't not unicast.
+    // This packet isn't destined for our current MAC address, so it isn't unicast.
     //
     *PktAttr = 0;
 
@@ -685,7 +685,7 @@ MnpAnalysePacket (
       if (!RxData->MulticastFlag) {
         //
         // No match, set GroupAddress to NULL. This multicast packet must
-        // be the result of PROMISUCOUS or PROMISUCOUS_MULTICAST flag is on.
+        // have been received because the PROMISCUOUS or PROMISCUOUS_MULTICAST flag is set.
         //
         *GroupAddress           = NULL;
         RxData->PromiscuousFlag = TRUE;

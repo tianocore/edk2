@@ -73,7 +73,7 @@ WifiMgrGetNicByIndex (
   );
 
 /**
-  Find a network profile through its' SSId and securit type, and the SSId is an unicode string.
+  Find a network profile through its' SSId and security type, and the SSId is an unicode string.
 
   @param[in]  SSId                   The target network's SSId.
   @param[in]  SecurityType           The target network's security type.
@@ -90,7 +90,7 @@ WifiMgrGetProfileByUnicodeSSId (
   );
 
 /**
-  Find a network profile through its' SSId and securit type, and the SSId is an ascii string.
+  Find a network profile through its' SSId and security type, and the SSId is an ascii string.
 
   @param[in]  SSId                   The target network's SSId.
   @param[in]  SecurityType           The target network's security type.
@@ -216,7 +216,7 @@ WifiMgrGetSupportedSuites (
 /**
   Clean secrets from a network profile.
 
-  @param[in]   Profile               The profile to be cleanned.
+  @param[in]   Profile               The profile to be cleaned.
 
 **/
 VOID

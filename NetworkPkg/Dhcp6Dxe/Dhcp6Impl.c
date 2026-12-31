@@ -162,10 +162,13 @@ ON_ERROR:
   before DHCPv6 standard process can be started again. This function can be
   called when the Dhcp6 instance is in any state.
 
+  At TPL_CALLBACK, send a best-effort Release without waiting for a Reply.
+
   @param[in]  This              The pointer to the Dhcp6 protocol.
 
   @retval EFI_SUCCESS           The Dhcp6 instance is now in the Dhcp6Init state.
   @retval EFI_INVALID_PARAMETER This is NULL.
+  @retval EFI_UNSUPPORTED       The caller's TPL is above TPL_CALLBACK.
 
 **/
 EFI_STATUS
@@ -175,18 +178,17 @@ EfiDhcp6Stop (
   )
 {
   EFI_TPL            OldTpl;
+  EFI_TPL            CurrentTpl;
   EFI_STATUS         Status;
   EFI_UDP6_PROTOCOL  *Udp6;
   DHCP6_INSTANCE     *Instance;
-  DHCP6_SERVICE      *Service;
+  BOOLEAN            WaitForReply;
 
   if (This == NULL) {
     return EFI_INVALID_PARAMETER;
   }
 
   Instance = DHCP6_INSTANCE_FROM_THIS (This);
-  Service  = Instance->Service;
-  Udp6     = Service->UdpIo->Protocol.Udp6;
   Status   = EFI_SUCCESS;
 
   //
@@ -194,6 +196,13 @@ EfiDhcp6Stop (
   //
   if (Instance->Config == NULL) {
     return Status;
+  }
+
+  CurrentTpl = EfiGetCurrentTpl ();
+  ASSERT (CurrentTpl <= TPL_CALLBACK);
+  if (CurrentTpl > TPL_CALLBACK) {
+    DEBUG ((DEBUG_ERROR, "%a: Cannot stop DHCPv6 above TPL_CALLBACK\n", __func__));
+    return EFI_UNSUPPORTED;
   }
 
   ASSERT (Instance->IaCb.Ia != NULL);
@@ -209,22 +218,25 @@ EfiDhcp6Stop (
     goto ON_EXIT;
   }
 
-  //
-  // Release the current ready Ia.
-  //
   OldTpl = gBS->RaiseTPL (TPL_CALLBACK);
 
-  Instance->UdpSts = EFI_ALREADY_STARTED;
-  Status           = Dhcp6SendReleaseMsg (Instance, Instance->IaCb.Ia);
+  //
+  // The retransmission timer cannot run if teardown entered at TPL_CALLBACK.
+  //
+  WaitForReply = (Instance->Config->IaInfoEvent == NULL) && (OldTpl < TPL_CALLBACK);
+  if (WaitForReply) {
+    Instance->UdpSts = EFI_ALREADY_STARTED;
+  }
+
+  Status = Dhcp6SendReleaseMsg (Instance, Instance->IaCb.Ia, WaitForReply);
   gBS->RestoreTPL (OldTpl);
   if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_ERROR, "%a: Dhcp6SendReleaseMsg() failed: %r\n", __func__, Status));
     goto ON_EXIT;
   }
 
-  //
-  // Poll udp out of the net tpl if synchronous call.
-  //
-  if (Instance->Config->IaInfoEvent == NULL) {
+  if (WaitForReply) {
+    Udp6 = Instance->Service->UdpIo->Protocol.Udp6;
     ASSERT (Udp6 != NULL);
     while (Instance->UdpSts == EFI_ALREADY_STARTED) {
       Udp6->Poll (Udp6);
@@ -1082,7 +1094,7 @@ EfiDhcp6Release (
   //
   // Send the release message to start exchange process.
   //
-  Status = Dhcp6SendReleaseMsg (Instance, RelIa);
+  Status = Dhcp6SendReleaseMsg (Instance, RelIa, TRUE);
 
   if (EFI_ERROR (Status)) {
     goto ON_ERROR;

@@ -44,18 +44,18 @@ IsDerPemEncodeCertificate (
 
 /**
   Read file content into BufferPtr, the size of the allocate buffer
-  is *FileSize plus AddtionAllocateSize.
+  is *FileSize plus AdditionalAllocateSize.
 
-  @param[in]       FileHandle            The file to be read.
-  @param[in, out]  BufferPtr             Pointers to the pointer of allocated buffer.
-  @param[out]      FileSize              Size of input file
-  @param[in]       AddtionAllocateSize   Addtion size the buffer need to be allocated.
-                                         In case the buffer need to contain others besides the file content.
+  @param[in]       FileHandle              The file to be read.
+  @param[in, out]  BufferPtr               Pointers to the pointer of allocated buffer.
+  @param[out]      FileSize                Size of input file
+  @param[in]       AdditionalAllocateSize  Additional size the buffer need to be allocated.
+                                           In case the buffer need to contain others besides the file content.
 
-  @retval   EFI_SUCCESS                  The file was read into the buffer.
-  @retval   EFI_INVALID_PARAMETER        A parameter was invalid.
-  @retval   EFI_OUT_OF_RESOURCES         A memory allocation failed.
-  @retval   others                       Unexpected error.
+  @retval   EFI_SUCCESS                    The file was read into the buffer.
+  @retval   EFI_INVALID_PARAMETER          A parameter was invalid.
+  @retval   EFI_OUT_OF_RESOURCES           A memory allocation failed.
+  @retval   others                         Unexpected error.
 
 **/
 EFI_STATUS
@@ -63,7 +63,7 @@ ReadFileContent (
   IN      EFI_FILE_HANDLE  FileHandle,
   IN OUT  VOID             **BufferPtr,
   OUT  UINTN               *FileSize,
-  IN      UINTN            AddtionAllocateSize
+  IN      UINTN            AdditionalAllocateSize
   )
 {
   UINTN       BufferSize;
@@ -95,7 +95,7 @@ ReadFileContent (
     goto ON_EXIT;
   }
 
-  BufferSize = (UINTN)SourceFileSize + AddtionAllocateSize;
+  BufferSize = (UINTN)SourceFileSize + AdditionalAllocateSize;
   Buffer     =  AllocateZeroPool (BufferSize);
   if (Buffer == NULL) {
     return EFI_OUT_OF_RESOURCES;
@@ -146,7 +146,7 @@ DevicePathToStr (
 
   @param DevicePath       Device path.
 
-  @retval NULL            Not enough memory resourece for AllocateCopyPool.
+  @retval NULL            Not enough memory resource for AllocateCopyPool.
   @retval Other           A new allocated string that represents the file name.
 
 **/

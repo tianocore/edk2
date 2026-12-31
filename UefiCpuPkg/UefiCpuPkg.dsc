@@ -225,6 +225,7 @@
 
 [Components.RISCV64]
   UefiCpuPkg/Library/BaseRiscVMmuLib/BaseRiscVMmuLib.inf
+  UefiCpuPkg/Library/CpuExceptionHandlerLib/BaseCpuExceptionHandlerLib.inf
   UefiCpuPkg/Library/RiscV64CpuTimerLib/RiscV64CpuTimerDxeLib.inf
   UefiCpuPkg/Library/RiscV64CpuTimerLib/RiscV64CpuTimerSecLib.inf
   UefiCpuPkg/CpuTimerDxeRiscV64/CpuTimerDxeRiscV64.inf

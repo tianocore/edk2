@@ -24,7 +24,7 @@ Ip6OnFrameSent (
   );
 
 /**
-  Fileter function to cancel all the frame related to an IP instance.
+  Filter function to cancel all the frame related to an IP instance.
 
   @param[in]  Frame             The transmit request to test whether to cancel.
   @param[in]  Context           The context which is the Ip instance that issued
@@ -261,8 +261,8 @@ Ip6CreateInterface (
              Ip6Addr,
              FALSE,
              IP6_LINK_LOCAL_PREFIX_LENGTH,
-             (UINT32)IP6_INFINIT_LIFETIME,
-             (UINT32)IP6_INFINIT_LIFETIME,
+             (UINT32)IP6_INFINITE_LIFETIME,
+             (UINT32)IP6_INFINITE_LIFETIME,
              NULL,
              NULL
              );
@@ -461,7 +461,7 @@ Ip6RecycleFrame (
 
 /**
   Received a frame from MNP. Wrap it in net buffer then deliver
-  it to IP's input function. The ownship of the packet also
+  it to IP's input function. The ownership of the packet also
   is transferred to IP. When Ip is finished with this packet, it
   will call NetbufFree to release the packet, NetbufFree will
   again call the Ip6RecycleFrame to signal MNP's event and free

@@ -168,7 +168,7 @@ NetHttpParseAuthority (
   HTTP_URL_PARSE_STATE  State;
   UINT32                Field;
   UINT32                OldField;
-  BOOLEAN               IsrightBracket;
+  BOOLEAN               IsRightBracket;
 
   ASSERT ((UrlParser->FieldBitMap & BIT (HTTP_URI_FIELD_AUTHORITY)) != 0);
 
@@ -181,13 +181,13 @@ NetHttpParseAuthority (
     State = UrlParserHost;
   }
 
-  IsrightBracket = FALSE;
+  IsRightBracket = FALSE;
   Field          = HTTP_URI_FIELD_MAX;
   OldField       = Field;
   Authority      = Url + UrlParser->FieldData[HTTP_URI_FIELD_AUTHORITY].Offset;
   Length         = UrlParser->FieldData[HTTP_URI_FIELD_AUTHORITY].Length;
   for (Char = Authority; Char < Authority + Length; Char++) {
-    State = NetHttpParseAuthorityChar (*Char, State, &IsrightBracket);
+    State = NetHttpParseAuthorityChar (*Char, State, &IsRightBracket);
     switch (State) {
       case UrlParserStateMax:
         return EFI_INVALID_PARAMETER;
@@ -2149,7 +2149,7 @@ HttpIsValidHttpHeader (
 /**
   Create a HTTP_IO_HEADER to hold the HTTP header items.
 
-  @param[in]  MaxHeaderCount         The maximun number of HTTP header in this holder.
+  @param[in]  MaxHeaderCount         The maximum number of HTTP header in this holder.
 
   @return    A pointer of the HTTP header holder or NULL if failed.
 

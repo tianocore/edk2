@@ -591,6 +591,28 @@ EcGetPubKey (
 }
 
 /**
+  Sets the public key component into the established EC context.
+
+  @param[in, out]  EcContext      Pointer to EC context being set.
+  @param[in]       PublicKey      Pointer to the public key X,Y.
+  @param[in]       PublicKeySize  Size of PublicKey in bytes.
+
+  @retval  TRUE   EC public key was set successfully.
+  @retval  FALSE  Invalid EC context, size, or point not on the curve.
+**/
+BOOLEAN
+EFIAPI
+EcSetPubKey (
+  IN OUT  VOID         *EcContext,
+  IN      CONST UINT8  *PublicKey,
+  IN      UINTN        PublicKeySize
+  )
+{
+  ASSERT (FALSE);
+  return FALSE;
+}
+
+/**
   Computes exchanged common key.
   Given peer's public key (X, Y), this function computes the exchanged common key,
   based on its own context including value of curve parameter and random secret.

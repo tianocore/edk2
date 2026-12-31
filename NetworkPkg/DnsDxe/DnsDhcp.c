@@ -68,7 +68,7 @@ DhcpCommonNotify (
 
   @param  Dhcp4            The DHCP4 protocol.
   @param  Packet           Packet waiting for parse.
-  @param  DnsServerInfor   The required Dns4 server information.
+  @param  DnsServerInfo    The required Dns4 server information.
 
   @retval EFI_SUCCESS           The DNS information is got from the DHCP ACK.
   @retval EFI_NO_MAPPING        DHCP failed to acquire address and other information.
@@ -80,7 +80,7 @@ EFI_STATUS
 ParseDhcp4Ack (
   IN EFI_DHCP4_PROTOCOL  *Dhcp4,
   IN EFI_DHCP4_PACKET    *Packet,
-  IN DNS4_SERVER_INFOR   *DnsServerInfor
+  IN DNS4_SERVER_INFO    *DnsServerInfo
   )
 {
   EFI_STATUS               Status;
@@ -135,8 +135,8 @@ ParseDhcp4Ack (
         CopyMem (ServerList + Count, &OptionList[Index]->Data[4 * Count], sizeof (EFI_IPv4_ADDRESS));
       }
 
-      *(DnsServerInfor->ServerCount) = ServerCount;
-      DnsServerInfor->ServerList     = ServerList;
+      *(DnsServerInfo->ServerCount) = ServerCount;
+      DnsServerInfo->ServerList     = ServerList;
 
       Status = EFI_SUCCESS;
     }
@@ -175,7 +175,7 @@ ParseDhcp6Ack (
   EFI_STATUS               Status;
   UINT32                   OptionCount;
   EFI_DHCP6_PACKET_OPTION  **OptionList;
-  DNS6_SERVER_INFOR        *DnsServerInfor;
+  DNS6_SERVER_INFO         *DnsServerInfo;
   UINT32                   ServerCount;
   EFI_IPv6_ADDRESS         *ServerList;
   UINT32                   Index;
@@ -201,7 +201,7 @@ ParseDhcp6Ack (
     return EFI_DEVICE_ERROR;
   }
 
-  DnsServerInfor = (DNS6_SERVER_INFOR *)Context;
+  DnsServerInfo = (DNS6_SERVER_INFO *)Context;
 
   for (Index = 0; Index < OptionCount; Index++) {
     OptionList[Index]->OpCode = NTOHS (OptionList[Index]->OpCode);
@@ -228,8 +228,8 @@ ParseDhcp6Ack (
         CopyMem (ServerList + Count, &OptionList[Index]->Data[16 * Count], sizeof (EFI_IPv6_ADDRESS));
       }
 
-      *(DnsServerInfor->ServerCount) = ServerCount;
-      DnsServerInfor->ServerList     = ServerList;
+      *(DnsServerInfo->ServerCount) = ServerCount;
+      DnsServerInfo->ServerList     = ServerList;
     }
   }
 
@@ -273,7 +273,7 @@ GetDns4ServerFromDhcp4 (
   EFI_IP4_CONFIG2_INTERFACE_INFO   *InterfaceInfo;
   EFI_DHCP4_PACKET                 SeedPacket;
   EFI_DHCP4_PACKET_OPTION          *ParaList[2];
-  DNS4_SERVER_INFOR                DnsServerInfor;
+  DNS4_SERVER_INFO                 DnsServerInfo;
 
   EFI_DHCP4_TRANSMIT_RECEIVE_TOKEN  Token;
   BOOLEAN                           IsDone;
@@ -304,11 +304,11 @@ GetDns4ServerFromDhcp4 (
 
   ZeroMem (&MnpConfigData, sizeof (EFI_MANAGED_NETWORK_CONFIG_DATA));
 
-  ZeroMem (&DnsServerInfor, sizeof (DNS4_SERVER_INFOR));
+  ZeroMem (&DnsServerInfo, sizeof (DNS4_SERVER_INFO));
 
   ZeroMem (&Token, sizeof (EFI_DHCP4_TRANSMIT_RECEIVE_TOKEN));
 
-  DnsServerInfor.ServerCount = DnsServerCount;
+  DnsServerInfo.ServerCount = DnsServerCount;
 
   IsDone = FALSE;
 
@@ -517,13 +517,13 @@ GetDns4ServerFromDhcp4 (
   //
   if (IsDone && !EFI_ERROR (Token.Status)) {
     for (Index = 0; Index < Token.ResponseCount; Index++) {
-      Status = ParseDhcp4Ack (Dhcp4, &Token.ResponseList[Index], &DnsServerInfor);
+      Status = ParseDhcp4Ack (Dhcp4, &Token.ResponseList[Index], &DnsServerInfo);
       if (!EFI_ERROR (Status)) {
         break;
       }
     }
 
-    *DnsServerList = DnsServerInfor.ServerList;
+    *DnsServerList = DnsServerInfo.ServerList;
   } else {
     Status = Token.Status;
   }
@@ -628,16 +628,16 @@ GetDns6ServerFromDhcp6 (
   EFI_DHCP6_RETRANSMISSION  InfoReqReXmit;
   EFI_EVENT                 Timer;
   EFI_STATUS                MediaStatus;
-  DNS6_SERVER_INFOR         DnsServerInfor;
+  DNS6_SERVER_INFO          DnsServerInfo;
 
   Dhcp6Handle = NULL;
   Dhcp6       = NULL;
   Oro         = NULL;
   Timer       = NULL;
 
-  ZeroMem (&DnsServerInfor, sizeof (DNS6_SERVER_INFOR));
+  ZeroMem (&DnsServerInfo, sizeof (DNS6_SERVER_INFO));
 
-  DnsServerInfor.ServerCount = DnsServerCount;
+  DnsServerInfo.ServerCount = DnsServerCount;
 
   //
   // Check media status before doing DHCP.
@@ -701,7 +701,7 @@ GetDns6ServerFromDhcp6 (
                     &InfoReqReXmit,
                     NULL,
                     ParseDhcp6Ack,
-                    &DnsServerInfor
+                    &DnsServerInfo
                     );
   if (Status == EFI_NO_MAPPING) {
     Status = gBS->CreateEvent (EVT_TIMER, TPL_CALLBACK, NULL, NULL, &Timer);
@@ -731,13 +731,13 @@ GetDns6ServerFromDhcp6 (
                           &InfoReqReXmit,
                           NULL,
                           ParseDhcp6Ack,
-                          &DnsServerInfor
+                          &DnsServerInfo
                           );
       }
     } while (TimerStatus == EFI_NOT_READY);
   }
 
-  *DnsServerList = DnsServerInfor.ServerList;
+  *DnsServerList = DnsServerInfo.ServerList;
 
 ON_EXIT:
 

@@ -65,9 +65,41 @@
 
     ## options defined ci/Plugin/SpellCheck
     "SpellCheck": {
-        "AuditOnly": True,           # Fails test but run in AuditOnly mode to collect log
+        "AuditOnly": False,          # Fail CI on spelling errors
         "IgnoreFiles": [],           # use gitignore syntax to ignore errors in matching files
-        "ExtendWords": [],           # words to extend to the dictionary for this package
+        "ExtendWords": [
+            "capablity", # Spelling from the UEFI specification
+            "centiseconds",
+            "classe",
+            "cport",
+            "htonlll",
+            "igmpv",
+            "localip",
+            "magik",     # Spelling from the UEFI specification
+            "memio",
+            "mnp",
+            "noaddrsavail",
+            "ntohlll",
+            "optoins",   # Spelling from the UEFI specification
+            "optype",
+            "pmksa",
+            "pmksasha",
+            "psksha",
+            "pxebc",
+            "remoteip",
+            "rxdata",
+            "scsiisid",
+            "seauth",
+            "txtoken",
+            "udpio",
+            "unfragmentable",
+            "unfragmented",
+            "unhighlight",
+            "unreconfigurable",
+            "unstarted",
+            "vconfig",
+            "xmits"
+        ],
         "IgnoreStandardPaths": [],   # Standard Plugin defined paths that should be ignore
         "AdditionalIncludePaths": [] # Additional paths to spell check (wildcards supported)
     },

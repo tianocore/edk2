@@ -17,7 +17,7 @@ EFI_DRIVER_BINDING_PROTOCOL  gMtftp4DriverBinding = {
   NULL
 };
 
-EFI_SERVICE_BINDING_PROTOCOL  gMtftp4ServiceBindingTemplete = {
+EFI_SERVICE_BINDING_PROTOCOL  gMtftp4ServiceBindingTemplate = {
   Mtftp4ServiceBindingCreateChild,
   Mtftp4ServiceBindingDestroyChild
 };
@@ -148,7 +148,7 @@ Mtftp4CreateService (
   }
 
   MtftpSb->Signature      = MTFTP4_SERVICE_SIGNATURE;
-  MtftpSb->ServiceBinding = gMtftp4ServiceBindingTemplete;
+  MtftpSb->ServiceBinding = gMtftp4ServiceBindingTemplate;
   MtftpSb->ChildrenNum    = 0;
   InitializeListHead (&MtftpSb->Children);
 
@@ -476,7 +476,7 @@ Mtftp4InitProtocol (
   Instance->Signature = MTFTP4_PROTOCOL_SIGNATURE;
   InitializeListHead (&Instance->Link);
   CopyMem (&Instance->Mtftp4, &gMtftp4ProtocolTemplate, sizeof (Instance->Mtftp4));
-  Instance->State   = MTFTP4_STATE_UNCONFIGED;
+  Instance->State   = MTFTP4_STATE_UNCONFIGURED;
   Instance->Service = MtftpSb;
 
   InitializeListHead (&Instance->Blocks);

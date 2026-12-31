@@ -290,7 +290,7 @@ EfiDhcp4TransmitReceive (
   If *OptionCount isn't zero, and there is enough space for all the DHCP options
   in the Packet, each element of PacketOptionList is set to point to somewhere in
   the Packet->Dhcp4.Option where a new DHCP option begins. If RFC3396 is supported,
-  the caller should reassemble the parsed DHCP options to get the finial result.
+  the caller should reassemble the parsed DHCP options to get the final result.
   If *OptionCount is zero or there isn't enough space for all of them, the number
   of DHCP options in the Packet is returned in OptionCount.
 
@@ -550,7 +550,7 @@ DhcpYieldControl (
 
   Config = &DhcpSb->ActiveConfig;
 
-  DhcpSb->ServiceState = DHCP_UNCONFIGED;
+  DhcpSb->ServiceState = DHCP_UNCONFIGURED;
   DhcpSb->ActiveChild  = NULL;
 
   if (Config->DiscoverTimeout != NULL) {
@@ -705,7 +705,7 @@ EfiDhcp4Configure (
       }
     }
 
-    DhcpSb->ServiceState = DHCP_CONFIGED;
+    DhcpSb->ServiceState = DHCP_CONFIGURED;
     Status               = EFI_SUCCESS;
   } else if (DhcpSb->ActiveChild == Instance) {
     Status = EFI_SUCCESS;
@@ -930,7 +930,7 @@ EfiDhcp4RenewRebind (
   // Clear initial time to make sure that elapsed-time
   // is set to 0 for first REQUEST in renewal process.
   //
-  Instance->ElaspedTime = 0;
+  Instance->ElapsedTime = 0;
 
   Status = DhcpSendMessage (
              DhcpSb,
@@ -1086,7 +1086,7 @@ EfiDhcp4Stop (
   DhcpCleanLease (DhcpSb);
 
   DhcpSb->DhcpState    = Dhcp4Stopped;
-  DhcpSb->ServiceState = DHCP_UNCONFIGED;
+  DhcpSb->ServiceState = DHCP_UNCONFIGURED;
   DhcpSb->IoStatus     = EFI_NOT_STARTED;
 
   gBS->RestoreTPL (OldTpl);
@@ -1705,7 +1705,7 @@ Dhcp4ParseCheckOption (
   If *OptionCount isn't zero, and there is enough space for all the DHCP options
   in the Packet, each element of PacketOptionList is set to point to somewhere in
   the Packet->Dhcp4.Option where a new DHCP option begins. If RFC3396 is supported,
-  the caller should reassemble the parsed DHCP options to get the finial result.
+  the caller should reassemble the parsed DHCP options to get the final result.
   If *OptionCount is zero or there isn't enough space for all of them, the number
   of DHCP options in the Packet is returned in OptionCount.
 
@@ -1789,5 +1789,5 @@ SetElapsedTime (
   IN     DHCP_PROTOCOL  *Instance
   )
 {
-  WriteUnaligned16 (Elapsed, HTONS (Instance->ElaspedTime));
+  WriteUnaligned16 (Elapsed, HTONS (Instance->ElapsedTime));
 }

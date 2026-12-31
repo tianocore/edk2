@@ -373,8 +373,8 @@ MnpFreeTxBuf (
 
   @param[in, out]  MnpDeviceData     Pointer to the mnp device context data.
 
-  @retval EFI_SUCCESS             Successed to recyclethe transmitted buffer address.
-  @retval Others                  Failed to recyclethe transmitted buffer address.
+  @retval EFI_SUCCESS             Succeeded to recycle the transmitted buffer address.
+  @retval Others                  Failed to recycle the transmitted buffer address.
 
 **/
 EFI_STATUS
@@ -879,7 +879,7 @@ MnpDestroyServiceData (
 **/
 EFI_STATUS
 EFIAPI
-MnpDestoryChildEntry (
+MnpDestroyChildEntry (
   IN LIST_ENTRY  *Entry,
   IN VOID        *Context
   )
@@ -914,7 +914,7 @@ MnpDestroyServiceChild (
 
   Status = NetDestroyLinkList (
              List,
-             MnpDestoryChildEntry,
+             MnpDestroyChildEntry,
              &MnpServiceData->ServiceBinding,
              &ListLength
              );
@@ -1056,7 +1056,7 @@ MnpTokenExist (
   @retval EFI_SUCCESS       The Arg is NULL, and the token in Item is cancelled,
                             or the Arg isn't NULL, and the token in Item is
                             different from the Arg.
-  @retval EFI_ABORTED       The Arg isn't NULL, the token in Item mathces the
+  @retval EFI_ABORTED       The Arg isn't NULL, the token in Item matches the
                             Arg, and the token is cancelled.
 
 **/
@@ -1586,7 +1586,7 @@ MnpConfigReceiveFilters (
 
     if (MnpDeviceData->GroupAddressCount <= Snp->Mode->MaxMCastFilterCount) {
       //
-      // The joind group address is less than simple network's maximum count.
+      // The joined group address is less than simple network's maximum count.
       // Just configure the snp to do the multicast filtering.
       //
 

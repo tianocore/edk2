@@ -30,9 +30,9 @@ Ip4GetNetCast (
 {
   if (IpAddr == IpIf->Ip) {
     return IP4_LOCAL_HOST;
-  } else if (IpAddr == IpIf->SubnetBrdcast) {
+  } else if (IpAddr == IpIf->SubnetBroadcast) {
     return IP4_SUBNET_BROADCAST;
-  } else if (IpAddr == IpIf->NetBrdcast) {
+  } else if (IpAddr == IpIf->NetBroadcast) {
     return IP4_NET_BROADCAST;
   }
 
@@ -228,7 +228,7 @@ Ip4GetMulticastMac (
 }
 
 /**
-  Convert the multibyte field in IP header's byter order.
+  Convert the multibyte field in IP header's byte order.
   In spite of its name, it can also be used to convert from
   host to network byte order.
 

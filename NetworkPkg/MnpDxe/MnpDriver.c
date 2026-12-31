@@ -581,7 +581,7 @@ MnpServiceBindingDestroyChild (
   // MnpServiceBindingDestroyChild may be called twice: first called by
   // MnpServiceBindingStop, second called by uninstalling the MNP protocol
   // in this ChildHandle. Use destroyed to make sure the resource clean code
-  // will only excecute once.
+  // will only execute once.
   //
   if (Instance->Destroyed) {
     return EFI_SUCCESS;

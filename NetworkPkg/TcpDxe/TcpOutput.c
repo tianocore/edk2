@@ -1153,7 +1153,7 @@ TcpSendReset (
   )
 {
   NET_BUF   *Nbuf;
-  TCP_HEAD  *Nhead;
+  TCP_HEAD  *NewHeader;
   UINT16    HeadSum;
 
   //
@@ -1169,20 +1169,20 @@ TcpSendReset (
     return -1;
   }
 
-  Nhead = (TCP_HEAD *)NetbufAllocSpace (
-                        Nbuf,
-                        sizeof (TCP_HEAD),
-                        NET_BUF_TAIL
-                        );
+  NewHeader = (TCP_HEAD *)NetbufAllocSpace (
+                            Nbuf,
+                            sizeof (TCP_HEAD),
+                            NET_BUF_TAIL
+                            );
 
-  if (Nhead == NULL) {
-    ASSERT (Nhead != NULL);
+  if (NewHeader == NULL) {
+    ASSERT (NewHeader != NULL);
     NetbufFree (Nbuf);
     return -1;
   }
 
-  Nbuf->Tcp   = Nhead;
-  Nhead->Flag = TCP_FLG_RST;
+  Nbuf->Tcp       = NewHeader;
+  NewHeader->Flag = TCP_FLG_RST;
 
   //
   // Derive Seq/ACK from the segment if no TCB
@@ -1190,26 +1190,26 @@ TcpSendReset (
   //
   if (Tcb == NULL) {
     if (TCP_FLG_ON (Head->Flag, TCP_FLG_ACK)) {
-      Nhead->Seq = Head->Ack;
-      Nhead->Ack = 0;
+      NewHeader->Seq = Head->Ack;
+      NewHeader->Ack = 0;
     } else {
-      Nhead->Seq = 0;
-      TCP_SET_FLG (Nhead->Flag, TCP_FLG_ACK);
-      Nhead->Ack = HTONL (NTOHL (Head->Seq) + Len);
+      NewHeader->Seq = 0;
+      TCP_SET_FLG (NewHeader->Flag, TCP_FLG_ACK);
+      NewHeader->Ack = HTONL (NTOHL (Head->Seq) + Len);
     }
   } else {
-    Nhead->Seq = HTONL (Tcb->SndNxt);
-    Nhead->Ack = HTONL (Tcb->RcvNxt);
-    TCP_SET_FLG (Nhead->Flag, TCP_FLG_ACK);
+    NewHeader->Seq = HTONL (Tcb->SndNxt);
+    NewHeader->Ack = HTONL (Tcb->RcvNxt);
+    TCP_SET_FLG (NewHeader->Flag, TCP_FLG_ACK);
   }
 
-  Nhead->SrcPort  = Head->DstPort;
-  Nhead->DstPort  = Head->SrcPort;
-  Nhead->HeadLen  = (UINT8)(sizeof (TCP_HEAD) >> 2);
-  Nhead->Res      = 0;
-  Nhead->Wnd      = HTONS (0xFFFF);
-  Nhead->Checksum = 0;
-  Nhead->Urg      = 0;
+  NewHeader->SrcPort  = Head->DstPort;
+  NewHeader->DstPort  = Head->SrcPort;
+  NewHeader->HeadLen  = (UINT8)(sizeof (TCP_HEAD) >> 2);
+  NewHeader->Res      = 0;
+  NewHeader->Wnd      = HTONS (0xFFFF);
+  NewHeader->Checksum = 0;
+  NewHeader->Urg      = 0;
 
   if (Version == IP_VERSION_4) {
     HeadSum = NetPseudoHeadChecksum (Local->Addr[0], Remote->Addr[0], 6, 0);
@@ -1217,7 +1217,7 @@ TcpSendReset (
     HeadSum = NetIp6PseudoHeadChecksum (&Local->v6, &Remote->v6, 6, 0);
   }
 
-  Nhead->Checksum = TcpChecksum (Nbuf, HeadSum);
+  NewHeader->Checksum = TcpChecksum (Nbuf, HeadSum);
 
   TcpSendIpPacket (Tcb, Nbuf, Local, Remote, Version);
 

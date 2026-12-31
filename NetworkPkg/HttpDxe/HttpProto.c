@@ -1104,8 +1104,8 @@ HttpConfigureTcp4 (
   Tcp4CfgData = &HttpInstance->Tcp4CfgData;
   ZeroMem (Tcp4CfgData, sizeof (EFI_TCP4_CONFIG_DATA));
 
-  Tcp4CfgData->TypeOfService = HTTP_TOS_DEAULT;
-  Tcp4CfgData->TimeToLive    = HTTP_TTL_DEAULT;
+  Tcp4CfgData->TypeOfService = HTTP_TOS_DEFAULT;
+  Tcp4CfgData->TimeToLive    = HTTP_TTL_DEFAULT;
   Tcp4CfgData->ControlOption = &HttpInstance->Tcp4Option;
 
   Tcp4AP                    = &Tcp4CfgData->AccessPoint;
@@ -1143,7 +1143,7 @@ HttpConfigureTcp4 (
       return Status;
     }
 
-    HttpInstance->State = HTTP_STATE_TCP_UNCONFIGED;
+    HttpInstance->State = HTTP_STATE_TCP_UNCONFIGURED;
   }
 
   Status = HttpInstance->Tcp4->Configure (HttpInstance->Tcp4, Tcp4CfgData);
@@ -1162,7 +1162,7 @@ HttpConfigureTcp4 (
     return Status;
   }
 
-  HttpInstance->State = HTTP_STATE_TCP_CONFIGED;
+  HttpInstance->State = HTTP_STATE_TCP_CONFIGURED;
 
   return EFI_SUCCESS;
 }
@@ -1232,7 +1232,7 @@ HttpConfigureTcp6 (
       return Status;
     }
 
-    HttpInstance->State = HTTP_STATE_TCP_UNCONFIGED;
+    HttpInstance->State = HTTP_STATE_TCP_UNCONFIGURED;
   }
 
   Status = HttpInstance->Tcp6->Configure (HttpInstance->Tcp6, Tcp6CfgData);
@@ -1251,7 +1251,7 @@ HttpConfigureTcp6 (
     return Status;
   }
 
-  HttpInstance->State = HTTP_STATE_TCP_CONFIGED;
+  HttpInstance->State = HTTP_STATE_TCP_CONFIGURED;
 
   return EFI_SUCCESS;
 }
@@ -1283,7 +1283,7 @@ HttpConnectTcp4 (
     return Status;
   }
 
-  if ((HttpInstance->State < HTTP_STATE_TCP_CONFIGED) || (HttpInstance->Tcp4 == NULL)) {
+  if ((HttpInstance->State < HTTP_STATE_TCP_CONFIGURED) || (HttpInstance->Tcp4 == NULL)) {
     return EFI_NOT_READY;
   }
 
@@ -1385,7 +1385,7 @@ HttpConnectTcp6 (
     return Status;
   }
 
-  if ((HttpInstance->State < HTTP_STATE_TCP_CONFIGED) || (HttpInstance->Tcp6 == NULL)) {
+  if ((HttpInstance->State < HTTP_STATE_TCP_CONFIGURED) || (HttpInstance->Tcp6 == NULL)) {
     return EFI_NOT_READY;
   }
 

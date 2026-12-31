@@ -829,7 +829,7 @@ IScsiCreateAttempts (
 
   for (Index = 1; Index <= AttemptNum; Index++) {
     //
-    // Get the initialized attempt order. This is used to essure creating attempts by order.
+    // Get the initialized attempt order. This is used to ensure creating attempts by order.
     //
     AttemptConfigOrder = IScsiGetVariableAndSize (
                            L"InitialAttemptOrder",
@@ -980,7 +980,7 @@ IScsiCreateKeywords (
     //
     // Create iSCSIAttemptName Keyword.
     //
-    UnicodeSPrint (StringId, sizeof (StringId), L"STR_ISCSI_ATTEMPTT_NAME_PROMPT%d", Index);
+    UnicodeSPrint (StringId, sizeof (StringId), L"STR_ISCSI_ATTEMPT_NAME_PROMPT%d", Index);
     StringToken =  HiiSetString (
                      mCallbackInfo->RegisteredHandle,
                      0,
@@ -1769,7 +1769,7 @@ IScsiCreateDriverData (
   Private->Session    = NULL;
 
   //
-  // Create an event to be signaled when the BS to RT transition is triggerd so
+  // Create an event to be signaled when the BS to RT transition is triggered so
   // as to abort the iSCSI session.
   //
   Status = gBS->CreateEventEx (
@@ -1853,7 +1853,7 @@ EXIT:
 }
 
 /**
-  Check wheather the Controller handle is configured to use DHCP protocol.
+  Check whether the Controller handle is configured to use DHCP protocol.
 
   @param[in]  Controller           The handle of the controller.
   @param[in]  IpVersion            IP_VERSION_4 or IP_VERSION_6.
@@ -1936,7 +1936,7 @@ IScsiDhcpIsConfigured (
 
     AsciiStrToUnicodeStrS (AttemptTmp->MacString, AttemptMacString, sizeof (AttemptMacString) / sizeof (AttemptMacString[0]));
 
-    if ((AttemptTmp->Actived == ISCSI_ACTIVE_DISABLED) || StrCmp (MacString, AttemptMacString)) {
+    if ((AttemptTmp->Active == ISCSI_ACTIVE_DISABLED) || StrCmp (MacString, AttemptMacString)) {
       continue;
     }
 
@@ -2246,7 +2246,7 @@ IScsiGetConfigData (
       );
     AsciiStrToUnicodeStrS (AttemptConfigData->MacString, AttemptMacString, sizeof (AttemptMacString) / sizeof (AttemptMacString[0]));
 
-    if ((AttemptConfigData == NULL) || (AttemptConfigData->Actived == ISCSI_ACTIVE_DISABLED) ||
+    if ((AttemptConfigData == NULL) || (AttemptConfigData->Active == ISCSI_ACTIVE_DISABLED) ||
         StrCmp (MacString, AttemptMacString))
     {
       continue;
@@ -2256,7 +2256,7 @@ IScsiGetConfigData (
 
     AttemptConfigData->NicIndex      = NicInfo->NicIndex;
     AttemptConfigData->DhcpSuccess   = FALSE;
-    AttemptConfigData->ValidiBFTPath = (BOOLEAN)(mPrivate->EnableMpio ? TRUE : FALSE);
+    AttemptConfigData->ValidIbftPath = (BOOLEAN)(mPrivate->EnableMpio ? TRUE : FALSE);
     AttemptConfigData->ValidPath     = FALSE;
 
     if (AttemptConfigData->SessionConfigData.IpMode == IP_MODE_AUTOCONFIG) {

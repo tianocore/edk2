@@ -928,7 +928,7 @@ ArpConfigureInstance (
              ) != 0))
       {
         //
-        // Deny the unallowed changes.
+        // Deny changes that are not allowed.
         //
         return EFI_ACCESS_DENIED;
       }

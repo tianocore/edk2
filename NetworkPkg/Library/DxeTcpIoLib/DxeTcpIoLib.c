@@ -637,7 +637,7 @@ TcpIoConnect (
 }
 
 /**
-  Accept the incomding request from the other endpoint of the TCP socket.
+  Accept the incoming request from the other endpoint of the TCP socket.
 
   @param[in, out]  TcpIo     The TcpIo wrapping the TCP socket.
   @param[in]       Timeout   The time to wait for connection done. Set to NULL for infinite wait.

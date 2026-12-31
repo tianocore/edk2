@@ -871,7 +871,7 @@ HttpBootSetIp6Address (
     }
 
     //
-    // Check whether the Ip6 Address setting is successed.
+    // Check whether the IPv6 address was set successfully.
     //
     DataSize = 0;
     Status   = Ip6Cfg->GetData (

@@ -77,7 +77,7 @@ extern EFI_IP4_ICMP_TYPE  mIp4SupportedIcmp[];
   then according to the message types, process it as query or
   error packet.
 
-  @param[in]  IpSb               The IP4 service that receivd the packet.
+  @param[in]  IpSb               The IP4 service that received the packet.
   @param[in]  Head               The IP4 head of the ICMP query packet.
   @param[in]  Packet             The content of the ICMP query with IP4 head
                                  removed.

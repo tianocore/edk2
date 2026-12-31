@@ -98,7 +98,7 @@ STATIC_ASSERT (
   );
 //
 // Identity Association options (both NA (Non-Temporary) and TA (Temporary Association))
-// are defined in RFC 8415 and are a deriviation of a TLV stucture
+// are defined in RFC 8415 and are a derivation of a TLV structure
 // For more information on IA_NA see Section 21.4
 // For more information on IA_TA see Section 21.5
 //
@@ -331,10 +331,13 @@ EfiDhcp6Start (
   before DHCPv6 standard process can be started again. This function can be
   called when the Dhcp6 instance is in any state.
 
+  At TPL_CALLBACK, send a best-effort Release without waiting for a Reply.
+
   @param[in]  This              The pointer to the Dhcp6 protocol.
 
   @retval EFI_SUCCESS           The Dhcp6 instance is now in the Dhcp6Init state.
   @retval EFI_INVALID_PARAMETER This is NULL.
+  @retval EFI_UNSUPPORTED       The caller's TPL is above TPL_CALLBACK.
 
 **/
 EFI_STATUS

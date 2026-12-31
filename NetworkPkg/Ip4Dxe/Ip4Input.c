@@ -95,7 +95,7 @@ Ip4InitAssembleTable (
 {
   UINT32  Index;
 
-  for (Index = 0; Index < IP4_ASSEMLE_HASH_SIZE; Index++) {
+  for (Index = 0; Index < IP4_ASSEMBLE_HASH_SIZE; Index++) {
     InitializeListHead (&Table->Bucket[Index]);
   }
 }
@@ -117,7 +117,7 @@ Ip4CleanAssembleTable (
   IP4_ASSEMBLE_ENTRY  *Assemble;
   UINT32              Index;
 
-  for (Index = 0; Index < IP4_ASSEMLE_HASH_SIZE; Index++) {
+  for (Index = 0; Index < IP4_ASSEMBLE_HASH_SIZE; Index++) {
     NET_LIST_FOR_EACH_SAFE (Entry, Next, &Table->Bucket[Index]) {
       Assemble = NET_LIST_USER_STRUCT (Entry, IP4_ASSEMBLE_ENTRY, Link);
 
@@ -340,7 +340,7 @@ Ip4Reassemble (
 
   //
   // Update the assemble info: increase the current length. If it is
-  // the frist fragment, update the packet's IP head and per packet
+  // the first fragment, update the packet's IP head and per packet
   // info. If it is the last fragment, update the total length.
   //
   Assemble->CurLen += This->Length;
@@ -452,7 +452,7 @@ Ip4IpSecFree (
 
 /**
   The work function to locate IPsec protocol to process the inbound or
-  outbound IP packets. The process routine handls the packet with following
+  outbound IP packets. The process routine handles the packet with following
   actions: bypass the packet, discard the packet, or protect the packet.
 
   @param[in]       IpSb          The IP4 service instance.
@@ -737,7 +737,7 @@ Ip4PreProcessPacket (
   Info->Status   = EFI_SUCCESS;
 
   //
-  // The packet is destinated to us if the CastType is non-zero.
+  // The packet is destined for us if the CastType is non-zero.
   //
   if ((Info->CastType == 0) || (Info->End > IP4_MAX_PACKET_SIZE)) {
     return EFI_INVALID_PARAMETER;
@@ -766,7 +766,7 @@ Ip4PreProcessPacket (
   if (((Head->Fragment & IP4_HEAD_MF_MASK) != 0) || (Info->Start != 0)) {
     //
     // Drop the fragment if DF is set but it is fragmented. Gateway
-    // need to send a type 4 destination unreache ICMP message here.
+    // need to send a type 4 destination unreachable ICMP message here.
     //
     if ((Head->Fragment & IP4_HEAD_DF_MASK) != 0) {
       return EFI_INVALID_PARAMETER;
@@ -830,7 +830,7 @@ Ip4IsValidPacketLength (
 
 **/
 VOID
-Ip4AccpetFrame (
+Ip4AcceptFrame (
   IN IP4_PROTOCOL  *Ip4Instance,
   IN NET_BUF       *Packet,
   IN EFI_STATUS    IoStatus,
@@ -960,7 +960,7 @@ Ip4AccpetFrame (
   DispatchDpc ();
 
 RESTART:
-  Ip4ReceiveFrame (IpSb->DefaultInterface, NULL, Ip4AccpetFrame, IpSb);
+  Ip4ReceiveFrame (IpSb->DefaultInterface, NULL, Ip4AcceptFrame, IpSb);
 
 DROP:
   if (Packet != NULL) {
@@ -1088,7 +1088,7 @@ Ip4InstanceFrameAcceptable (
 
 **/
 EFI_STATUS
-Ip4InstanceEnquePacket (
+Ip4InstanceEnqueuePacket (
   IN IP4_PROTOCOL  *IpInstance,
   IN IP4_HEAD      *Head,
   IN NET_BUF       *Packet
@@ -1100,7 +1100,7 @@ Ip4InstanceEnquePacket (
   //
   // Check whether the packet is acceptable to this instance.
   //
-  if (IpInstance->State != IP4_STATE_CONFIGED) {
+  if (IpInstance->State != IP4_STATE_CONFIGURED) {
     return EFI_NOT_STARTED;
   }
 
@@ -1368,7 +1368,7 @@ Ip4InstanceDeliverPacket (
 
 **/
 INTN
-Ip4InterfaceEnquePacket (
+Ip4InterfaceEnqueuePacket (
   IN IP4_SERVICE    *IpSb,
   IN IP4_HEAD       *Head,
   IN NET_BUF        *Packet,
@@ -1444,7 +1444,7 @@ Ip4InterfaceEnquePacket (
       Ip4PrependHead (Packet, Head, Option, OptionLen);
     }
 
-    if (Ip4InstanceEnquePacket (IpInstance, Head, Packet) == EFI_SUCCESS) {
+    if (Ip4InstanceEnqueuePacket (IpInstance, Head, Packet) == EFI_SUCCESS) {
       Enqueued++;
     }
   }
@@ -1480,7 +1480,7 @@ Ip4InterfaceDeliverPacket (
 }
 
 /**
-  Demultiple the packet. the packet delivery is processed in two
+  Demultiplex the packet. the packet delivery is processed in two
   passes. The first pass will enqueue a shared copy of the packet
   to each IP4 child that accepts the packet. The second pass will
   deliver a non-shared copy of the packet to each IP4 child that
@@ -1522,7 +1522,7 @@ Ip4Demultiplex (
     IpIf = NET_LIST_USER_STRUCT (Entry, IP4_INTERFACE, Link);
 
     if (IpIf->Configured) {
-      Enqueued += Ip4InterfaceEnquePacket (
+      Enqueued += Ip4InterfaceEnqueuePacket (
                     IpSb,
                     Head,
                     Packet,
@@ -1579,7 +1579,7 @@ Ip4PacketTimerTicking (
   // First, time out the fragments. The packet's life is counting down
   // once the first-arrived fragment was received.
   //
-  for (Index = 0; Index < IP4_ASSEMLE_HASH_SIZE; Index++) {
+  for (Index = 0; Index < IP4_ASSEMBLE_HASH_SIZE; Index++) {
     NET_LIST_FOR_EACH_SAFE (Entry, Next, &IpSb->Assemble.Bucket[Index]) {
       Assemble = NET_LIST_USER_STRUCT (Entry, IP4_ASSEMBLE_ENTRY, Link);
 

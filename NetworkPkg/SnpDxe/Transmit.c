@@ -9,7 +9,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 #include "Snp.h"
 
 /**
-  Call UNDI to create the meadia header for the given data buffer.
+  Call UNDI to create the media header for the given data buffer.
 
   @param  Snp              Pointer to SNP driver structure.
   @param  MacHeaderPtr     Address where the media header will be filled in.

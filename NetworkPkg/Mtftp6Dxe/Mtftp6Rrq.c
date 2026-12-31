@@ -527,7 +527,7 @@ Mtftp6RrqHandleOack (
   if ((ExtInfo.BitMap & MTFTP6_OPT_MCAST_BIT) != 0) {
     //
     // Save the multicast info. Always update the Master, only update the
-    // multicast IP address, block size, window size, timeoute at the first time. If IP
+    // multicast IP address, block size, window size, timeout at the first time. If IP
     // address is updated, create a UDP child to receive the multicast.
     //
     Instance->IsMaster = ExtInfo.IsMaster;
