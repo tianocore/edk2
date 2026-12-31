@@ -398,7 +398,7 @@ AllocateBootPerformanceTable (
                   &Size,
                   &PerformanceVariable
                   );
-  if (!EFI_ERROR (Status)) {
+  if (!EFI_ERROR (Status) && (PerformanceVariable.MemoryTop == ((EFI_HOB_HANDOFF_INFO_TABLE *)GetHobList ())->EfiMemoryTop)) {
     Status = gBS->AllocatePages (
                     AllocateAddress,
                     EfiReservedMemoryType,
