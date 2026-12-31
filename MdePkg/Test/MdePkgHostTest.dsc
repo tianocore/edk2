@@ -74,5 +74,6 @@
   MdePkg/Test/Mock/Library/GoogleTest/MockUefiRuntimeLib/MockUefiRuntimeLib.inf
   MdePkg/Test/Mock/Library/GoogleTest/MockRngLib/MockRngLib.inf
   MdePkg/Test/Mock/Library/GoogleTest/MockHstiLib/MockHstiLib.inf
+  MdePkg/Test/Mock/Library/GoogleTest/MockBaseMemoryLib/MockBaseMemoryLib.inf
 
   MdePkg/Library/StackCheckLibNull/StackCheckLibNullHostApplication.inf
