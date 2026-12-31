@@ -1671,6 +1671,41 @@ StripUnreplacedEnvironmentVariables (
 }
 
 /**
+  Get the length of the start of a 'for' command line, up to and including its
+  index variable.
+
+  @param[in] CommandLine    The command line, without leading spaces.
+
+  @return   The length in characters, or 0 if this is not a 'for' command line
+            with an index variable.
+**/
+STATIC
+UINTN
+GetForIndexVarEnd (
+  IN CONST CHAR16  *CommandLine
+  )
+{
+  CONST CHAR16  *Walker;
+
+  if ((CharToUpper (CommandLine[0]) != L'F') ||
+      (CharToUpper (CommandLine[1]) != L'O') ||
+      (CharToUpper (CommandLine[2]) != L'R') ||
+      (CommandLine[3] != L' '))
+  {
+    return (0);
+  }
+
+  for (Walker = CommandLine + 3; *Walker == L' '; Walker++) {
+  }
+
+  if ((Walker[0] != L'%') || (Walker[1] == CHAR_NULL) || (Walker[2] != L' ')) {
+    return (0);
+  }
+
+  return ((UINTN)(Walker + 2 - CommandLine));
+}
+
+/**
   Function allocates a new command line and replaces all instances of environment
   variable names that are correctly preset to their values.
 
@@ -1693,6 +1728,7 @@ ShellConvertVariables (
   CHAR16        *Temp;
   UINTN         ItemSize;
   CHAR16        *ItemTemp;
+  UINTN         Skip;
   SCRIPT_FILE   *CurrentScriptFile;
   ALIAS_LIST    *AliasListNode;
 
@@ -1794,13 +1830,19 @@ ShellConvertVariables (
   }
 
   if (CurrentScriptFile != NULL) {
+    //
+    // A 'for' command needs the name of its index variable. The variable still
+    // has a value here if the script left a loop with 'goto'.
+    //
+    Skip = GetForIndexVarEnd (NewCommandLine1);
+
     for (AliasListNode = (ALIAS_LIST *)GetFirstNode (&CurrentScriptFile->SubstList)
          ; !IsNull (&CurrentScriptFile->SubstList, &AliasListNode->Link)
          ; AliasListNode = (ALIAS_LIST *)GetNextNode (&CurrentScriptFile->SubstList, &AliasListNode->Link)
          )
     {
-      ShellCopySearchAndReplace (NewCommandLine1, NewCommandLine2, NewSize, AliasListNode->Alias, AliasListNode->CommandString, TRUE, FALSE);
-      StrCpyS (NewCommandLine1, NewSize/sizeof (CHAR16), NewCommandLine2);
+      ShellCopySearchAndReplace (NewCommandLine1 + Skip, NewCommandLine2, NewSize - Skip * sizeof (CHAR16), AliasListNode->Alias, AliasListNode->CommandString, TRUE, FALSE);
+      StrCpyS (NewCommandLine1 + Skip, NewSize/sizeof (CHAR16) - Skip, NewCommandLine2);
     }
   }
 
