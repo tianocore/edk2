@@ -415,10 +415,13 @@ PxeBcExtractBootFileUrl (
   //
 
   //
-  // Based upon RFC 5970 and UEFI 2.6, bootfile-url format can be
+  // RFC 5970 does not restrict the download protocol of the Boot File URL
+  // option; it only requires a valid URL, and recommends HTTP support. This
+  // PXE driver only supports TFTP, so the URL is expected to be
   // tftp://[SERVER_ADDRESS]/BOOTFILE_NAME or tftp://domain_name/BOOTFILE_NAME
-  // As an example where the BOOTFILE_NAME is the EFI loader and
-  // SERVER_ADDRESS is the ASCII encoding of an IPV6 address.
+  // where SERVER_ADDRESS is the ASCII encoding of an IPv6 address and
+  // BOOTFILE_NAME is typically the EFI loader. HTTP URLs are handled by
+  // HttpBootDxe.
   //
   PrefixLen = (UINT16)AsciiStrLen (PXEBC_DHCP6_BOOT_FILE_URL_PREFIX);
 
