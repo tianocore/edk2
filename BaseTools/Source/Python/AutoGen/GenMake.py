@@ -118,6 +118,7 @@ endif
     #   $(RM)     remove file command
     #   $(MD)     create dir command
     #   $(RD)     remove dir command
+    #   $(NULL_DEVICE) null device for output redirection
     #
     _SHELL_CMD_ = {
         WIN32_PLATFORM : {
@@ -126,6 +127,7 @@ endif
             "RM"    :   "del /f /q",
             "MD"    :   "mkdir",
             "RD"    :   "rmdir /s /q",
+            "NULL_DEVICE":   "NUL",
         },
 
         POSIX_PLATFORM : {
@@ -134,6 +136,7 @@ endif
             "RM"    :   "rm -f",
             "MD"    :   "mkdir -p",
             "RD"    :   "rm -r -f",
+            "NULL_DEVICE":   "/dev/null",
         }
     }
 
