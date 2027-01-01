@@ -369,7 +369,9 @@ ASM_PFX(GasketSecPeCoffGetEntryPoint):
   movq    %rcx, %rdi    // Swizzle args
   movq    %rdx, %rsi
 
+  subq    $32, %rsp     // 32-byte shadow space, target is EFIAPI
   call    ASM_PFX(SecPeCoffGetEntryPoint)
+  addq    $32, %rsp
 
   popq    %rdi          // restore state
   popq    %rsi
@@ -386,7 +388,9 @@ ASM_PFX(GasketSecPeCoffRelocateImageExtraAction):
 
   movq    %rcx, %rdi    // Swizzle args
 
+  subq    $32, %rsp     // 32-byte shadow space, target is EFIAPI
   call    ASM_PFX(SecPeCoffRelocateImageExtraAction)
+  addq    $32, %rsp
 
   popq    %rdi          // restore state
   popq    %rsi
@@ -403,7 +407,9 @@ ASM_PFX(GasketSecPeCoffUnloadImageExtraAction):
 
   movq    %rcx, %rdi    // Swizzle args
 
+  subq    $32, %rsp     // 32-byte shadow space, target is EFIAPI
   call    ASM_PFX(SecPeCoffUnloadImageExtraAction)
+  addq    $32, %rsp
 
   popq    %rdi          // restore state
   popq    %rsi
@@ -634,7 +640,9 @@ ASM_PFX(GasketPthreadMutexLock):
 
   movq    %rcx, %rdi    // Swizzle args
 
+  subq    $32, %rsp     // 32-byte shadow space, target is EFIAPI
   call    ASM_PFX(PthreadMutexLock)
+  addq    $32, %rsp
 
   popq    %rdi          // restore state
   popq    %rsi
@@ -652,7 +660,9 @@ ASM_PFX(GasketPthreadMutexUnLock):
 
   movq    %rcx, %rdi    // Swizzle args
 
+  subq    $32, %rsp     // 32-byte shadow space, target is EFIAPI
   call    ASM_PFX(PthreadMutexUnLock)
+  addq    $32, %rsp
 
   popq    %rdi          // restore state
   popq    %rsi
@@ -669,7 +679,9 @@ ASM_PFX(GasketPthreadMutexTryLock):
 
   movq    %rcx, %rdi    // Swizzle args
 
+  subq    $32, %rsp     // 32-byte shadow space, target is EFIAPI
   call    ASM_PFX(PthreadMutexTryLock)
+  addq    $32, %rsp
 
   popq    %rdi          // restore state
   popq    %rsi

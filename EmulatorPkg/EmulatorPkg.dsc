@@ -765,11 +765,6 @@ EmulatorPkg/Library/ThunkProtocolList/ThunkProtocolList.inf
   CLANGPDB:NOOPT_*_*_DLINK_FLAGS = /DEBUG /pdb:"$(BIN_DIR)\$(BASE_NAME).pdb"
 
   #
-  # GCC RELEASE X64 Host application does not work with -flto.
-  # Disable LTO for this specific tool chain configuration
-  #
-  GCC:RELEASE_*_X64_CC_FLAGS = -fno-lto
-  #
   # Must override DLINK flags to remove -nostdlib because Host application must
   # link against standard libraries
   #
@@ -788,6 +783,7 @@ EmulatorPkg/Library/ThunkProtocolList/ThunkProtocolList.inf
   #
   GCC:*_CLANGDWARF_*_CC_FLAGS       = -D UNICODE -D _CRT_SECURE_NO_DEPRECATE -Wno-incompatible-pointer-types
   GCC:RELEASE_CLANGDWARF_*_CC_FLAGS = -g0
+  GCC:RELEASE_CLANGDWARF_X64_CC_FLAGS = -fno-lto
   GCC:DEBUG_CLANGDWARF_*_CC_FLAGS   = -g3 -gcodeview -fdebug-macro -fno-omit-frame-pointer -fexceptions -fno-lto -O0
   GCC:NOOPT_CLANGDWARF_*_CC_FLAGS   = -g3 -gcodeview -fdebug-macro -fno-omit-frame-pointer -fexceptions -fno-lto
 
