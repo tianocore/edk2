@@ -162,6 +162,137 @@ ExtractDriveAndPath (
   return EFI_SUCCESS;
 }
 
+/**
+  Resolve each component of Path to its actual directory name stored in the
+  underlying file system via EFI_FILE_INFO.FileName.
+
+  The caller is responsible for freeing *ActualPath.
+
+  @param[in]  Drive       Drive identifier string (e.g. "FS0:").
+  @param[in]  Path        Path string starting with '\\' (e.g. "\\test..").
+  @param[out] ActualPath  Resolved path starting with '\\'.
+
+  @retval EFI_SUCCESS            Actual path was resolved successfully.
+  @retval EFI_INVALID_PARAMETER  One or more parameters are NULL.
+  @retval EFI_OUT_OF_RESOURCES   A memory allocation failed.
+  @return                        Error status returned by ShellOpenFileByName.
+**/
+STATIC
+EFI_STATUS
+GetActualDirPath (
+  IN CONST CHAR16  *Drive,
+  IN CONST CHAR16  *Path,
+  OUT CHAR16       **ActualPath
+  )
+{
+  EFI_STATUS         Status;
+  CONST CHAR16       *Cursor;
+  CONST CHAR16       *SegStart;
+  UINTN              SegLen;
+  CHAR16             *ResolvedPath;
+  UINTN              ResolvedSize;
+  CHAR16             *ProbePath;
+  UINTN              ProbeSize;
+  SHELL_FILE_HANDLE  Handle;
+  EFI_FILE_INFO      *FileInfo;
+  CONST CHAR16       *ResolvedName;
+  CHAR16             *SegCopy;
+
+  if ((Drive == NULL) || (Path == NULL) || (ActualPath == NULL)) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  *ActualPath  = NULL;
+  ResolvedPath = NULL;
+  ResolvedSize = 0;
+  Cursor       = Path;
+
+  while (*Cursor != CHAR_NULL) {
+    while (*Cursor == L'\\') {
+      Cursor++;
+    }
+
+    if (*Cursor == CHAR_NULL) {
+      break;
+    }
+
+    SegStart = Cursor;
+    while ((*Cursor != CHAR_NULL) && (*Cursor != L'\\')) {
+      Cursor++;
+    }
+
+    SegLen  = (UINTN)(Cursor - SegStart);
+    SegCopy = AllocateZeroPool ((SegLen + 1) * sizeof (CHAR16));
+    if (SegCopy == NULL) {
+      SHELL_FREE_NON_NULL (ResolvedPath);
+      return EFI_OUT_OF_RESOURCES;
+    }
+
+    StrnCpyS (SegCopy, SegLen + 1, SegStart, SegLen);
+
+    ProbePath = NULL;
+    ProbeSize = 0;
+    ProbePath = StrnCatGrow (&ProbePath, &ProbeSize, Drive, 0);
+    if ((ProbePath != NULL) && (ResolvedPath != NULL)) {
+      ProbePath = StrnCatGrow (&ProbePath, &ProbeSize, ResolvedPath, 0);
+    }
+
+    if (ProbePath != NULL) {
+      ProbePath = StrnCatGrow (&ProbePath, &ProbeSize, L"\\", 0);
+    }
+
+    if (ProbePath != NULL) {
+      ProbePath = StrnCatGrow (&ProbePath, &ProbeSize, SegCopy, 0);
+    }
+
+    if (ProbePath == NULL) {
+      FreePool (SegCopy);
+      SHELL_FREE_NON_NULL (ResolvedPath);
+      return EFI_OUT_OF_RESOURCES;
+    }
+
+    Handle = NULL;
+    Status = ShellOpenFileByName (ProbePath, &Handle, EFI_FILE_MODE_READ, 0);
+    FreePool (ProbePath);
+    if (EFI_ERROR (Status)) {
+      FreePool (SegCopy);
+      SHELL_FREE_NON_NULL (ResolvedPath);
+      return Status;
+    }
+
+    FileInfo = ShellGetFileInfo (Handle);
+    ShellCloseFile (&Handle);
+
+    if ((FileInfo != NULL) && (FileInfo->FileName[0] != CHAR_NULL)) {
+      ResolvedName = FileInfo->FileName;
+    } else {
+      ResolvedName = SegCopy;
+    }
+
+    ResolvedPath = StrnCatGrow (&ResolvedPath, &ResolvedSize, L"\\", 0);
+    if (ResolvedPath != NULL) {
+      ResolvedPath = StrnCatGrow (&ResolvedPath, &ResolvedSize, ResolvedName, 0);
+    }
+
+    SHELL_FREE_NON_NULL (FileInfo);
+    FreePool (SegCopy);
+
+    if (ResolvedPath == NULL) {
+      return EFI_OUT_OF_RESOURCES;
+    }
+  }
+
+  if (ResolvedPath == NULL) {
+    ResolvedPath = StrnCatGrow (&ResolvedPath, &ResolvedSize, L"\\", 0);
+    if (ResolvedPath == NULL) {
+      return EFI_OUT_OF_RESOURCES;
+    }
+  }
+
+  *ActualPath = ResolvedPath;
+  return EFI_SUCCESS;
+}
+
 /** Main function of the 'Cd' command.
 
   @param[in] Package    List of input parameter for the command.
@@ -284,6 +415,13 @@ MainCmdCd (
           ShellPrintHiiDefaultEx (STRING_TOKEN (STR_GEN_NOT_DIR), gShellLevel2HiiHandle, L"cd", Param1Copy);
           ShellStatus = SHELL_NOT_FOUND;
         } else {
+          Status = GetActualDirPath (Drive, Path, &TempBuffer);
+          if (!EFI_ERROR (Status)) {
+            FreePool (Path);
+            Path       = TempBuffer;
+            TempBuffer = NULL;
+          }
+
           Status = gEfiShellProtocol->SetCurDir (Drive, Path + 1);
           if (EFI_ERROR (Status)) {
             ShellPrintHiiDefaultEx (STRING_TOKEN (STR_GEN_DIR_NF), gShellLevel2HiiHandle, L"cd", Param1Copy);
