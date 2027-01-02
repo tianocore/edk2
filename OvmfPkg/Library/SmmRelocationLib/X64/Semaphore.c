@@ -9,12 +9,6 @@
 
 #include "InternalSmmRelocationLib.h"
 
-X86_ASSEMBLY_PATCH_LABEL  gPatchSmmRelocationOriginalAddressPtr32;
-X86_ASSEMBLY_PATCH_LABEL  gPatchRebasedFlagAddr32;
-
-UINTN             mSmmRelocationOriginalAddress;
-volatile BOOLEAN  *mRebasedFlag;
-
 /**
 AP Semaphore operation in 32-bit mode while BSP runs in 64-bit mode.
 **/
@@ -38,29 +32,16 @@ SemaphoreHook (
   )
 {
   SMRAM_SAVE_STATE_MAP  *CpuState;
-  UINTN                 TempValue;
-
-  mRebasedFlag = RebasedFlag;
-  PatchInstructionX86 (
-    gPatchRebasedFlagAddr32,
-    (UINT32)(UINTN)mRebasedFlag,
-    4
-    );
-
-  CpuState                      = (SMRAM_SAVE_STATE_MAP *)(UINTN)(SMM_DEFAULT_SMBASE + SMRAM_SAVE_STATE_MAP_OFFSET);
-  mSmmRelocationOriginalAddress = HookReturnFromSmm (
-                                    CpuState,
-                                    (UINT64)(UINTN)&SmmRelocationSemaphoreComplete32,
-                                    (UINT64)(UINTN)&SmmRelocationSemaphoreComplete
-                                    );
 
   //
-  // Use temp value to fix ICC compiler warning
+  // The semaphore code reads both values from the copy of gcSmmInitTemplate.
   //
-  TempValue = (UINTN)&mSmmRelocationOriginalAddress;
-  PatchInstructionX86 (
-    gPatchSmmRelocationOriginalAddressPtr32,
-    (UINT32)TempValue,
-    4
-    );
+  *(UINT64 *)SMM_INIT_COPY (&gcSmmInitRebasedFlag) = (UINTN)RebasedFlag;
+
+  CpuState                                             = (SMRAM_SAVE_STATE_MAP *)(UINTN)(SMM_DEFAULT_SMBASE + SMRAM_SAVE_STATE_MAP_OFFSET);
+  *(UINT64 *)SMM_INIT_COPY (&gcSmmInitOriginalAddress) = HookReturnFromSmm (
+                                                           CpuState,
+                                                           (UINT64)(UINTN)&SmmRelocationSemaphoreComplete32,
+                                                           (UINT64)(UINTN)&SmmRelocationSemaphoreComplete
+                                                           );
 }

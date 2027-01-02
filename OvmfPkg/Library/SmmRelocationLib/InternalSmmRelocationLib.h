@@ -35,17 +35,37 @@ extern IA32_DESCRIPTOR  gcSmmInitGdtr;
 extern CONST UINT16     gcSmmInitSize;
 extern CONST UINT8      gcSmmInitTemplate[];
 
+//
+// Data fields of gcSmmInitTemplate. They are written in the copy of the
+// template only, see SMM_INIT_COPY.
+//
+extern CONST UINT64  gcSmmInitStack;
+extern CONST UINT64  gcSmmInitContext;
+extern CONST UINT64  gcSmmInitRebasedFlag;
+extern CONST UINT64  gcSmmInitOriginalAddress;
+
 X86_ASSEMBLY_PATCH_LABEL  gPatchSmmInitCr0;
 X86_ASSEMBLY_PATCH_LABEL  gPatchSmmInitCr3;
 X86_ASSEMBLY_PATCH_LABEL  gPatchSmmInitCr4;
-X86_ASSEMBLY_PATCH_LABEL  gPatchSmmInitStack;
+
+//
+// The library writes nothing into its own image: PEI may run the image in
+// place, and Tcg2Pei measures the firmware volume holding it after the
+// relocation ran. SmmRelocateBases copies gcSmmInitTemplate to the default SMI
+// entry point and patches the copy. SMM_INIT_COPY returns the address of a
+// label of gcSmmInitTemplate in that copy.
+//
+#define SMM_INIT_TEMPLATE_COPY  (SMM_DEFAULT_SMBASE + SMM_HANDLER_OFFSET)
+#define SMM_INIT_COPY(Label) \
+  (SMM_INIT_TEMPLATE_COPY + ((UINTN)(Label) - (UINTN)gcSmmInitTemplate))
 
 //
 // Reserve enough space for the complete 16-bit SMM initialization template,
-// including its embedded GDT descriptor. SmmRelocateBases checks this size
-// before backing up and replacing the default SMI entry point.
+// including its embedded GDT descriptor and data fields. SmmRelocateBases
+// checks this size before backing up and replacing the default SMI entry
+// point.
 //
-#define BACK_BUF_SIZE  0x80
+#define BACK_BUF_SIZE  0x100
 
 #define CR4_CET_ENABLE  BIT23
 
@@ -53,6 +73,25 @@ X86_ASSEMBLY_PATCH_LABEL  gPatchSmmInitStack;
 // EFER register LMA bit
 //
 #define LMA  BIT10
+
+//
+// State of the SMBASE relocation. It is shared by the BSP and the first SMI
+// handler of the processor being relocated, and lives on the BSP's stack.
+//
+typedef struct {
+  //
+  // IDT used during SMM Init
+  //
+  IA32_DESCRIPTOR     SmmInitIdtr;
+  //
+  // SmBase for the processor being relocated
+  //
+  UINT64              SmBase;
+  //
+  // Set when the processor being relocated has left its first SMI
+  //
+  volatile BOOLEAN    Rebased;
+} SMM_RELOCATION_CONTEXT;
 
 /**
   This function configures the SmBase on the currently executing CPU.
@@ -114,10 +153,13 @@ SemaphoreHook (
   );
 
 /**
-  This function fixes up the address of the global variable or function
-  referred in SmmInit assembly files to be the absolute address.
+  This function fixes up the address of the function referred in the copy of
+  gcSmmInitTemplate to be the absolute address.
+
+  @param[in] TemplateCopy  The copy of gcSmmInitTemplate.
 **/
 VOID
 EFIAPI
 SmmInitFixupAddress (
+  IN UINT8  *TemplateCopy
   );
