@@ -5,7 +5,7 @@
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
 
-#ifndef HOST_MEMORY_ALLOCATION_BELOW_ADDRESS_LIB_H_
+#pragma once
 
 /**
   Allocate memory below a specifies address.
@@ -86,5 +86,3 @@ HostFreeAlignedPagesBelowAddress (
   IN VOID   *Buffer,
   IN UINTN  Pages
   );
-
-#endif
