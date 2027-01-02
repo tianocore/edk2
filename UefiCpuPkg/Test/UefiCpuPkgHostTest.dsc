@@ -46,3 +46,8 @@
   # Build HOST_APPLICATION that tests AmdMmSaveStateLib
   #
   UefiCpuPkg/Library/MmSaveStateLib/UnitTest/AmdMmSaveStateUnitTestHost.inf
+
+  #
+  # Build HOST_APPLICATION Libraries for GoogleTests
+  #
+  UefiCpuPkg/Test/Mock/Library/GoogleTest/MockLocalApicLib/MockLocalApicLib.inf
