@@ -12,7 +12,6 @@
 #pragma once
 
 #include <Library/IpmiLib.h>
-#include <Library/UefiBootServicesTableLib.h>
 #include <IndustryStandard/Ipmi.h>
 #include <IndustryStandard/IpmiNetFnOem.h>
 
