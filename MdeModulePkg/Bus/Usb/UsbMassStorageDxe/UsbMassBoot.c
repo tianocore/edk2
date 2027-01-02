@@ -211,7 +211,28 @@ UsbBootExecCmd (
   // If command execution failed, then retrieve error info via sense request.
   //
   DEBUG ((DEBUG_INFO, "UsbBootExecCmd: %r to Exec 0x%x Cmd (Result = %x)\n", Status, *(UINT8 *)Cmd, CmdResult));
-  return UsbBootRequestSense (UsbMass);
+  Status = UsbBootRequestSense (UsbMass);
+  if (!EFI_ERROR (Status)) {
+    //
+    // The device has no additional information about the failure. That is
+    // tolerated for the commands used to detect the device, but a failed read
+    // or write must not be reported as successful because the data may not have
+    // been transferred.
+    //
+    switch (*(UINT8 *)Cmd) {
+      case USB_BOOT_READ10_OPCODE:
+      case USB_BOOT_WRITE10_OPCODE:
+      case EFI_SCSI_OP_READ16:
+      case EFI_SCSI_OP_WRITE16:
+        Status = EFI_NO_RESPONSE;
+        break;
+
+      default:
+        break;
+    }
+  }
+
+  return Status;
 }
 
 /**
