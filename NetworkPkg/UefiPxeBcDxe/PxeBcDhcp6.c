@@ -48,6 +48,16 @@ PxeBcParseDhcp6Options (
   // OpLen and OpCode here are both stored in network order.
   //
   while (Offset < Length) {
+    //
+    // The option header and its declared data must fit in the buffer
+    // before the option is returned or the walk advances.
+    //
+    if ((Length - Offset < 4) ||
+        (NTOHS (Option->OpLen) > Length - Offset - 4))
+    {
+      return NULL;
+    }
+
     if (NTOHS (Option->OpCode) == OptTag) {
       return Option;
     }
@@ -658,6 +668,16 @@ PxeBcParseDhcp6Packet (
   // OpLen and OpCode here are both stored in network order, since they are from original packet.
   //
   while (Offset < Length) {
+    //
+    // Stop at a truncated option instead of reading its header or
+    // recording a pointer to data past the end of the packet.
+    //
+    if ((Length - Offset < 4) ||
+        (NTOHS (Option->OpLen) > Length - Offset - 4))
+    {
+      break;
+    }
+
     if (NTOHS (Option->OpCode) == DHCP6_OPT_IA_NA) {
       Options[PXEBC_DHCP6_IDX_IA_NA] = Option;
     } else if (NTOHS (Option->OpCode) == DHCP6_OPT_BOOT_FILE_URL) {
@@ -682,13 +702,20 @@ PxeBcParseDhcp6Packet (
   // An ia_na option, embedded with valid ia_addr option and a status_code of success.
   //
   Option = Options[PXEBC_DHCP6_IDX_IA_NA];
-  if (Option != NULL) {
+  if ((Option != NULL) && (NTOHS (Option->OpLen) >= 12)) {
+    //
+    // IA_NA data starts with IAID, T1 and T2 (12 bytes); only the
+    // remaining bytes are encapsulated options.
+    //
     Option = PxeBcParseDhcp6Options (
                Option->Data + 12,
-               NTOHS (Option->OpLen),
+               NTOHS (Option->OpLen) - 12,
                DHCP6_OPT_STATUS_CODE
                );
-    if (((Option != NULL) && (Option->Data[0] == 0)) || (Option == NULL)) {
+    if (((Option != NULL) && (NTOHS (Option->OpLen) >= 2) &&
+         (Option->Data[0] == 0) && (Option->Data[1] == 0)) ||
+        (Option == NULL))
+    {
       IsProxyOffer = FALSE;
     }
   }
@@ -700,7 +727,7 @@ PxeBcParseDhcp6Packet (
   EnterpriseNum = HTONL (PXEBC_DHCP6_ENTERPRISE_NUM);
 
   if ((Option != NULL) &&
-      (NTOHS (Option->OpLen) >= 13) &&
+      (NTOHS (Option->OpLen) >= 15) &&
       (CompareMem (Option->Data, &EnterpriseNum, sizeof (UINT32)) == 0) &&
       (CompareMem (&Option->Data[6], DEFAULT_CLASS_ID_DATA, 9) == 0))
   {
@@ -839,13 +866,25 @@ PxeBcDhcp6SeekOption (
   Cursor = Buf;
 
   while (Cursor < Buf + SeekLen) {
+    //
+    // The option header and its declared data must fit in the buffer
+    // before the option is returned or the walk advances.
+    //
+    if ((UINT32)(Buf + SeekLen - Cursor) < 4) {
+      break;
+    }
+
+    DataLen = NTOHS (ReadUnaligned16 ((UINT16 *)(Cursor + 2)));
+    if (DataLen > (UINT32)(Buf + SeekLen - Cursor) - 4) {
+      break;
+    }
+
     OpCode = ReadUnaligned16 ((UINT16 *)Cursor);
     if (OpCode == HTONS (OptType)) {
       Option = Cursor;
       break;
     }
 
-    DataLen = NTOHS (ReadUnaligned16 ((UINT16 *)(Cursor + 2)));
     Cursor += (DataLen + 4);
   }
 
@@ -992,7 +1031,9 @@ PxeBcRequestBootService (
              (UINT32)(RequestLen - 4),
              DHCP6_OPT_ELAPSED_TIME
              );
-  if (Option != NULL) {
+  if ((Option != NULL) &&
+      (NTOHS (((EFI_DHCP6_PACKET_OPTION *)Option)->OpLen) >= 2))
+  {
     CalcElapsedTime (Private);
     WriteUnaligned16 ((UINT16 *)(Option + 4), HTONS ((UINT16)Private->ElapsedTime));
   }

@@ -63,3 +63,17 @@ PxeBcRequestBootService (
   IN  PXEBC_PRIVATE_DATA  *Private,
   IN  UINT32              Index
   );
+
+EFI_DHCP6_PACKET_OPTION *
+PxeBcParseDhcp6Options (
+  IN UINT8   *Buffer,
+  IN UINT32  Length,
+  IN UINT16  OptTag
+  );
+
+UINT8 *
+PxeBcDhcp6SeekOption (
+  IN UINT8   *Buf,
+  IN UINT32  SeekLen,
+  IN UINT16  OptType
+  );
