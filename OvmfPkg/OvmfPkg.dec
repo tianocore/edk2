@@ -26,6 +26,9 @@
   ##  @libraryclass  Access bhyve's firmware control interface.
   BhyveFwCtlLib|Include/Library/BhyveFwCtlLib.h
 
+  ##  @libraryclass  Query bhyve for information about the virtual platform.
+  BhyvePlatformLib|Include/Library/BhyvePlatformLib.h
+
   ##  @libraryclass  Verify blobs read from the VMM
   BlobVerifierLib|Include/Library/BlobVerifierLib.h
 

@@ -1,0 +1,33 @@
+## @file
+#  Query bhyve for information about the virtual platform.
+#
+#  Copyright (c) 2026 Oxide Computer Company
+#
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+#
+##
+
+[Defines]
+  INF_VERSION                    = 1.29
+  BASE_NAME                      = BhyvePlatformLib
+  FILE_GUID                      = 7f13e2c4-6470-4880-8d80-95438d0ae233
+  MODULE_TYPE                    = BASE
+  VERSION_STRING                 = 1.0
+  LIBRARY_CLASS                  = BhyvePlatformLib|PEIM DXE_DRIVER DXE_RUNTIME_DRIVER
+
+#
+# The following information is for reference only and not required by the build tools.
+#
+#  VALID_ARCHITECTURES           = X64
+#
+
+[Sources]
+  BhyvePlatformLib.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  OvmfPkg/OvmfPkg.dec
+
+[LibraryClasses]
+  BhyveFwCtlLib
+  QemuFwCfgLib
