@@ -259,6 +259,185 @@ UpdateVariableStore (
   return EFI_SUCCESS;
 }
 
+///
+/// Sticky flag, set once the NV flash content is found to differ from mNvVariableCache
+/// (e.g. the flash region was rewritten underneath the variable driver by an agent
+/// outside the firmware, such as an out-of-band firmware update). Once set, all NV
+/// writes are refused until reset.
+///
+STATIC BOOLEAN  mNvStoreIncoherent = FALSE;
+
+/**
+  Check whether a range of the NV variable store in flash matches mNvVariableCache.
+
+  @param[in] Offset        Offset of the range from the start of the variable store.
+  @param[in] Size          Size of the range in bytes.
+  @param[in] ExpectErased  If TRUE, the flash range must be erased (all 0xFF) instead
+                           of matching the cache.
+
+  @retval TRUE   The range is coherent.
+  @retval FALSE  The range is out of bounds or not coherent.
+
+**/
+STATIC
+BOOLEAN
+NvFlashRangeIsCoherent (
+  IN UINTN    Offset,
+  IN UINTN    Size,
+  IN BOOLEAN  ExpectErased
+  )
+{
+  UINT8  *Flash;
+  UINTN  Index;
+
+  if (!FeaturePcdGet (PcdVariableNvStoreCoherencyCheck) || (mNvVariableCache == NULL)) {
+    return TRUE;
+  }
+
+  if ((Offset > mNvVariableCache->Size) || (Size > mNvVariableCache->Size - Offset)) {
+    return FALSE;
+  }
+
+  Flash = (UINT8 *)(UINTN)mVariableModuleGlobal->VariableGlobal.NonVolatileVariableBase + Offset;
+  if (ExpectErased) {
+    for (Index = 0; Index < Size; Index++) {
+      if (Flash[Index] != 0xFF) {
+        return FALSE;
+      }
+    }
+
+    return TRUE;
+  }
+
+  return (BOOLEAN)(CompareMem (Flash, (UINT8 *)mNvVariableCache + Offset, Size) == 0);
+}
+
+/**
+  Check whether a variable record in mNvVariableCache matches the same record in flash.
+
+  @param[in] CacheVariable  Pointer to the variable header in mNvVariableCache.
+
+  @retval TRUE   The record is coherent.
+  @retval FALSE  The record is not coherent.
+
+**/
+STATIC
+BOOLEAN
+NvVariableRecordIsCoherent (
+  IN VARIABLE_HEADER  *CacheVariable
+  )
+{
+  UINTN  Offset;
+  UINTN  Size;
+
+  Offset = (UINTN)CacheVariable - (UINTN)mNvVariableCache;
+  Size   = (UINTN)GetNextVariablePtr (CacheVariable, mVariableModuleGlobal->VariableGlobal.AuthFormat) - (UINTN)CacheVariable;
+  return NvFlashRangeIsCoherent (Offset, Size, FALSE);
+}
+
+/**
+  Verify that the NV variable store in flash is still coherent with mNvVariableCache
+  before the cached offsets are used to write flash.
+
+  The variable driver builds mNvVariableCache and NonVolatileLastVariableOffset once at
+  initialization and never re-reads flash. If flash is rewritten underneath it, writing
+  at the cached offsets corrupts the new store. This check detects that condition.
+
+  @param[in] CacheVariable        Cached record being updated/deleted, or NULL.
+  @param[in] CacheInDeletedTrans  Cached in-deleted-transition record, or NULL.
+  @param[in] CheckAllHeaders      If TRUE, also compare every variable header in the store.
+
+  @retval TRUE   The store is coherent, or the check does not apply
+                 (PcdVariableNvStoreCoherencyCheck is FALSE / EmuNvMode / no cache).
+  @retval FALSE  The store is not coherent. mNvStoreIncoherent is set.
+
+**/
+STATIC
+BOOLEAN
+NvStoreIsCoherent (
+  IN VARIABLE_HEADER  *CacheVariable        OPTIONAL,
+  IN VARIABLE_HEADER  *CacheInDeletedTrans  OPTIONAL,
+  IN BOOLEAN          CheckAllHeaders
+  )
+{
+  VARIABLE_HEADER  *Variable;
+  VARIABLE_HEADER  *Last;
+  VARIABLE_HEADER  *StoreEnd;
+  UINTN            LastOffset;
+  UINTN            HeaderSize;
+  BOOLEAN          AuthFormat;
+
+  if (!FeaturePcdGet (PcdVariableNvStoreCoherencyCheck) ||
+      mVariableModuleGlobal->VariableGlobal.EmuNvMode || (mNvVariableCache == NULL))
+  {
+    return TRUE;
+  }
+
+  if (mNvStoreIncoherent) {
+    return FALSE;
+  }
+
+  AuthFormat = mVariableModuleGlobal->VariableGlobal.AuthFormat;
+  HeaderSize = GetVariableHeaderSize (AuthFormat);
+  LastOffset = mVariableModuleGlobal->NonVolatileLastVariableOffset;
+
+  if (!NvFlashRangeIsCoherent (0, sizeof (VARIABLE_STORE_HEADER), FALSE)) {
+    goto Incoherent;
+  }
+
+  if ((CacheVariable != NULL) && !NvVariableRecordIsCoherent (CacheVariable)) {
+    goto Incoherent;
+  }
+
+  if ((CacheInDeletedTrans != NULL) && !NvVariableRecordIsCoherent (CacheInDeletedTrans)) {
+    goto Incoherent;
+  }
+
+  //
+  // Walk the cached store to find the tail record, optionally comparing every header.
+  //
+  StoreEnd = (VARIABLE_HEADER *)((UINTN)mNvVariableCache + LastOffset);
+  Last     = NULL;
+  Variable = GetStartPointer (mNvVariableCache);
+  while (((UINTN)Variable < (UINTN)StoreEnd) &&
+         IsValidVariableHeader (Variable, GetEndPointer (mNvVariableCache)))
+  {
+    if (CheckAllHeaders &&
+        !NvFlashRangeIsCoherent ((UINTN)Variable - (UINTN)mNvVariableCache, HeaderSize, FALSE))
+    {
+      goto Incoherent;
+    }
+
+    Last     = Variable;
+    Variable = GetNextVariablePtr (Variable, AuthFormat);
+  }
+
+  if ((Last != NULL) && !NvVariableRecordIsCoherent (Last)) {
+    goto Incoherent;
+  }
+
+  //
+  // The space right after the last record must still be erased in flash.
+  //
+  if ((LastOffset < mNvVariableCache->Size) &&
+      !NvFlashRangeIsCoherent (LastOffset, MIN (HeaderSize, mNvVariableCache->Size - LastOffset), TRUE))
+  {
+    goto Incoherent;
+  }
+
+  return TRUE;
+
+Incoherent:
+  mNvStoreIncoherent = TRUE;
+  DEBUG ((
+    DEBUG_ERROR,
+    "%a: NV variable flash no longer matches cache (LastOffset=0x%x). NV writes disabled until reset.\n",
+    __func__,
+    LastOffset
+    ));
+  return FALSE;
+}
+
 /**
   Record variable error flag.
 
@@ -323,6 +502,13 @@ RecordVarErrorFlag (
     TempFlag   = *VarErrFlag;
     TempFlag  &= Flag;
     if (TempFlag == *VarErrFlag) {
+      return;
+    }
+
+    //
+    // Do not write flash at cached offsets if flash no longer matches the cache.
+    //
+    if (!NvStoreIsCoherent (Variable.CurrPtr, NULL, FALSE)) {
       return;
     }
 
@@ -560,6 +746,22 @@ Reclaim (
   CommonVariableTotalSize     = 0;
   CommonUserVariableTotalSize = 0;
   HwErrVariableTotalSize      = 0;
+
+  //
+  // NV reclaim rewrites the whole store from mNvVariableCache.
+  // Refuse it if flash no longer matches the cache, so a stale cache is not written
+  // over a store that was replaced underneath the driver. Only the used region is compared:
+  // a non-erased free area is a legitimate reason to reclaim (see VariableWriteServiceInitialize).
+  //
+  if (FeaturePcdGet (PcdVariableNvStoreCoherencyCheck) &&
+      !IsVolatile && !mVariableModuleGlobal->VariableGlobal.EmuNvMode && (mNvVariableCache != NULL))
+  {
+    if (mNvStoreIncoherent || !NvFlashRangeIsCoherent (0, *LastVariableOffset, FALSE)) {
+      mNvStoreIncoherent = TRUE;
+      DEBUG ((DEBUG_ERROR, "%a: NV flash/cache incoherent, reclaim refused.\n", __func__));
+      return EFI_WRITE_PROTECTED;
+    }
+  }
 
   if (IsVolatile || mVariableModuleGlobal->VariableGlobal.EmuNvMode) {
     //
@@ -1793,6 +1995,18 @@ UpdateVariable (
   Fvb = mVariableModuleGlobal->FvbInstance;
 
   //
+  // Refuse NV writes if flash no longer matches mNvVariableCache.
+  // All NV write offsets below are derived from the cache; using them on a store that was
+  // replaced underneath the driver would corrupt it.
+  //
+  if (((CacheVariable->CurrPtr != NULL) ? !CacheVariable->Volatile : ((Attributes & EFI_VARIABLE_NON_VOLATILE) != 0)) &&
+      !NvStoreIsCoherent (CacheVariable->CurrPtr, CacheVariable->InDeletedTransitionPtr, AtRuntime ()))
+  {
+    Status = EFI_WRITE_PROTECTED;
+    goto Done;
+  }
+
+  //
   // Tricky part: Use scratch data area at the end of volatile variable store
   // as a temporary storage.
   //
@@ -2179,6 +2393,15 @@ UpdateVariable (
       //
       // Step 1:
       //
+      // The target range must still be erased in flash.
+      //
+      if (!NvFlashRangeIsCoherent (mVariableModuleGlobal->NonVolatileLastVariableOffset, VarSize, TRUE)) {
+        mNvStoreIncoherent = TRUE;
+        DEBUG ((DEBUG_ERROR, "%a: NV append target is not erased in flash, write refused.\n", __func__));
+        Status = EFI_WRITE_PROTECTED;
+        goto Done;
+      }
+
       Status = UpdateVariableStore (
                  &mVariableModuleGlobal->VariableGlobal,
                  FALSE,

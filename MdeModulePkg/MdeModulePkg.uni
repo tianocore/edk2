@@ -691,6 +691,12 @@
                                                                                               "TRUE  - Statistics about variable usage will be collected.<BR>\n"
                                                                                               "FALSE - Statistics about variable usage will not be collected.<BR>"
 
+#string STR_gEfiMdeModulePkgTokenSpaceGuid_PcdVariableNvStoreCoherencyCheck_PROMPT  #language en-US "Verify NV variable flash/cache coherency before NV writes"
+
+#string STR_gEfiMdeModulePkgTokenSpaceGuid_PcdVariableNvStoreCoherencyCheck_HELP  #language en-US "Indicates whether the variable driver verifies, before every NV flash write, that the NV variable store in flash still matches its in-memory cache. If the store was rewritten underneath the driver (e.g. an out-of-band firmware update while the OS is running), NV writes are refused with EFI_WRITE_PROTECTED until reset instead of being issued at stale offsets and corrupting the new store.<BR><BR>\n"
+                                                                                                  "TRUE  - Verify NV flash/cache coherency before NV writes.<BR>\n"
+                                                                                                  "FALSE - Do not verify (legacy behavior).<BR>"
+
 #string STR_gEfiMdeModulePkgTokenSpaceGuid_PcdUnicodeCollation2Support_PROMPT  #language en-US "Enable Unicode Collation 2 support"
 
 #string STR_gEfiMdeModulePkgTokenSpaceGuid_PcdUnicodeCollation2Support_HELP  #language en-US "Indicates if Unicode Collation 2 Protocol will be installed.<BR><BR>\n"
