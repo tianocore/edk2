@@ -470,6 +470,10 @@ FindVariableEx (
 {
   VARIABLE_HEADER  *InDeletedVariable;
   VOID             *Point;
+  UINTN            HeaderSize;
+  UINTN            NameSize;
+  UINTN            RemainingSize;
+  UINTN            VariableNameSize;
 
   PtrTrack->InDeletedTransitionPtr = NULL;
 
@@ -477,12 +481,18 @@ FindVariableEx (
   // Find the variable by walk through HOB, volatile and non-volatile variable store.
   //
   InDeletedVariable = NULL;
+  VariableNameSize  = (VariableName[0] == 0) ? 0 : StrSize (VariableName);
 
   for ( PtrTrack->CurrPtr = PtrTrack->StartPtr
         ; IsValidVariableHeader (PtrTrack->CurrPtr, PtrTrack->EndPtr)
         ; PtrTrack->CurrPtr = GetNextVariablePtr (PtrTrack->CurrPtr, AuthFormat)
         )
   {
+    HeaderSize = GetVariableHeaderSize (AuthFormat);
+    if (((UINTN)PtrTrack->EndPtr - (UINTN)PtrTrack->CurrPtr) < HeaderSize) {
+      break;
+    }
+
     if ((PtrTrack->CurrPtr->State == VAR_ADDED) ||
         (PtrTrack->CurrPtr->State == (VAR_IN_DELETED_TRANSITION & VAR_ADDED))
         )
@@ -497,10 +507,18 @@ FindVariableEx (
           }
         } else {
           if (CompareGuid (VendorGuid, GetVendorGuidPtr (PtrTrack->CurrPtr, AuthFormat))) {
-            Point = (VOID *)GetVariableNamePtr (PtrTrack->CurrPtr, AuthFormat);
+            Point         = (VOID *)GetVariableNamePtr (PtrTrack->CurrPtr, AuthFormat);
+            NameSize      = NameSizeOfVariable (PtrTrack->CurrPtr, AuthFormat);
+            RemainingSize = (UINTN)PtrTrack->EndPtr - (UINTN)Point;
+            if (NameSize > RemainingSize) {
+              break;
+            }
 
-            ASSERT (NameSizeOfVariable (PtrTrack->CurrPtr, AuthFormat) != 0);
-            if (CompareMem (VariableName, Point, NameSizeOfVariable (PtrTrack->CurrPtr, AuthFormat)) == 0) {
+            if ((NameSize == 0) || (NameSize != VariableNameSize)) {
+              continue;
+            }
+
+            if (CompareMem (VariableName, Point, NameSize) == 0) {
               if (PtrTrack->CurrPtr->State == (VAR_IN_DELETED_TRANSITION & VAR_ADDED)) {
                 InDeletedVariable = PtrTrack->CurrPtr;
               } else {
