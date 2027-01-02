@@ -48,7 +48,7 @@ CompareMem (
   IN UINTN       Length
   )
 {
-  if ((Length == 0) || (DestinationBuffer == SourceBuffer)) {
+  if ((Length == 0)) {
     return 0;
   }
 
@@ -56,6 +56,10 @@ CompareMem (
   ASSERT (SourceBuffer != NULL);
   ASSERT ((Length - 1) <= (MAX_ADDRESS - (UINTN)DestinationBuffer));
   ASSERT ((Length - 1) <= (MAX_ADDRESS - (UINTN)SourceBuffer));
+
+  if (DestinationBuffer == SourceBuffer) {
+    return 0;
+  }
 
   return InternalMemCompareMem (DestinationBuffer, SourceBuffer, Length);
 }
