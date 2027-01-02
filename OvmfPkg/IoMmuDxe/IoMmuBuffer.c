@@ -224,14 +224,20 @@ IoMmuReleaseReservedSharedMem (
                    SharedAddress,
                    EFI_SIZE_TO_PAGES (MemRange->DataSize)
                    );
-        ASSERT (!EFI_ERROR (Status));
+        ASSERT_EFI_ERROR (Status);
+        if (EFI_ERROR (Status)) {
+          CpuDeadLoop ();
+        }
       } else if (CC_GUEST_IS_TDX (PcdGet64 (PcdConfidentialComputingGuestAttr))) {
         Status = MemEncryptTdxClearPageSharedBit (
                    0,
                    SharedAddress,
                    EFI_SIZE_TO_PAGES (MemRange->DataSize)
                    );
-        ASSERT (!EFI_ERROR (Status));
+        ASSERT_EFI_ERROR (Status);
+        if (EFI_ERROR (Status)) {
+          CpuDeadLoop ();
+        }
       } else {
         ASSERT (FALSE);
       }
