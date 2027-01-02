@@ -1181,6 +1181,11 @@ QemuInitializeRamBelow1gb (
   IN EFI_HOB_PLATFORM_INFO  *PlatformInfoHob
   )
 {
+  PlatformAddReservedMemoryBaseSizeHob (
+    0,
+    EFI_PAGE_SIZE,
+    TRUE /* Cacheable */
+    );
   if (PlatformInfoHob->SmmSmramRequire && PlatformInfoHob->Q35SmramAtDefaultSmbase) {
     PlatformAddMemoryRangeHob (EFI_PAGE_SIZE, SMM_DEFAULT_SMBASE);
     PlatformAddReservedMemoryBaseSizeHob (
