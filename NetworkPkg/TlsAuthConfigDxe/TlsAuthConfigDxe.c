@@ -46,6 +46,7 @@ TlsAuthConfigDxeUnload (
          );
 
   TlsAuthConfigFormUnload (PrivateData);
+  FreePool (PrivateData);
 
   return EFI_SUCCESS;
 }
@@ -102,7 +103,7 @@ TlsAuthConfigDxeDriverEntryPoint (
   //
   Status = TlsAuthConfigFormInit (PrivateData);
   if (EFI_ERROR (Status)) {
-    goto ON_ERROR;
+    goto FREE_PRIVATE_DATA;
   }
 
   //
@@ -115,13 +116,16 @@ TlsAuthConfigDxeDriverEntryPoint (
                   NULL
                   );
   if (EFI_ERROR (Status)) {
-    goto ON_ERROR;
+    goto UNLOAD_FORM;
   }
 
   return EFI_SUCCESS;
 
-ON_ERROR:
+UNLOAD_FORM:
   TlsAuthConfigFormUnload (PrivateData);
+
+FREE_PRIVATE_DATA:
+  FreePool (PrivateData);
 
   return Status;
 }

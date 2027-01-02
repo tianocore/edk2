@@ -990,20 +990,22 @@ TlsAuthConfigFormUnload (
 
   if (Private->CertGuid != NULL) {
     FreePool (Private->CertGuid);
+    Private->CertGuid = NULL;
   }
 
   if (Private->FileContext != NULL) {
     FreePool (Private->FileContext);
+    Private->FileContext = NULL;
   }
-
-  FreePool (Private);
 
   if (mStartOpCodeHandle != NULL) {
     HiiFreeOpCodeHandle (mStartOpCodeHandle);
+    mStartOpCodeHandle = NULL;
   }
 
   if (mEndOpCodeHandle != NULL) {
     HiiFreeOpCodeHandle (mEndOpCodeHandle);
+    mEndOpCodeHandle = NULL;
   }
 
   return EFI_SUCCESS;
