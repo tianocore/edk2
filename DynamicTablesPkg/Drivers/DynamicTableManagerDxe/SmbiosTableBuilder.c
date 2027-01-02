@@ -438,6 +438,54 @@ BuildAndInstallSmbiosTable (
   return Status;
 }
 
+/** Get the SMBIOS processing state before registering protocol notifications.
+
+  @return The initial state determined from the Configuration Manager.
+
+**/
+SMBIOS_PROCESSING_STATE
+GetInitialSmbiosState (
+  VOID
+  )
+{
+  EFI_STATUS                            Status;
+  EDKII_CONFIGURATION_MANAGER_PROTOCOL  *CfgMgrProtocol;
+  CM_STD_OBJ_SMBIOS_TABLE_INFO          *SmbiosTableInfo;
+  UINT32                                SmbiosTableCount;
+
+  Status = gBS->LocateProtocol (
+                  &gEdkiiConfigurationManagerProtocolGuid,
+                  NULL,
+                  (VOID **)&CfgMgrProtocol
+                  );
+  if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_ERROR, "Failed to find Configuration Manager protocol. Status = %r\n", Status));
+    return SmbiosFailed;
+  }
+
+  Status = GetEStdObjSmbiosTableList (
+             CfgMgrProtocol,
+             CM_NULL_TOKEN,
+             &SmbiosTableInfo,
+             &SmbiosTableCount
+             );
+  if (Status == EFI_NOT_FOUND) {
+    return SmbiosNotRequested;
+  }
+
+  if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_ERROR, "Failed to get SMBIOS table list. Status = %r\n", Status));
+    return SmbiosFailed;
+  }
+
+  if (SmbiosTableCount == 0) {
+    DEBUG ((DEBUG_ERROR, "ERROR: EStdObjSmbiosTableList: SmbiosTableCount = 0\n"));
+    return SmbiosFailed;
+  }
+
+  return SmbiosPending;
+}
+
 /** Generate and install SMBIOS tables.
 
   The function gathers the information necessary for installing the
@@ -574,6 +622,12 @@ SmbiosProtocolReady (
     return;
   }
 
+  // ProcessSmbiosTables() returns EFI_SUCCESS for a missing table list.
+  // Preserve SmbiosNotRequested or a failure already recorded at initialization.
+  if (mSmbiosState != SmbiosPending) {
+    goto CloseNotification;
+  }
+
   // Locate the Dynamic Table Factory
   Status = gBS->LocateProtocol (
                   &gEdkiiDynamicTableFactoryProtocolGuid,
@@ -587,7 +641,7 @@ SmbiosProtocolReady (
       " Status = %r\n",
       Status
       ));
-    return;
+    goto CloseNotification;
   }
 
   // Locate the Configuration Manager for the Platform
@@ -602,7 +656,7 @@ SmbiosProtocolReady (
       "ERROR: Failed to find Configuration Manager protocol. Status = %r\n",
       Status
       ));
-    return;
+    goto CloseNotification;
   }
 
   Status = GetCgfMgrInfo (CfgMgrProtocol, &CfgMfrInfo);
@@ -612,7 +666,7 @@ SmbiosProtocolReady (
       "ERROR: Failed to get Configuration Manager info. Status = %r\n",
       Status
       ));
-    return;
+    goto CloseNotification;
   }
 
   DEBUG ((
@@ -636,7 +690,23 @@ SmbiosProtocolReady (
       ));
   }
 
+CloseNotification:
+  if (mSmbiosState == SmbiosPending) {
+    mSmbiosState = EFI_ERROR (Status) ? SmbiosFailed : SmbiosSucceeded;
+  }
+
   Status       = gBS->CloseEvent (Event);
   mSmbiosEvent = NULL;
   ASSERT_EFI_ERROR (Status);
+
+  // The ACPI and SMBIOS protocol notification callbacks run at TPL_CALLBACK.
+  // The ACPI callback can run after the SMBIOS callback returns.
+  if ((mAcpiEvent != NULL) &&
+      ((mSmbiosState == SmbiosSucceeded) || (mSmbiosState == SmbiosFailed)))
+  {
+    Status = gBS->SignalEvent (mAcpiEvent);
+    if (EFI_ERROR (Status)) {
+      DEBUG ((DEBUG_ERROR, "Failed to signal ACPI notification. Status = %r\n", Status));
+    }
+  }
 }

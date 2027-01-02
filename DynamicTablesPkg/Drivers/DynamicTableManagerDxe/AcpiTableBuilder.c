@@ -34,6 +34,14 @@ STATIC ACPI_TABLE_PRESENCE_INFO  *mAcpiVerifyTables;
 STATIC UINT32                    mAcpiVerifyTablesCount;
 STATIC INT32                     mAcpiVerifyTablesFadtIndex;
 
+///
+/// ACPI tables that can reference SMBIOS handles.
+///
+STATIC CONST UINT32  mAcpiSmbiosDependentSignatures[] = {
+  EFI_ACPI_6_7_NVDIMM_FIRMWARE_INTERFACE_TABLE_STRUCTURE_SIGNATURE,
+  EFI_ACPI_6_7_HETEROGENEOUS_MEMORY_ATTRIBUTE_TABLE_SIGNATURE
+};
+
 /** This macro expands to a function that retrieves the ACPI Table
     List from the Configuration Manager.
 */
@@ -662,6 +670,51 @@ ProcessAcpiTables (
   return Status;
 }
 
+/** Check whether any requested ACPI table can reference SMBIOS handles.
+
+  @param [in]  CfgMgrProtocol        Pointer to the Configuration Manager Protocol.
+  @param [out] HasSmbiosDependency   TRUE if a requested table can reference
+                                     SMBIOS handles, FALSE otherwise.
+
+  @retval EFI_SUCCESS  The ACPI table list was checked.
+  @retval Others       The ACPI table list could not be retrieved.
+**/
+STATIC
+EFI_STATUS
+GetAcpiSmbiosDependency (
+  IN  CONST EDKII_CONFIGURATION_MANAGER_PROTOCOL  *CONST  CfgMgrProtocol,
+  OUT BOOLEAN                                             *HasSmbiosDependency
+  )
+{
+  EFI_STATUS                  Status;
+  CM_STD_OBJ_ACPI_TABLE_INFO  *AcpiTableInfo;
+  UINT32                      AcpiTableCount;
+  UINT32                      TableIndex;
+  UINTN                       SignatureIndex;
+
+  Status = GetEStdObjAcpiTableList (
+             CfgMgrProtocol,
+             CM_NULL_TOKEN,
+             &AcpiTableInfo,
+             &AcpiTableCount
+             );
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  for (TableIndex = 0; TableIndex < AcpiTableCount; TableIndex++) {
+    for (SignatureIndex = 0; SignatureIndex < ARRAY_SIZE (mAcpiSmbiosDependentSignatures); SignatureIndex++) {
+      if (AcpiTableInfo[TableIndex].AcpiTableSignature == mAcpiSmbiosDependentSignatures[SignatureIndex]) {
+        *HasSmbiosDependency = TRUE;
+        return EFI_SUCCESS;
+      }
+    }
+  }
+
+  *HasSmbiosDependency = FALSE;
+  return EFI_SUCCESS;
+}
+
 /** ACPI table Protocol ready event handler.
 
   This event notification indicates that the ACPI protocol is ready.
@@ -685,6 +738,7 @@ AcpiTableProtocolReady (
   EDKII_DYNAMIC_TABLE_FACTORY_PROTOCOL   *TableFactoryProtocol;
   METADATA_ROOT_HANDLE                   Root;
   EFI_ACPI_TABLE_PROTOCOL                *AcpiTableProtocol;
+  BOOLEAN                                HasSmbiosDependency;
 
   // Find the AcpiTable protocol
   Status = gBS->LocateProtocol (
@@ -713,7 +767,7 @@ AcpiTableProtocolReady (
       " Status = %r\n",
       Status
       ));
-    return;
+    goto CloseNotification;
   }
 
   // Locate the Configuration Manager for the Platform
@@ -728,7 +782,7 @@ AcpiTableProtocolReady (
       "ERROR: Failed to find Configuration Manager protocol. Status = %r\n",
       Status
       ));
-    return;
+    goto CloseNotification;
   }
 
   Status = GetCgfMgrInfo (CfgMgrProtocol, &CfgMfrInfo);
@@ -738,7 +792,7 @@ AcpiTableProtocolReady (
       "ERROR: Failed to get Configuration Manager info. Status = %r\n",
       Status
       ));
-    return;
+    goto CloseNotification;
   }
 
   DEBUG ((
@@ -753,14 +807,36 @@ AcpiTableProtocolReady (
     CfgMfrInfo->OemId[5]
     ));
 
+  // Some ACPI tables reference handles assigned when SMBIOS records are
+  // installed. If the Configuration Manager requests one of those tables,
+  // defer the entire ACPI pass until pending SMBIOS processing completes.
+  if (mSmbiosState == SmbiosPending) {
+    Status = GetAcpiSmbiosDependency (CfgMgrProtocol, &HasSmbiosDependency);
+    if (EFI_ERROR (Status)) {
+      DEBUG ((DEBUG_ERROR, "ERROR: Failed to get ACPI Table List. Status = %r\n", Status));
+      ASSERT_EFI_ERROR (Status);
+      goto CloseNotification;
+    }
+
+    if (HasSmbiosDependency) {
+      DEBUG ((DEBUG_INFO, "INFO: Deferring ACPI table generation until SMBIOS processing completes.\n"));
+      return;
+    }
+  }
+
   Status = GetAcpiTablePresenceInfo (
              &mAcpiVerifyTables,
              &mAcpiVerifyTablesCount,
              &mAcpiVerifyTablesFadtIndex
              );
   if (EFI_ERROR (Status)) {
+    DEBUG ((
+      DEBUG_ERROR,
+      "ERROR: Failed to get ACPI table presence info. Status = %r\n",
+      Status
+      ));
     ASSERT_EFI_ERROR (Status);
-    return;
+    goto CloseNotification;
   }
 
   Status = ProcessAcpiTables (TableFactoryProtocol, CfgMgrProtocol);
@@ -771,7 +847,7 @@ AcpiTableProtocolReady (
       Status
       ));
     ASSERT_EFI_ERROR (Status);
-    return;
+    goto CloseNotification;
   }
 
   Root = TableFactoryProtocol->GetMetadataRoot ();
@@ -779,12 +855,18 @@ AcpiTableProtocolReady (
   // Validate the collected Metadata.
   Status = MetadataHandlerValidate (Root);
   if (EFI_ERROR (Status)) {
+    DEBUG ((
+      DEBUG_ERROR,
+      "ERROR: Failed to validate ACPI metadata. Status = %r\n",
+      Status
+      ));
     ASSERT_EFI_ERROR (Status);
-    return;
+    goto CloseNotification;
   }
 
   MetadataFreeHandle (Root);
 
+CloseNotification:
   Status     = gBS->CloseEvent (Event);
   mAcpiEvent = NULL;
   ASSERT_EFI_ERROR (Status);
