@@ -15,6 +15,26 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 ///
 extern VOID  *gHobList;
 
+#if defined (MDE_CPU_RISCV64)
+
+/**
+  Enter the Standalone MM core using the RISC-V platform handoff.
+
+  The entry library builds the HOB list and services forwarded requests
+  after ProcessModuleEntryPointList() returns.
+
+  @param[in] CpuId               Physical boot hart ID.
+  @param[in] PayloadInfoAddress  Platform boot information.
+**/
+VOID
+EFIAPI
+_ModuleEntryPoint (
+  IN UINT64  CpuId,
+  IN VOID    *PayloadInfoAddress
+  );
+
+#else /* !MDE_CPU_RISCV64 */
+
 /**
   The entry point of PE/COFF Image for the STANDALONE MM Core.
 
@@ -46,6 +66,8 @@ EFIAPI
 EfiMain (
   IN VOID  *HobStart
   );
+
+#endif /* MDE_CPU_RISCV64 */
 
 /**
   Auto generated function that calls the library constructors for all of the module's dependent libraries.

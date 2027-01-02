@@ -1,0 +1,11 @@
+// @file
+// RISC-V SBI MPXY transport for the Standalone MM core.
+//
+// Copyright (c) 2026, American Megatrends International LLC.
+//
+// SPDX-License-Identifier: BSD-2-Clause-Patent
+//
+
+#string STR_MODULE_ABSTRACT     #language en-US "RISC-V SBI MPXY library for the Standalone MM core"
+
+#string STR_MODULE_DESCRIPTION  #language en-US "Provides SBI MPXY shared memory management, RPMI channel validation, and message exchange for the RISC-V Standalone MM core."

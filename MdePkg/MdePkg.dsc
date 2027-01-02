@@ -219,6 +219,7 @@
   MdePkg/Library/PeiServicesTablePointerLibRiscV/PeiServicesTablePointerLib.inf
   MdePkg/Library/DxeRiscvMpxyLib/DxeRiscvMpxy.inf
   MdePkg/Library/DxeRiscvRasAgentClientLib/DxeRiscvRasAgentClientLib.inf
+  MdePkg/Library/MmRiscvMpxyLib/MmRiscvMpxyLib.inf
   MdePkg/Library/CompilerIntrinsicsLib/CompilerIntrinsicsLib.inf
 
 [Components.LOONGARCH64]
