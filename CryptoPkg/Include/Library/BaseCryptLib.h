@@ -2830,6 +2830,7 @@ Pkcs7Decrypt (
   @retval EFI_SUCCESS              The required EKUs were found in the signature.
   @retval EFI_INVALID_PARAMETER    A parameter was invalid.
   @retval EFI_NOT_FOUND            One or more EKU's were not found in the signature.
+  @retval EFI_UNSUPPORTED          The operation is not supported.
 
 **/
 RETURN_STATUS
