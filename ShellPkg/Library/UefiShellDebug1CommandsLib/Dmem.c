@@ -12,7 +12,6 @@
 #include <Protocol/PciRootBridgeIo.h>
 #include <Protocol/HiiDatabase.h>
 #include <Guid/Acpi.h>
-#include <Guid/Mps.h>
 #include <Guid/SmBios.h>
 #include <Guid/MemoryAttributesTable.h>
 #include <Guid/RtPropertiesTable.h>
@@ -322,7 +321,6 @@ typedef enum {
   EDstAcpi10Table,
   EDstSmbiosTable,
   EDstSmbios3Table,
-  EDstMpsTable,
   EDstFdtTable,
   EDstMemoryAttributesTable,
   EDstRtPropertiesTable,
@@ -342,7 +340,6 @@ STATIC CONST EFI_GUID  *GuidArray[] = {
   [EDstAcpi10Table]            = &gEfiAcpi10TableGuid,
   [EDstSmbiosTable]            = &gEfiSmbiosTableGuid,
   [EDstSmbios3Table]           = &gEfiSmbios3TableGuid,
-  [EDstMpsTable]               = &gEfiMpsTableGuid,
   [EDstFdtTable]               = &gFdtTableGuid,
   [EDstMemoryAttributesTable]  = &gEfiMemoryAttributesTableGuid,
   [EDstRtPropertiesTable]      = &gEfiRtPropertiesTableGuid,
@@ -406,7 +403,6 @@ DisplaySystemTable (
     (UINT64)(UINTN)gST->BootServices,
     AddressArray[EDstAcpi10Table],
     AddressArray[EDstAcpi20Table],
-    AddressArray[EDstMpsTable],
     AddressArray[EDstSmbiosTable],
     AddressArray[EDstFdtTable],
     AddressArray[EDstMemoryAttributesTable],
