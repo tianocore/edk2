@@ -59,6 +59,7 @@
 
 [Protocols]
   gEfiSmmCommunicationProtocolGuid              ## SOMETIMES_CONSUMES
+  gEfiMmCommunication2ProtocolGuid              ## SOMETIMES_CONSUMES
 
 
 [Guids]
