@@ -32,6 +32,7 @@
         "IgnoreFiles": [
             "Library/LzmaCustomDecompressLib",
             "Library/BrotliCustomDecompressLib",
+            "Library/VariablePolicyLib/VariablePolicyUnitTest/VariablePolicyUnitTest.c",
             "Universal/RegularExpressionDxe"
         ]
     },
