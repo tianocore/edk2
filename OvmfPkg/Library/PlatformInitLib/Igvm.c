@@ -128,7 +128,7 @@ PlatformIgvmScanE820 (
     return EFI_NOT_FOUND;
   }
 
-  for (Index = 0; Map[Index].PageCount > 0; Index++) {
+  for (Index = 0; Index < MEMORY_MAP_ENTRIES && Map[Index].PageCount > 0; Index++) {
     if (!PlatformInfoHob->IgvmScanned) {
       DEBUG ((
         DEBUG_INFO,
@@ -176,8 +176,8 @@ PlatformIgvmDataHobs (
     return;
   }
 
-  for (Hob.Raw = (VOID *)(UINTN)Start;
-       ;
+  for (Hob.Raw = (UINT8 *)(UINTN)Start;
+       Hob.Raw + sizeof (*Hob.Header) < (UINT8 *)(UINTN)End;
        Hob.Raw = GET_NEXT_HOB (Hob))
   {
     DEBUG ((
@@ -190,6 +190,10 @@ PlatformIgvmDataHobs (
       ));
 
     if (Hob.Header->HobType != EFI_HOB_TYPE_GUID_EXTENSION) {
+      break;
+    }
+
+    if (Hob.Header->HobLength < sizeof (*Hob.Guid) + sizeof (*IgvmData)) {
       break;
     }
 
