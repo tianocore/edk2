@@ -273,9 +273,14 @@ Tpm2NvReadPublic (
   NvPublic->nvPublic.nameAlg = SwapBytes16 (NvPublic->nvPublic.nameAlg);
   WriteUnaligned32 ((UINT32 *)&NvPublic->nvPublic.attributes, SwapBytes32 (ReadUnaligned32 ((UINT32 *)&NvPublic->nvPublic.attributes)));
   NvPublic->nvPublic.authPolicy.size = SwapBytes16 (NvPublic->nvPublic.authPolicy.size);
-  Buffer                             = (UINT8 *)&RecvBuffer.NvPublic.nvPublic.authPolicy;
-  Buffer                            += sizeof (UINT16) + NvPublic->nvPublic.authPolicy.size;
-  NvPublic->nvPublic.dataSize        = SwapBytes16 (ReadUnaligned16 ((UINT16 *)Buffer));
+  if (NvPublic->nvPublic.authPolicy.size > sizeof (TPMU_HA)) {
+    DEBUG ((DEBUG_ERROR, "Tpm2NvReadPublic - authPolicy.size error %x\n", NvPublic->nvPublic.authPolicy.size));
+    return EFI_DEVICE_ERROR;
+  }
+
+  Buffer                      = (UINT8 *)&RecvBuffer.NvPublic.nvPublic.authPolicy;
+  Buffer                     += sizeof (UINT16) + NvPublic->nvPublic.authPolicy.size;
+  NvPublic->nvPublic.dataSize = SwapBytes16 (ReadUnaligned16 ((UINT16 *)Buffer));
 
   CopyMem (NvName->name, (UINT8 *)&RecvBuffer + sizeof (TPM2_RESPONSE_HEADER) + sizeof (UINT16) + NvPublicSize + sizeof (UINT16), NvNameSize);
   NvName->size = NvNameSize;
