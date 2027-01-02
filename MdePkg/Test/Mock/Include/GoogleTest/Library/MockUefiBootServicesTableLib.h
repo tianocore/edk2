@@ -83,6 +83,23 @@ struct MockUefiBootServicesTableLib {
 
   MOCK_FUNCTION_DECLARATION (
     EFI_STATUS,
+    gBS_ConnectController,
+    (IN  EFI_HANDLE                ControllerHandle,
+     IN  EFI_HANDLE                *DriverImageHandle    OPTIONAL,
+     IN  EFI_DEVICE_PATH_PROTOCOL  *RemainingDevicePath  OPTIONAL,
+     IN  BOOLEAN                   Recursive)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
+    gBS_DisconnectController,
+    (IN  EFI_HANDLE  ControllerHandle,
+     IN  EFI_HANDLE  DriverImageHandle  OPTIONAL,
+     IN  EFI_HANDLE  ChildHandle        OPTIONAL)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
     gBS_RegisterProtocolNotify,
     (IN  EFI_GUID  *Protocol,
      IN  EFI_EVENT Event,
@@ -152,6 +169,15 @@ struct MockUefiBootServicesTableLib {
 
   MOCK_FUNCTION_DECLARATION (
     EFI_STATUS,
+    gBS_AllocatePages,
+    (IN     EFI_ALLOCATE_TYPE     Type,
+     IN     EFI_MEMORY_TYPE       MemoryType,
+     IN     UINTN                 Pages,
+     IN OUT EFI_PHYSICAL_ADDRESS  *Memory)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
     gBS_AllocatePool,
     (IN  EFI_MEMORY_TYPE  PoolType,
      IN  UINTN            Size,
@@ -162,5 +188,168 @@ struct MockUefiBootServicesTableLib {
     EFI_STATUS,
     gBS_FreePool,
     (IN VOID  *Buffer)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
+    gBS_FreePages,
+    (IN EFI_PHYSICAL_ADDRESS  Memory,
+     IN UINTN                 Pages)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    EFI_TPL,
+    gBS_RaiseTPL,
+    (IN EFI_TPL  NewTpl)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    VOID,
+    gBS_RestoreTPL,
+    (IN EFI_TPL  OldTpl)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
+    gBS_SetTimer,
+    (IN EFI_EVENT       Event,
+     IN EFI_TIMER_DELAY  Type,
+     IN UINT64           TriggerTime)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
+    gBS_WaitForEvent,
+    (IN  UINTN      NumberOfEvents,
+     IN  EFI_EVENT  *Event,
+     OUT UINTN      *Index)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
+    gBS_CheckEvent,
+    (IN EFI_EVENT  Event)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
+    gBS_ReinstallProtocolInterface,
+    (IN EFI_HANDLE  Handle,
+     IN EFI_GUID    *Protocol,
+     IN VOID        *OldInterface,
+     IN VOID        *NewInterface)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
+    gBS_UninstallProtocolInterface,
+    (IN EFI_HANDLE  Handle,
+     IN EFI_GUID    *Protocol,
+     IN VOID        *Interface)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
+    gBS_LocateHandle,
+    (IN     EFI_LOCATE_SEARCH_TYPE  SearchType,
+     IN     EFI_GUID                *Protocol    OPTIONAL,
+     IN     VOID                    *SearchKey   OPTIONAL,
+     IN OUT UINTN                   *BufferSize,
+     OUT    EFI_HANDLE              *Buffer)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
+    gBS_LoadImage,
+    (IN  BOOLEAN                   BootPolicy,
+     IN  EFI_HANDLE                ParentImageHandle,
+     IN  EFI_DEVICE_PATH_PROTOCOL  *DevicePath    OPTIONAL,
+     IN  VOID                      *SourceBuffer  OPTIONAL,
+     IN  UINTN                     SourceSize,
+     OUT EFI_HANDLE                *ImageHandle)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
+    gBS_StartImage,
+    (IN  EFI_HANDLE  ImageHandle,
+     OUT UINTN       *ExitDataSize,
+     OUT CHAR16      **ExitData    OPTIONAL)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
+    gBS_Exit,
+    (IN EFI_HANDLE   ImageHandle,
+     IN EFI_STATUS   ExitStatus,
+     IN UINTN        ExitDataSize,
+     IN CHAR16       *ExitData     OPTIONAL)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
+    gBS_UnloadImage,
+    (IN EFI_HANDLE  ImageHandle)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
+    gBS_ExitBootServices,
+    (IN EFI_HANDLE  ImageHandle,
+     IN UINTN       MapKey)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
+    gBS_GetNextMonotonicCount,
+    (OUT UINT64  *Count)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
+    gBS_Stall,
+    (IN UINTN  Microseconds)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
+    gBS_SetWatchdogTimer,
+    (IN UINTN   Timeout,
+     IN UINT64  WatchdogCode,
+     IN UINTN   DataSize,
+     IN CHAR16  *WatchdogData  OPTIONAL)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
+    gBS_OpenProtocolInformation,
+    (IN  EFI_HANDLE                          Handle,
+     IN  EFI_GUID                            *Protocol,
+     OUT EFI_OPEN_PROTOCOL_INFORMATION_ENTRY **EntryBuffer,
+     OUT UINTN                               *EntryCount)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
+    gBS_ProtocolsPerHandle,
+    (IN  EFI_HANDLE  Handle,
+     OUT EFI_GUID   ***ProtocolBuffer,
+     OUT UINTN      *ProtocolBufferCount)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
+    gBS_CalculateCrc32,
+    (IN  VOID    *Data,
+     IN  UINTN   DataSize,
+     OUT UINT32  *Crc32)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    VOID,
+    gBS_CopyMem,
+    (IN VOID   *Destination,
+     IN VOID   *Source,
+     IN UINTN  Length)
     );
 };
