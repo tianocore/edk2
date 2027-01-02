@@ -358,6 +358,9 @@
   BaseRiscVSbiLib|Include/Library/BaseRiscVSbiLib.h
   DxeRiscvMpxyLib|Include/Library/DxeRiscvMpxy.h
 
+  ## Discover RISC-V ISA features from the platform device tree.
+  RiscVFeatureLib|Include/Library/RiscVFeatureLib.h
+
 [LibraryClasses.AARCH64]
   ##  @libraryclass  Provides an interface to Arm registers.
   #
@@ -2545,15 +2548,12 @@
 
 [PcdsFixedAtBuild.RISCV64, PcdsPatchableInModule.RISCV64]
   #
-  # Configurability to override RISC-V CPU Features
-  # BIT 0 = Cache Management Operations. This bit is relevant only if
-  # previous stage has feature enabled and user wants to disable it.
-  # BIT 1 = Supervisor Time Compare (Sstc). This bit is relevant only if
-  # previous stage has feature enabled and user wants to disable it.
-  # BIT 2 = Page-Based Memory Types (Pbmt). This bit is relevant only if
-  # previous stage has feature enabled and user wants to disable it.
-  # BIT 3 = Zkr extension.This bit is relevant only if
-  # previous stage has feature enabled and user wants to disable it.
+  # Mask of RISC-V CPU features. Clear a bit to disable a discovered feature.
+  # Setting a bit does not enable a feature that was not discovered.
+  # BIT 0 = Cache Block Management Operations (Zicbom).
+  # BIT 1 = Supervisor Timer Compare (Sstc).
+  # BIT 2 = Page-Based Memory Types (Svpbmt).
+  # BIT 3 = Entropy Source (Zkr).
   #
   gEfiMdePkgTokenSpaceGuid.PcdRiscVFeatureOverride|0xFFFFFFFFFFFFFFFF|UINT64|0x69
 

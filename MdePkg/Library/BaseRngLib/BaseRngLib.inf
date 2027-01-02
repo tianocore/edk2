@@ -66,6 +66,5 @@
   BaseLib
   DebugLib
 
-[Pcd.RISCV64]
-  # Does the CPU support the Zkr extension (for the `Seed` CSR)
-  gEfiMdePkgTokenSpaceGuid.PcdRiscVFeatureOverride           ## CONSUMES
+[LibraryClasses.RISCV64]
+  RiscVFeatureLib
