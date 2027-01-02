@@ -1297,6 +1297,7 @@ PeCoffLoaderLoadImage (
   EFI_IMAGE_DATA_DIRECTORY             *DirectoryEntry;
   EFI_IMAGE_DEBUG_DIRECTORY_ENTRY      *DebugEntry;
   UINTN                                Size;
+  UINTN                                EndSize;
   UINT32                               TempDebugEntryRva;
   UINT32                               NumberOfRvaAndSizes;
   EFI_IMAGE_RESOURCE_DIRECTORY         *ResourceDirectory;
@@ -1436,13 +1437,21 @@ PeCoffLoaderLoadImage (
     //
     // Compute sections address
     //
-    Base = PeCoffLoaderImageAddress (ImageContext, Section->VirtualAddress, TeStrippedOffset);
-    End  = PeCoffLoaderImageAddress (ImageContext, Section->VirtualAddress + Section->Misc.VirtualSize - 1, TeStrippedOffset);
+    EndSize = (Section->Misc.VirtualSize > Size) ? (UINTN)Section->Misc.VirtualSize : Size;
+    Base    = PeCoffLoaderImageAddress (ImageContext, Section->VirtualAddress, TeStrippedOffset);
+    End     = NULL;
+    if ((EndSize > 0) && (EndSize - 1 <= MAX_UINTN - (UINTN)Section->VirtualAddress)) {
+      End = PeCoffLoaderImageAddress (
+              ImageContext,
+              (UINTN)Section->VirtualAddress + (EndSize - 1),
+              TeStrippedOffset
+              );
+    }
 
     //
     // If the size of the section is non-zero and the base address or end address resolved to 0, then fail.
     //
-    if ((Size > 0) && ((Base == NULL) || (End == NULL))) {
+    if ((EndSize > 0) && ((Base == NULL) || (End == NULL))) {
       ImageContext->ImageError = IMAGE_ERROR_SECTION_NOT_LOADED;
       return RETURN_LOAD_ERROR;
     }
