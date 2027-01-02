@@ -35,6 +35,7 @@
 typedef struct {
   UINTN                              Cr4;
   BOOLEAN                            InterruptState;
+  BOOLEAN                            SkipWbinvd;
   MSR_IA32_MTRR_DEF_TYPE_REGISTER    DefType;
 } MTRR_CONTEXT;
 
@@ -333,6 +334,34 @@ MtrrGetDefaultMemoryType (
 }
 
 /**
+  Check whether the WBINVD instructions of the MTRR update sequence can be skipped.
+
+  SDM Vol 3A "MTRR Considerations in MP Systems" allows the flushes to be omitted on a
+  self-snooping processor (CPUID.01H:EDX[27]) when no update changes a cache line from
+  WB to another memory type. The platform asserts the latter through
+  PcdMtrrSkipWbinvdOnSelfSnoop.
+
+  @retval TRUE   The WBINVD instructions can be skipped.
+  @retval FALSE  The WBINVD instructions must be executed.
+
+**/
+STATIC
+BOOLEAN
+MtrrLibCanSkipWbinvd (
+  VOID
+  )
+{
+  CPUID_VERSION_INFO_EDX  Edx;
+
+  if (!PcdGetBool (PcdMtrrSkipWbinvdOnSelfSnoop)) {
+    return FALSE;
+  }
+
+  AsmCpuid (CPUID_VERSION_INFO, NULL, NULL, NULL, &Edx.Uint32);
+  return (BOOLEAN)(Edx.Bits.SS != 0);
+}
+
+/**
   Preparation before programming MTRR.
 
   This function will do some preparation for programming MTRRs:
@@ -347,6 +376,7 @@ MtrrLibPreMtrrChange (
   )
 {
   MSR_IA32_MTRR_DEF_TYPE_REGISTER  DefType;
+  IA32_CR0                         Cr0;
 
   //
   // Disable interrupts and save current interrupt state
@@ -357,6 +387,15 @@ MtrrLibPreMtrrChange (
   // Enter no fill cache mode, CD=1(Bit30), NW=0 (Bit29)
   //
   AsmDisableCache ();
+  MtrrContext->SkipWbinvd = MtrrLibCanSkipWbinvd ();
+  if (MtrrContext->SkipWbinvd) {
+    Cr0.UintN   = AsmReadCr0 ();
+    Cr0.Bits.CD = 1;
+    Cr0.Bits.NW = 0;
+    AsmWriteCr0 (Cr0.UintN);
+  } else {
+    AsmDisableCache ();
+  }
 
   //
   // Save original CR4 value and clear PGE flag (Bit 7)
@@ -392,6 +431,7 @@ MtrrLibPostMtrrChangeEnableCache (
   IN MTRR_CONTEXT  *MtrrContext
   )
 {
+  IA32_CR0  Cr0;
   //
   // Flush all TLBs
   //
@@ -401,6 +441,15 @@ MtrrLibPostMtrrChangeEnableCache (
   // Enable Normal Mode caching CD=NW=0, CD(Bit30), NW(Bit29)
   //
   AsmEnableCache ();
+
+  if (MtrrContext->SkipWbinvd) {
+    Cr0.UintN   = AsmReadCr0 ();
+    Cr0.Bits.CD = 0;
+    Cr0.Bits.NW = 0;
+    AsmWriteCr0 (Cr0.UintN);
+  } else {
+    AsmEnableCache ();
+  }
 
   //
   // Restore original CR4 value

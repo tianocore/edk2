@@ -333,6 +333,15 @@
   # @Prompt Number of reserved variable MTRRs.
   gUefiCpuPkgTokenSpaceGuid.PcdCpuNumberOfReservedVariableMtrrs|0x2|UINT32|0x00000015
 
+  ## Indicates if MtrrLib may skip the WBINVD instructions of the MTRR update sequence.
+  #  Only takes effect on processors that report self-snoop (CPUID.01H:EDX[27]).
+  #  Set TRUE only if no MTRR update on the platform changes a cached range from WB to
+  #  another memory type (for example WB to UC for memory-mapped I/O).
+  #   TRUE  - WBINVD is skipped on self-snooping processors.
+  #   FALSE - WBINVD is always executed.
+  # @Prompt Skip WBINVD when updating MTRRs on self-snooping processors.
+  gUefiCpuPkgTokenSpaceGuid.PcdMtrrSkipWbinvdOnSelfSnoop|FALSE|BOOLEAN|0x32132116
+
   ## Specifies buffer size in bytes for STM exception stack. The value should be a multiple of 4KB.
   # @Prompt STM exception stack size.
   gUefiCpuPkgTokenSpaceGuid.PcdCpuSmmStmExceptionStackSize|0x1000|UINT32|0x32132111

@@ -1202,6 +1202,118 @@ RestorePcdValue (
   PatchPcdSet32 (PcdCpuNumberOfReservedVariableMtrrs, LocalContext->NumberOfReservedVariableMtrrs);
 }
 
+typedef struct {
+  BOOLEAN                         SkipWbinvdPcd;
+  BOOLEAN                         SelfSnoop;
+  UINTN                           ExpectedCacheFlushCount;
+  BOOLEAN                         SavedSkipWbinvdPcd;
+  BOOLEAN                         SavedSelfSnoop;
+  UNIT_TEST_HOST_BASE_LIB_VOID    SavedAsmDisableCache;
+  UNIT_TEST_HOST_BASE_LIB_VOID    SavedAsmEnableCache;
+  UNIT_TEST_HOST_BASE_LIB_VOID    SavedAsmWbinvd;
+} MTRR_LIB_SKIP_WBINVD_CONTEXT;
+
+STATIC UINTN  mCacheFlushCount;
+
+/**
+  Count the executions of the instructions that flush or invalidate the caches.
+**/
+STATIC
+VOID
+EFIAPI
+CountCacheFlush (
+  VOID
+  )
+{
+  mCacheFlushCount++;
+}
+
+/**
+  Prep routine for UnitTestMtrrSkipWbinvd().
+
+  @param Context  Point to MTRR_LIB_SKIP_WBINVD_CONTEXT.
+**/
+UNIT_TEST_STATUS
+EFIAPI
+SetupSkipWbinvd (
+  UNIT_TEST_CONTEXT  Context
+  )
+{
+  MTRR_LIB_SKIP_WBINVD_CONTEXT  *LocalContext;
+
+  LocalContext                       = (MTRR_LIB_SKIP_WBINVD_CONTEXT *)Context;
+  LocalContext->SavedSkipWbinvdPcd   = PatchPcdGetBool (PcdMtrrSkipWbinvdOnSelfSnoop);
+  LocalContext->SavedSelfSnoop       = (BOOLEAN)mCpuidVersionInfoEdx.Bits.SS;
+  LocalContext->SavedAsmDisableCache = gUnitTestHostBaseLib.X86->AsmDisableCache;
+  LocalContext->SavedAsmEnableCache  = gUnitTestHostBaseLib.X86->AsmEnableCache;
+  LocalContext->SavedAsmWbinvd       = gUnitTestHostBaseLib.X86->AsmWbinvd;
+
+  PatchPcdSetBool (PcdMtrrSkipWbinvdOnSelfSnoop, LocalContext->SkipWbinvdPcd);
+  mCpuidVersionInfoEdx.Bits.SS = LocalContext->SelfSnoop;
+
+  gUnitTestHostBaseLib.X86->AsmDisableCache = CountCacheFlush;
+  gUnitTestHostBaseLib.X86->AsmEnableCache  = CountCacheFlush;
+  gUnitTestHostBaseLib.X86->AsmWbinvd       = CountCacheFlush;
+  return UNIT_TEST_PASSED;
+}
+
+/**
+  Clean up routine for UnitTestMtrrSkipWbinvd().
+
+  @param Context  Point to MTRR_LIB_SKIP_WBINVD_CONTEXT.
+**/
+VOID
+EFIAPI
+CleanupSkipWbinvd (
+  UNIT_TEST_CONTEXT  Context
+  )
+{
+  MTRR_LIB_SKIP_WBINVD_CONTEXT  *LocalContext;
+
+  LocalContext = (MTRR_LIB_SKIP_WBINVD_CONTEXT *)Context;
+  gUnitTestHostBaseLib.X86->AsmDisableCache = LocalContext->SavedAsmDisableCache;
+  gUnitTestHostBaseLib.X86->AsmEnableCache  = LocalContext->SavedAsmEnableCache;
+  gUnitTestHostBaseLib.X86->AsmWbinvd       = LocalContext->SavedAsmWbinvd;
+  mCpuidVersionInfoEdx.Bits.SS              = LocalContext->SavedSelfSnoop;
+  PatchPcdSetBool (PcdMtrrSkipWbinvdOnSelfSnoop, LocalContext->SavedSkipWbinvdPcd);
+}
+
+/**
+  Unit test of the WBINVD handling in the MTRR update sequence of MtrrSetAllMtrrs().
+
+  @param[in]  Context    Point to MTRR_LIB_SKIP_WBINVD_CONTEXT.
+
+  @retval  UNIT_TEST_PASSED             The Unit test has completed and the test
+                                        case was successful.
+  @retval  UNIT_TEST_ERROR_TEST_FAILED  A test case assertion has failed.
+**/
+UNIT_TEST_STATUS
+EFIAPI
+UnitTestMtrrSkipWbinvd (
+  IN UNIT_TEST_CONTEXT  Context
+  )
+{
+  MTRR_LIB_SKIP_WBINVD_CONTEXT  *LocalContext;
+  MTRR_LIB_SYSTEM_PARAMETER     SystemParameter;
+  MTRR_SETTINGS                 Mtrrs;
+  IA32_CR0                      Cr0;
+
+  LocalContext = (MTRR_LIB_SKIP_WBINVD_CONTEXT *)Context;
+  CopyMem (&SystemParameter, &mDefaultSystemParameter, sizeof (SystemParameter));
+  InitializeMtrrRegs (&SystemParameter);
+  MtrrGetAllMtrrs (&Mtrrs);
+
+  mCacheFlushCount = 0;
+  MtrrSetAllMtrrs (&Mtrrs);
+
+  UT_ASSERT_EQUAL (mCacheFlushCount, LocalContext->ExpectedCacheFlushCount);
+  Cr0.UintN = AsmReadCr0 ();
+  UT_ASSERT_EQUAL (Cr0.Bits.CD, 0);
+  UT_ASSERT_EQUAL (Cr0.Bits.NW, 0);
+
+  return UNIT_TEST_PASSED;
+}
+
 /**
   Initialize the unit test framework, suite, and unit tests for the
   ResetSystemLib and run the ResetSystemLib unit test.
@@ -1227,10 +1339,25 @@ UnitTestingEntry (
   UINTN                                              SystemIndex;
   MTRR_LIB_TEST_CONTEXT                              Context;
   MTRR_LIB_GET_FIRMWARE_VARIABLE_MTRR_COUNT_CONTEXT  GetFirmwareVariableMtrrCountContext;
-
+  MTRR_LIB_SKIP_WBINVD_CONTEXT                       SkipWbinvdDefaultContext;
+  MTRR_LIB_SKIP_WBINVD_CONTEXT                       SkipWbinvdNoSelfSnoopContext;
+  MTRR_LIB_SKIP_WBINVD_CONTEXT                       SkipWbinvdEnabledContext;
+ 
   Context.SystemParameter                             = &mDefaultSystemParameter;
   GetFirmwareVariableMtrrCountContext.SystemParameter = &mDefaultSystemParameter;
   Framework                                           = NULL;
+
+  ZeroMem (&SkipWbinvdDefaultContext, sizeof (SkipWbinvdDefaultContext));
+  SkipWbinvdDefaultContext.SkipWbinvdPcd           = FALSE;
+  SkipWbinvdDefaultContext.SelfSnoop               = TRUE;
+  SkipWbinvdDefaultContext.ExpectedCacheFlushCount = 2;
+  CopyMem (&SkipWbinvdNoSelfSnoopContext, &SkipWbinvdDefaultContext, sizeof (SkipWbinvdDefaultContext));
+  SkipWbinvdNoSelfSnoopContext.SkipWbinvdPcd = TRUE;
+  SkipWbinvdNoSelfSnoopContext.SelfSnoop     = FALSE;
+  CopyMem (&SkipWbinvdEnabledContext, &SkipWbinvdDefaultContext, sizeof (SkipWbinvdDefaultContext));
+  SkipWbinvdEnabledContext.SkipWbinvdPcd           = TRUE;
+  SkipWbinvdEnabledContext.SelfSnoop               = TRUE;
+  SkipWbinvdEnabledContext.ExpectedCacheFlushCount = 0;
 
   //
   // Setup the test framework for running the tests.
@@ -1262,6 +1389,9 @@ UnitTestingEntry (
   AddTestCase (MtrrApiTests, "Test MtrrGetFixedMtrr", "MtrrGetFixedMtrr", UnitTestMtrrGetFixedMtrr, NULL, NULL, &Context);
   AddTestCase (MtrrApiTests, "Test MtrrGetAllMtrrs", "MtrrGetAllMtrrs", UnitTestMtrrGetAllMtrrs, NULL, NULL, &Context);
   AddTestCase (MtrrApiTests, "Test MtrrSetAllMtrrs", "MtrrSetAllMtrrs", UnitTestMtrrSetAllMtrrs, NULL, NULL, &Context);
+  AddTestCase (MtrrApiTests, "Test WBINVD kept by default", "MtrrSkipWbinvdDefault", UnitTestMtrrSkipWbinvd, SetupSkipWbinvd, CleanupSkipWbinvd, &SkipWbinvdDefaultContext);
+  AddTestCase (MtrrApiTests, "Test WBINVD kept without self-snoop", "MtrrSkipWbinvdNoSelfSnoop", UnitTestMtrrSkipWbinvd, SetupSkipWbinvd, CleanupSkipWbinvd, &SkipWbinvdNoSelfSnoopContext);
+  AddTestCase (MtrrApiTests, "Test WBINVD skipped with PCD and self-snoop", "MtrrSkipWbinvdEnabled", UnitTestMtrrSkipWbinvd, SetupSkipWbinvd, CleanupSkipWbinvd, &SkipWbinvdEnabledContext);
   AddTestCase (MtrrApiTests, "Test MtrrGetMemoryAttributeInVariableMtrr", "MtrrGetMemoryAttributeInVariableMtrr", UnitTestMtrrGetMemoryAttributeInVariableMtrr, NULL, NULL, &Context);
   AddTestCase (MtrrApiTests, "Test MtrrDebugPrintAllMtrrs", "MtrrDebugPrintAllMtrrs", UnitTestMtrrDebugPrintAllMtrrs, NULL, NULL, &Context);
   AddTestCase (MtrrApiTests, "Test MtrrGetDefaultMemoryType", "MtrrGetDefaultMemoryType", UnitTestMtrrGetDefaultMemoryType, NULL, NULL, &Context);
