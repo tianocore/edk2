@@ -48,6 +48,7 @@ LocalLoadFile2 (
   VOID                                     *Scratch;
   EFI_DECOMPRESS_PROTOCOL                  *Decompress;
   UINT32                                   InitializationSize;
+  UINT64                                   ImageExtent;
 
   EfiOpRomImageNode = (MEDIA_RELATIVE_OFFSET_RANGE_DEVICE_PATH *)FilePath;
   if ((EfiOpRomImageNode == NULL) ||
@@ -56,17 +57,30 @@ LocalLoadFile2 (
       (DevicePathNodeLength (FilePath) != sizeof (MEDIA_RELATIVE_OFFSET_RANGE_DEVICE_PATH)) ||
       (!IsDevicePathEnd (NextDevicePathNode (FilePath))) ||
       (EfiOpRomImageNode->StartingOffset > EfiOpRomImageNode->EndingOffset) ||
-      (EfiOpRomImageNode->EndingOffset >= PciIoDevice->RomSize) ||
+      (EfiOpRomImageNode->EndingOffset >= PciIoDevice->PciIo.RomSize) ||
       (BufferSize == NULL)
       )
   {
     return EFI_INVALID_PARAMETER;
   }
 
+  //
+  // Every offset and length used below comes out of the option ROM, so bound
+  // each one against this image's extent inside the ROM buffer.
+  //
+  ImageExtent = EfiOpRomImageNode->EndingOffset - EfiOpRomImageNode->StartingOffset + 1;
+  if (ImageExtent < sizeof (EFI_PCI_EXPANSION_ROM_HEADER)) {
+    return EFI_NOT_FOUND;
+  }
+
   EfiRomHeader = (EFI_PCI_EXPANSION_ROM_HEADER *)(
                                                   (UINT8 *)PciIoDevice->PciIo.RomImage + EfiOpRomImageNode->StartingOffset
                                                   );
   if (EfiRomHeader->Signature != PCI_EXPANSION_ROM_HEADER_SIGNATURE) {
+    return EFI_NOT_FOUND;
+  }
+
+  if ((UINT64)EfiRomHeader->PcirOffset + sizeof (PCI_DATA_STRUCTURE) > ImageExtent) {
     return EFI_NOT_FOUND;
   }
 
@@ -82,7 +96,9 @@ LocalLoadFile2 (
   {
     ImageSize          = Pcir->ImageLength * 512;
     InitializationSize = (UINT32)EfiRomHeader->InitializationSize * 512;
-    if ((InitializationSize > ImageSize) || (EfiRomHeader->EfiImageHeaderOffset >=  InitializationSize)) {
+    if ((InitializationSize > ImageSize) || (InitializationSize > ImageExtent) ||
+        (EfiRomHeader->EfiImageHeaderOffset >=  InitializationSize))
+    {
       return EFI_NOT_FOUND;
     }
 
@@ -667,6 +683,8 @@ ProcessOpRomImage (
   MEDIA_RELATIVE_OFFSET_RANGE_DEVICE_PATH  EfiOpRomImageNode;
   VOID                                     *Buffer;
   UINTN                                    BufferSize;
+  UINT64                                   RomSize;
+  UINT64                                   Offset;
 
   Indicator = 0;
 
@@ -674,6 +692,7 @@ ProcessOpRomImage (
   // Get the Address of the Option Rom image
   //
   RomBar       = PciDevice->PciIo.RomImage;
+  RomSize      = PciDevice->PciIo.RomSize;
   RomBarOffset = (UINT8 *)RomBar;
   RetStatus    = EFI_NOT_FOUND;
 
@@ -684,16 +703,34 @@ ProcessOpRomImage (
   ASSERT (((EFI_PCI_EXPANSION_ROM_HEADER *)RomBarOffset)->Signature == PCI_EXPANSION_ROM_HEADER_SIGNATURE);
 
   do {
+    //
+    // The image chain is described by the device, so the walk is bounded by
+    // the buffer LoadOpRomImage() filled (PciIo.RomSize) and not by the ROM
+    // BAR window (PciDevice->RomSize), which can be larger.
+    //
+    Offset = (UINT64)((UINTN)RomBarOffset - (UINTN)RomBar);
+    if (RomSize - Offset < sizeof (EFI_PCI_EXPANSION_ROM_HEADER)) {
+      break;
+    }
+
     EfiRomHeader = (EFI_PCI_EXPANSION_ROM_HEADER *)RomBarOffset;
     if (EfiRomHeader->Signature != PCI_EXPANSION_ROM_HEADER_SIGNATURE) {
       RomBarOffset += 512;
       continue;
     }
 
+    if ((UINT64)EfiRomHeader->PcirOffset + sizeof (PCI_DATA_STRUCTURE) > RomSize - Offset) {
+      break;
+    }
+
     Pcir = (PCI_DATA_STRUCTURE *)(RomBarOffset + EfiRomHeader->PcirOffset);
     ASSERT (Pcir->Signature == PCI_DATA_STRUCTURE_SIGNATURE);
     ImageSize = (UINT32)(Pcir->ImageLength * 512);
     Indicator = Pcir->Indicator;
+
+    if ((ImageSize == 0) || ((UINT64)ImageSize > RomSize - Offset)) {
+      break;
+    }
 
     //
     // Skip the image if it is not an EFI PCI Option ROM image
@@ -776,7 +813,7 @@ ProcessOpRomImage (
 
 NextImage:
     RomBarOffset += ImageSize;
-  } while (((Indicator & 0x80) == 0x00) && (((UINTN)RomBarOffset - (UINTN)RomBar) < PciDevice->RomSize));
+  } while (((Indicator & 0x80) == 0x00) && (((UINTN)RomBarOffset - (UINTN)RomBar) < RomSize));
 
   return RetStatus;
 }
