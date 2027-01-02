@@ -187,7 +187,7 @@ INF MdeModulePkg/Universal/StatusCodeHandler/RuntimeDxe/StatusCodeHandlerRuntime
   INF OvmfPkg/QemuRamfbDxe/QemuRamfbDxe.inf
   INF OvmfPkg/PlatformDxe/Platform.inf
 !elseif "RISCV64" IN "$(ARCH)"
-  INF UefiCpuPkg/CpuDxeRiscV64/CpuDxeRiscV64.inf
+  INF UefiCpuPkg/CpuDxe/CpuDxe.inf
   INF UefiCpuPkg/CpuTimerDxeRiscV64/CpuTimerDxeRiscV64.inf
   INF MdeModulePkg/Universal/Metronome/Metronome.inf
   INF EmbeddedPkg/RealTimeClockRuntimeDxe/RealTimeClockRuntimeDxe.inf

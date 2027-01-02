@@ -64,6 +64,39 @@ this change merges.
 
 **Companion PR**: None required; no edk2-platforms consumer was identified.
 
+##### Breaking Change: Replace CpuDxeRiscV64 with CpuDxe
+
+- **Status**: Removed
+- **Tracking Issue**: TBA
+- **Deprecation Issue**: N/A
+- **Removal Issue**: TBA
+- **Pull Request**: TBA
+- **Type**: Source-Level (Removal) - Module removal; Build-System - New library dependency
+
+**What changed**: RISCV64 now uses the common `CpuDxe` driver, which supports multicore initialization and provides
+the MP Services Protocol.
+
+**What is removed**: `UefiCpuPkg/CpuDxeRiscV64/CpuDxeRiscV64.inf`.
+
+**Why it changed**: The common driver lets RISCV64 platforms use the `MpInitLib` implementation for multicore
+support instead of maintaining a separate CPU DXE module.
+
+**What replaces it**: `UefiCpuPkg/CpuDxe/CpuDxe.inf`.
+
+**How to migrate**: Replace the old module path in platform DSC and FDF files, including any FDF `APRIORI` entries.
+In the platform DSC, map the following library for the replacement DXE driver:
+
+```text
+MpInitLib|UefiCpuPkg/Library/MpInitLib/DxeMpInitLib.inf
+```
+
+**Breaking conditions**: RISCV64 platforms fail to build if their DSC or FDF still references the removed module,
+or if the replacement driver has no `MpInitLib` mapping.
+
+**Earliest removal**: edk2-stable202702.
+
+**Companion PR**: TBA.
+
 #### edk2-stable202702: Changes without Removal
 
 None

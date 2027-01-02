@@ -42,7 +42,7 @@ RiscVRecordSecHandoff (
 /**
   Publish RISCV_SEC_HANDOFF_DATA before DXE starts.
 
-  CpuDxeRiscV64 reads this HOB for the boot hart id. The FIT entry is the
+  CpuDxe reads this HOB for the boot hart id. The FIT entry is the
   SEC phase for a universal payload, so the HOB has to be built here.
 **/
 STATIC
