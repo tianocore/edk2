@@ -146,6 +146,10 @@ FreeUnitTestTestEntry (
       FreePool (TestEntry->UT.Name);
     }
 
+    if (TestEntry->UT.Log) {
+      FreePool (TestEntry->UT.Log);
+    }
+
     FreePool (TestEntry);
   }
 }
