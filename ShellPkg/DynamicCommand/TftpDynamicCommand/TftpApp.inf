@@ -50,6 +50,7 @@
 
 [Protocols]
   gEfiManagedNetworkServiceBindingProtocolGuid   ## CONSUMES
+  gEfiIp4Config2ProtocolGuid                     ## CONSUMES
   gEfiMtftp4ServiceBindingProtocolGuid           ## CONSUMES
   gEfiMtftp4ProtocolGuid                         ## CONSUMES
   gEfiHiiPackageListProtocolGuid                 ## CONSUMES

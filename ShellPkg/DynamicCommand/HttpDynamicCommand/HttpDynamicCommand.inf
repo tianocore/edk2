@@ -56,6 +56,7 @@
   gEfiHttpProtocolGuid                         ## CONSUMES
   gEfiHttpServiceBindingProtocolGuid           ## CONSUMES
   gEfiManagedNetworkServiceBindingProtocolGuid   ## CONSUMES
+  gEfiIp4Config2ProtocolGuid                     ## CONSUMES
   gEfiShellDynamicCommandProtocolGuid            ## PRODUCES
 
 [DEPEX]
