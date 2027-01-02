@@ -282,24 +282,53 @@ EFI_STATUS
   OUT REDFISH_RESPONSE             *Response
   );
 
+/**
+  Perform HTTP PATCH with caller-supplied content and request headers.
+
+  @param[in]  This          Pointer to EDKII_REDFISH_HTTP_PROTOCOL instance.
+  @param[in]  Service       Redfish service instance.
+  @param[in]  Uri           Target resource URI.
+  @param[in]  Request       Request body and additional headers, such as If-Match.
+                            The caller retains ownership of the request and its fields.
+                            A zero ContentLength uses the length of the ASCII string.
+                            A NULL ContentType selects application/json.
+  @param[out] Response      HTTP response. Release it with FreeResponse ().
+
+  @retval EFI_SUCCESS           The operation succeeded.
+  @retval EFI_INVALID_PARAMETER A required input is invalid.
+  @retval Others                The operation failed.
+
+**/
+typedef
+EFI_STATUS
+(EFIAPI *REDFISH_HTTP_PATCH_RESOURCE_WITH_REQUEST)(
+  IN  EDKII_REDFISH_HTTP_PROTOCOL  *This,
+  IN  REDFISH_SERVICE              Service,
+  IN  EFI_STRING                   Uri,
+  IN  CONST REDFISH_REQUEST        *Request,
+  OUT REDFISH_RESPONSE             *Response
+  );
+
 ///
 /// Definition of _EDKII_REDFISH_HTTP_PROTOCOL.
 ///
 struct _EDKII_REDFISH_HTTP_PROTOCOL {
-  UINT32                          Version;
-  REDFISH_HTTP_CREATE_SERVICE     CreateService;
-  REDFISH_HTTP_FREE_SERVICE       FreeService;
-  REDFISH_HTTP_JSON_IN_PAYLOAD    JsonInPayload;
-  REDFISH_HTTP_GET_RESOURCE       GetResource;
-  REDFISH_HTTP_PATCH_RESOURCE     PatchResource;
-  REDFISH_HTTP_PUT_RESOURCE       PutResource;
-  REDFISH_HTTP_POST_RESOURCE      PostResource;
-  REDFISH_HTTP_DELETE_RESOURCE    DeleteResource;
-  REDFISH_HTTP_FREE_REQUEST       FreeRequest;
-  REDFISH_HTTP_FREE_RESPONSE      FreeResponse;
-  REDFISH_HTTP_EXPIRE_RESPONSE    ExpireResponse;
+  UINT32                                      Version;
+  REDFISH_HTTP_CREATE_SERVICE                 CreateService;
+  REDFISH_HTTP_FREE_SERVICE                   FreeService;
+  REDFISH_HTTP_JSON_IN_PAYLOAD                JsonInPayload;
+  REDFISH_HTTP_GET_RESOURCE                   GetResource;
+  REDFISH_HTTP_PATCH_RESOURCE                 PatchResource;
+  REDFISH_HTTP_PUT_RESOURCE                   PutResource;
+  REDFISH_HTTP_POST_RESOURCE                  PostResource;
+  REDFISH_HTTP_DELETE_RESOURCE                DeleteResource;
+  REDFISH_HTTP_FREE_REQUEST                   FreeRequest;
+  REDFISH_HTTP_FREE_RESPONSE                  FreeResponse;
+  REDFISH_HTTP_EXPIRE_RESPONSE                ExpireResponse;
+  REDFISH_HTTP_PATCH_RESOURCE_WITH_REQUEST    PatchResourceWithRequest;
 };
 
-#define EDKII_REDFISH_HTTP_PROTOCOL_REVISION  0x00001000
+#define EDKII_REDFISH_HTTP_PROTOCOL_REVISION_WITH_PATCH_REQUEST  0x00001001
+#define EDKII_REDFISH_HTTP_PROTOCOL_REVISION                     EDKII_REDFISH_HTTP_PROTOCOL_REVISION_WITH_PATCH_REQUEST
 
 extern EFI_GUID  gEdkIIRedfishHttpProtocolGuid;

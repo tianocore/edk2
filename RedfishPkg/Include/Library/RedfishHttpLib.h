@@ -177,6 +177,31 @@ RedfishHttpPatchResourceEx (
   );
 
 /**
+  Perform HTTP PATCH with caller-supplied content and request headers.
+
+  @param[in]  Service       Redfish service instance.
+  @param[in]  Uri           Target resource URI.
+  @param[in]  Request       Request body and additional headers, such as If-Match.
+                            The caller retains ownership of the request and its fields.
+                            A zero ContentLength uses the length of the ASCII string.
+                            A NULL ContentType selects application/json.
+  @param[out] Response      HTTP response. Release it with RedfishHttpFreeResponse ().
+
+  @retval EFI_SUCCESS      The operation succeeded.
+  @retval EFI_NOT_READY    The Redfish HTTP protocol is unavailable.
+  @retval EFI_UNSUPPORTED  The installed protocol does not support this function.
+  @retval Others           The operation failed.
+
+**/
+EFI_STATUS
+RedfishHttpPatchResourceWithRequest (
+  IN  REDFISH_SERVICE        Service,
+  IN  EFI_STRING             Uri,
+  IN  CONST REDFISH_REQUEST  *Request,
+  OUT REDFISH_RESPONSE       *Response
+  );
+
+/**
   Perform HTTP PUT to send redfish resource to given resource URI.
   It's caller's responsibility to free Response by calling RedfishHttpFreeResponse ().
 

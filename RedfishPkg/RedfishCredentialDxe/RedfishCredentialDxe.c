@@ -724,6 +724,11 @@ RedfishCredential2RegisterService (
     return EFI_NOT_STARTED;
   }
 
+  // Only track bootstrap accounts managed by this driver.
+  if (!FixedPcdGetBool (PcdRedfishCredentialDeleteAccount)) {
+    return EFI_SUCCESS;
+  }
+
   // Check if AuthMethod has been initialized yet
   if (mCredentialPrivate->AuthMethod == AuthMethodMax) {
     Status = RedfishGetAuthConfig (
@@ -764,7 +769,9 @@ RedfishCredential2UnregisterService (
   EFI_STATUS  Status;
 
   // Bootstrap account should be deleted only if Basic Authentication is used.
-  if (mCredentialPrivate->AuthMethod != AuthMethodHttpBasic) {
+  if (!FixedPcdGetBool (PcdRedfishCredentialDeleteAccount) ||
+      (mCredentialPrivate->AuthMethod != AuthMethodHttpBasic))
+  {
     return EFI_SUCCESS;
   }
 
