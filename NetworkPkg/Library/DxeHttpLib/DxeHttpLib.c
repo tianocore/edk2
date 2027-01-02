@@ -1758,6 +1758,65 @@ HttpFreeHeaderFields (
 }
 
 /**
+  Print the Request-Line and the header fields of an HTTP request message.
+
+  The values of header fields that carry credentials are not printed. If the URL
+  has a query string, the Request-Line is printed only up to the '?', because
+  the query string may contain a signature or a token. The message body is not
+  printed.
+
+  @param[in]   Message            Pointer to the EFI_HTTP_MESSAGE structure the
+                                  request message was generated from.
+  @param[in]   RequestMsg         The generated request message. It must start
+                                  with a Request-Line terminated by CRLF.
+
+**/
+STATIC
+VOID
+HttpPrintRequestHeader (
+  IN CONST EFI_HTTP_MESSAGE  *Message,
+  IN CONST CHAR8             *RequestMsg
+  )
+{
+  UINTN  Index;
+  UINTN  RequestLineLength;
+
+  if (!DebugPrintLevelEnabled (DEBUG_NET)) {
+    return;
+  }
+
+  //
+  // The request message is not NULL-terminated, so limit the output to the
+  // Request-Line, without the query string.
+  //
+  RequestLineLength = 0;
+  while ((RequestMsg[RequestLineLength] != '\r') && (RequestMsg[RequestLineLength] != '?')) {
+    RequestLineLength++;
+  }
+
+  //
+  // DebugLib may truncate a long message. Print the line endings separately so
+  // that they are never lost.
+  //
+  DEBUG ((DEBUG_NET, "HTTP Request: %.*a", RequestLineLength, RequestMsg));
+  DEBUG ((DEBUG_NET, "\n"));
+
+  for (Index = 0; Index < Message->HeaderCount; Index++) {
+    if ((AsciiStriCmp (Message->Headers[Index].FieldName, HTTP_HEADER_AUTHORIZATION) == 0) ||
+        (AsciiStriCmp (Message->Headers[Index].FieldName, HTTP_HEADER_X_AUTH_TOKEN) == 0) ||
+        (AsciiStriCmp (Message->Headers[Index].FieldName, "Proxy-Authorization") == 0) ||
+        (AsciiStriCmp (Message->Headers[Index].FieldName, "Cookie") == 0))
+    {
+      DEBUG ((DEBUG_NET, "  %a: <redacted>", Message->Headers[Index].FieldName));
+    } else {
+      DEBUG ((DEBUG_NET, "  %a: %a", Message->Headers[Index].FieldName, Message->Headers[Index].FieldValue));
+    }
+
+    DEBUG ((DEBUG_NET, "\n"));
+  }
+}
+
+/**
   Generate HTTP request message.
 
   This function will allocate memory for the whole HTTP message and generate a
@@ -1965,6 +2024,8 @@ HttpGenRequestMessage (
       CopyMem (RequestPtr, HttpHdr, HttpHdrSize);
       RequestPtr += HttpHdrSize;
     }
+
+    HttpPrintRequestHeader (Message, *RequestMsg);
   }
 
   //
