@@ -292,13 +292,16 @@ ParseResponse (
   IN     CONST volatile VIRTIO_SCSI_RESP                            *Response
   )
 {
-  UINTN  ResponseSenseLen;
-  UINTN  Idx;
+  UINTN   ResponseSenseLen;
+  UINTN   Idx;
+  UINT32  Residual;
+  UINT32  OutResidual;
 
   //
   // return sense data (length and contents) in all cases, truncated if needed
   //
-  ResponseSenseLen = MIN (Response->SenseLen, VIRTIO_SCSI_SENSE_SIZE);
+  ResponseSenseLen = Response->SenseLen;
+  ResponseSenseLen = MIN (ResponseSenseLen, VIRTIO_SCSI_SENSE_SIZE);
   if (Packet->SenseDataLength > ResponseSenseLen) {
     Packet->SenseDataLength = (UINT8)ResponseSenseLen;
   }
@@ -321,10 +324,20 @@ ParseResponse (
   //  |                                             |
   //  V  @ OutTransferLength + InTransferLength    -+- @ 0
   //
-  if (Response->Residual <= Packet->InTransferLength) {
-    Packet->InTransferLength -= Response->Residual;
+  Residual = Response->Residual;
+  if (Residual <= Packet->InTransferLength) {
+    Packet->InTransferLength -= Residual;
   } else {
-    Packet->OutTransferLength -= Response->Residual - Packet->InTransferLength;
+    OutResidual = Residual - Packet->InTransferLength;
+    if (OutResidual > Packet->OutTransferLength) {
+      Packet->OutTransferLength = 0;
+      Packet->InTransferLength  = 0;
+      Packet->HostAdapterStatus = EFI_EXT_SCSI_STATUS_HOST_ADAPTER_OTHER;
+      Packet->TargetStatus      = Response->Status;
+      return EFI_DEVICE_ERROR;
+    }
+
+    Packet->OutTransferLength -= OutResidual;
     Packet->InTransferLength   = 0;
   }
 
