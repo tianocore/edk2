@@ -143,10 +143,10 @@ UpdateCapsule (
     // Platform specific update for the non-reset capsule image.
     //
     if ((CapsuleHeader->Flags & CAPSULE_FLAGS_PERSIST_ACROSS_RESET) == 0) {
-      if (EfiAtRuntime () && !FeaturePcdGet (PcdSupportProcessCapsuleAtRuntime)) {
-        Status = EFI_OUT_OF_RESOURCES;
-      } else {
+      if (!EfiAtRuntime () || FeaturePcdGet (PcdSupportProcessCapsuleAtRuntime)) {
         Status = ProcessCapsuleImage (CapsuleHeader);
+      } else {
+        Status = EFI_OUT_OF_RESOURCES;
       }
 
       if (EFI_ERROR (Status)) {
