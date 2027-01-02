@@ -314,6 +314,8 @@ VirtioSerialRingGetBuffer (
   VIRTIO_SERIAL_RING        *Ring   = Dev->Rings + Index;
   UINT16                    UsedIdx = *Ring->Ring.Used.Idx;
   volatile VRING_USED_ELEM  *UsedElem;
+  UINT32                    UsedId;
+  UINT32                    UsedLen;
 
   if (!Ring->Ready) {
     return FALSE;
@@ -325,14 +327,17 @@ VirtioSerialRingGetBuffer (
 
   UsedElem = Ring->Ring.Used.UsedElem + (Ring->LastUsedIdx % Ring->Ring.QueueSize);
 
-  if (UsedElem->Len > Ring->BufferSize) {
-    DEBUG ((DEBUG_ERROR, "%a:%d: %d: invalid length\n", __func__, __LINE__, Index));
-    UsedElem->Len = 0;
-  }
+  UsedId  = UsedElem->Id;
+  UsedLen = UsedElem->Len;
 
-  if (Data && DataSize) {
-    CopyMem (Data, BufferPtr (Ring, UsedElem->Id), UsedElem->Len);
-    *DataSize = UsedElem->Len;
+  if ((UsedLen > Ring->BufferSize) || (UsedId >= Ring->Ring.QueueSize)) {
+    DEBUG ((DEBUG_ERROR, "%a:%d: %d: invalid used buffer\n", __func__, __LINE__, Index));
+    if (Data && DataSize) {
+      *DataSize = 0;
+    }
+  } else if (Data && DataSize) {
+    CopyMem (Data, BufferPtr (Ring, UsedId), UsedLen);
+    *DataSize = UsedLen;
   }
 
   if (Index % 2 == 0) {
