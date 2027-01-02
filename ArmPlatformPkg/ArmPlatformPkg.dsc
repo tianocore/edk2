@@ -109,6 +109,7 @@
   ArmPlatformPkg/Library/LcdHwLibNull/LcdHwLibNull.inf
   ArmPlatformPkg/Library/LcdPlatformLibNull/LcdPlatformLibNull.inf
   ArmPlatformPkg/Library/PL011SerialPortLib/PL011SerialPortLib.inf
+  ArmPlatformPkg/Library/PL011SerialPortLib/PL011SerialPortLibRam.inf
   ArmPlatformPkg/Library/PL011UartClockLib/PL011UartClockLib.inf
   ArmPlatformPkg/Library/PL011UartLib/PL011UartLib.inf
   ArmPlatformPkg/Library/PL031RealTimeClockLib/PL031RealTimeClockLib.inf

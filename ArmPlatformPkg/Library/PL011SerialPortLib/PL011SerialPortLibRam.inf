@@ -1,0 +1,46 @@
+## @file
+#  RAM-backed PL011 SerialPortLib instance guarded until initialized.
+#
+#  This SerialPortLib instance guards entry points until SerialPortInitialize()
+#  succeeds, behaving like a Null SerialPortLib prior to initialization.
+#  Because it stores initialization state in a mutable global variable, it is
+#  only suitable for modules executing from writable RAM and must not be used
+#  by XIP modules executing directly from flash. Use PL011SerialPortLib.inf
+#  for flash-executing consumers.
+#
+#  Copyright (c) 2011 - 2016, ARM Ltd. All rights reserved.<BR>
+#  Copyright (c) 2025 - 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.<BR>
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+#
+##
+
+[Defines]
+  INF_VERSION                    = 0x0001001B
+  BASE_NAME                      = PL011SerialPortLibRam
+  FILE_GUID                      = a4d202e9-bfc6-48b6-b0e0-5b79efd67e6a
+  MODULE_TYPE                    = BASE
+  VERSION_STRING                 = 1.0
+  LIBRARY_CLASS                  = SerialPortLib
+
+[Sources.common]
+  PL011SerialPortLib.c
+  PL011SerialPortLibInternal.h
+  PL011SerialPortLibRam.c
+
+[LibraryClasses]
+  PcdLib
+  PL011UartClockLib
+  PL011UartLib
+
+[Packages]
+  ArmPlatformPkg/ArmPlatformPkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  MdePkg/MdePkg.dec
+
+[Pcd]
+  gEfiMdeModulePkgTokenSpaceGuid.PcdSerialRegisterBase
+  gEfiMdeModulePkgTokenSpaceGuid.PcdSerialUseHardwareFlowControl
+  gEfiMdePkgTokenSpaceGuid.PcdUartDefaultBaudRate
+  gEfiMdePkgTokenSpaceGuid.PcdUartDefaultDataBits
+  gEfiMdePkgTokenSpaceGuid.PcdUartDefaultParity
+  gEfiMdePkgTokenSpaceGuid.PcdUartDefaultStopBits
