@@ -266,7 +266,7 @@ DumpUint16 (
   IN UINT8         *Ptr
   )
 {
-  Print (Format, *(UINT16 *)Ptr);
+  Print (Format, ReadUnaligned16 ((CONST UINT16 *)Ptr));
 }
 
 /**
@@ -282,7 +282,7 @@ DumpUint32 (
   IN UINT8         *Ptr
   )
 {
-  Print (Format, *(UINT32 *)Ptr);
+  Print (Format, ReadUnaligned32 ((CONST UINT32 *)Ptr));
 }
 
 /**
@@ -298,17 +298,7 @@ DumpUint64 (
   IN UINT8         *Ptr
   )
 {
-  // Some fields are not aligned and this causes alignment faults
-  // on ARM platforms if the compiler generates LDRD instructions.
-  // Perform word access so that LDRD instructions are not generated.
-  UINT64  Val;
-
-  Val = *(UINT32 *)(Ptr + sizeof (UINT32));
-
-  Val  = LShiftU64 (Val, 32);
-  Val |= (UINT64)*(UINT32 *)Ptr;
-
-  Print (Format, Val);
+  Print (Format, ReadUnaligned64 ((CONST UINT64 *)Ptr));
 }
 
 /**
@@ -739,6 +729,7 @@ ParseAcpi (
 {
   UINT32   Index;
   UINT32   Offset;
+  BOOLEAN  Truncated;
   BOOLEAN  HighLight;
   UINTN    OriginalAttribute;
 
@@ -747,6 +738,7 @@ ParseAcpi (
   //
   OriginalAttribute = 0;
   Offset            = 0;
+  Truncated         = FALSE;
 
   // Increment the Indent
   gIndent += Indent;
@@ -778,14 +770,16 @@ ParseAcpi (
   }
 
   for (Index = 0; Index < ParserItems; Index++) {
-    if ((Offset + Parser[Index].Length) > Length) {
+    if (Truncated || ((Offset + Parser[Index].Length) > Length)) {
       // For fields outside the buffer length provided, reset any pointers
       // which were supposed to be updated by this function call
       if (Parser[Index].ItemPtr != NULL) {
         *Parser[Index].ItemPtr = NULL;
       }
 
-      // We don't parse past the end of the max length specified
+      // We don't parse past the end of the max length specified. The fields
+      // after this one are not parsed either, even if they are short enough.
+      Truncated = TRUE;
       continue;
     }
 
@@ -1024,6 +1018,7 @@ ParseAcpiBitFields (
 {
   UINT32   Index;
   UINT32   Offset;
+  BOOLEAN  Truncated;
   BOOLEAN  HighLight;
   UINTN    OriginalAttribute;
 
@@ -1044,6 +1039,7 @@ ParseAcpiBitFields (
   //
   OriginalAttribute = 0;
   Offset            = 0;
+  Truncated         = FALSE;
 
   // Increment the Indent
   gIndent += Indent;
@@ -1076,14 +1072,16 @@ ParseAcpiBitFields (
   }
 
   for (Index = 0; Index < ParserItems; Index++) {
-    if ((Offset + Parser[Index].Length) > (Length * 8)) {
+    if (Truncated || ((Offset + Parser[Index].Length) > (Length * 8))) {
       // For fields outside the buffer length provided, reset any pointers
       // which were supposed to be updated by this function call
       if (Parser[Index].ItemPtr != NULL) {
         *Parser[Index].ItemPtr = NULL;
       }
 
-      // We don't parse past the end of the max length specified
+      // We don't parse past the end of the max length specified. The fields
+      // after this one are not parsed either, even if they are short enough.
+      Truncated = TRUE;
       continue;
     }
 
