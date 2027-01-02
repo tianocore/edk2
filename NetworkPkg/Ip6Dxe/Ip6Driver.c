@@ -152,6 +152,13 @@ Ip6CleanService (
 
   IpSb->State = IP6_SERVICE_DESTROY;
 
+  if (IpSb->Ip6ConfigInstance.Dhcp6Handle != NULL) {
+    Status = Ip6ConfigDestroyDhcp6 (&IpSb->Ip6ConfigInstance);
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+  }
+
   if (IpSb->Timer != NULL) {
     gBS->SetTimer (IpSb->Timer, TimerCancel, 0);
     gBS->CloseEvent (IpSb->Timer);
@@ -784,8 +791,10 @@ Ip6DriverBindingStop (
 
   if (IsDhcp6) {
     Status = Ip6ConfigDestroyDhcp6 (&IpSb->Ip6ConfigInstance);
-    gBS->CloseEvent (IpSb->Ip6ConfigInstance.Dhcp6Event);
-    IpSb->Ip6ConfigInstance.Dhcp6Event = NULL;
+    if (!EFI_ERROR (Status)) {
+      gBS->CloseEvent (IpSb->Ip6ConfigInstance.Dhcp6Event);
+      IpSb->Ip6ConfigInstance.Dhcp6Event = NULL;
+    }
   } else if (NumberOfChildren != 0) {
     //
     // NumberOfChildren is not zero, destroy the IP6 children instances in ChildHandleBuffer.

@@ -1003,8 +1003,8 @@ UfsPassThruDriverBindingStart (
       continue;
     }
 
-    if (UnitDescriptor.LunEn == 0x1) {
-      DEBUG ((DEBUG_INFO, "UFS LUN %X is enabled\n", Index));
+    if (UnitDescriptor.LunEn != 0x0) {
+      DEBUG ((DEBUG_INFO, "UFS LUN %X is enabled (LunEn=0x%x)\n", Index, UnitDescriptor.LunEn));
       Private->Luns.BitMask |= (BIT0 << Index);
     }
   }

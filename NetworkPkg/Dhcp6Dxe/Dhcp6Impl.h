@@ -257,6 +257,12 @@ struct _DHCP6_INSTANCE {
   DHCP6_IA_CB              IaCb;
   LIST_ENTRY               TxList;
   LIST_ENTRY               InfList;
+  // TRUE while a call can still use the instance across a wait, including
+  // asynchronous InfoRequest() setup. Teardown must defer freeing the instance.
+  volatile BOOLEAN         SyncOperationInProgress;
+  // Set by teardown to ask the call to stop waiting and return; the call may
+  // still be using the instance until cleanup is complete.
+  volatile BOOLEAN         SyncOperationAbortRequested;
   EFI_DHCP6_PACKET         *AdSelect;
   UINT8                    AdPref;
   EFI_IPv6_ADDRESS         *Unicast;
@@ -310,9 +316,10 @@ struct _DHCP6_SERVICE {
   @retval EFI_TIMEOUT           The DHCPv6 configuration process failed because no
                                 response was received from the server within the
                                 specified timeout value.
-  @retval EFI_ABORTED           The user aborted the DHCPv6 process.
+  @retval EFI_ABORTED           The user or teardown aborted the DHCPv6 process.
   @retval EFI_ALREADY_STARTED   Some other Dhcp6 instance already started the DHCPv6
-                                standard process.
+                                standard process, or another operation is in progress
+                                on this instance.
   @retval EFI_DEVICE_ERROR      An unexpected system or network error occurred.
 
 **/
@@ -331,10 +338,16 @@ EfiDhcp6Start (
   before DHCPv6 standard process can be started again. This function can be
   called when the Dhcp6 instance is in any state.
 
+  At TPL_CALLBACK, send a best-effort Release without waiting for a Reply.
+
   @param[in]  This              The pointer to the Dhcp6 protocol.
 
   @retval EFI_SUCCESS           The Dhcp6 instance is now in the Dhcp6Init state.
   @retval EFI_INVALID_PARAMETER This is NULL.
+  @retval EFI_UNSUPPORTED       The caller's TPL is above TPL_CALLBACK.
+  @retval EFI_NOT_READY         Another synchronous call must finish cleanup before retrying Stop().
+  @retval EFI_ABORTED           Teardown interrupted the synchronous Release wait.
+  @retval EFI_NO_RESPONSE       No Release Reply was received, but local cleanup completed.
 
 **/
 EFI_STATUS
@@ -437,8 +450,8 @@ EfiDhcp6Configure (
   @retval EFI_NO_RESPONSE       The DHCPv6 information request exchange process failed
                                 because of no response, or not all requested-options
                                 are responded to by DHCPv6 servers when Timeout happened.
-  @retval EFI_ABORTED           The DHCPv6 information request exchange process was aborted
-                                by the user.
+  @retval EFI_ABORTED           The user or teardown aborted the DHCPv6 information request.
+  @retval EFI_ALREADY_STARTED   Another operation is in progress on this instance.
   @retval EFI_INVALID_PARAMETER Some parameter is NULL.
   @retval EFI_OUT_OF_RESOURCES  Required system resources could not be allocated.
   @retval EFI_DEVICE_ERROR      An unexpected system or network error occurred.
@@ -492,9 +505,9 @@ EfiDhcp6InfoRequest (
   @retval EFI_ALREADY_STARTED   The state of the configured IA has already entered
                                 Dhcp6Renewing when RebindRequest is FALSE.
                                 The state of the configured IA has already entered
-                                Dhcp6Rebinding when RebindRequest is TRUE.
-  @retval EFI_ABORTED           The DHCPv6 renew/rebind exchange process aborted
-                                by user.
+                                Dhcp6Rebinding when RebindRequest is TRUE, or another operation
+                                is in progress on this instance.
+  @retval EFI_ABORTED           The user or teardown aborted the DHCPv6 renew/rebind exchange.
   @retval EFI_NO_RESPONSE       The DHCPv6 renew/rebind exchange process failed
                                 because of no response.
   @retval EFI_NO_MAPPING        No IPv6 address has been bound to the configured
@@ -535,7 +548,8 @@ EfiDhcp6RenewRebind (
                                 EFI_DHCP6_CONFIG_DATA.IaInfoEvent is not NULL.
   @retval EFI_ACCESS_DENIED     The Dhcp6 instance hasn't been configured, or the
                                 state of the configured IA is not in Dhcp6Bound.
-  @retval EFI_ABORTED           The DHCPv6 decline exchange process was aborted by the user.
+  @retval EFI_ABORTED           The user or teardown aborted the DHCPv6 decline exchange.
+  @retval EFI_ALREADY_STARTED   Another operation is in progress on this instance.
   @retval EFI_NOT_FOUND         Any specified IPv6 address is not correlated with
                                 the configured IA for this instance.
   @retval EFI_INVALID_PARAMETER Some parameter is NULL.
@@ -576,7 +590,8 @@ EfiDhcp6Decline (
                                 is not NULL.
   @retval EFI_ACCESS_DENIED     The Dhcp6 instance hasn't been configured, or the
                                 state of the configured IA is not in Dhcp6Bound.
-  @retval EFI_ABORTED           The DHCPv6 release exchange process was aborted by the user.
+  @retval EFI_ABORTED           The user or teardown aborted the DHCPv6 release exchange.
+  @retval EFI_ALREADY_STARTED   Another operation is in progress on this instance.
   @retval EFI_NOT_FOUND         Any specified IPv6 address is not correlated with
                                 the configured IA for this instance.
   @retval EFI_INVALID_PARAMETER Some parameter is NULL.
