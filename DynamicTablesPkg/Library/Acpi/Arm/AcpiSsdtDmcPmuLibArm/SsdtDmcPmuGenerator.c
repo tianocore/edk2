@@ -494,11 +494,10 @@ BuildSsdtDmcPmuTable (
     return EFI_INVALID_PARAMETER;
   }
 
-  Status = AmlCodeGenDefinitionBlock (
-             "SSDT",
-             "ARMLTD",
-             "DMC-",
-             0x01,
+  Status = AddSsdtAcpiHeader (
+             CfgMgrProtocol,
+             This,
+             AcpiTableInfo,
              &RootNode
              );
   if (EFI_ERROR (Status)) {
@@ -520,7 +519,7 @@ BuildSsdtDmcPmuTable (
       " Status = %r\n",
       Status
       ));
-    goto error_handler;
+    goto exit_handler;
   }
 
   Uid = 0;
@@ -541,7 +540,7 @@ BuildSsdtDmcPmuTable (
         Status
         ));
       ASSERT_EFI_ERROR (Status);
-      goto error_handler;
+      goto exit_handler;
     }
 
     if ((DevCount == 0) || (DmcPmuSockInfo[SockNum].NumDevices != DevCount)) {
@@ -550,7 +549,7 @@ BuildSsdtDmcPmuTable (
         "ERROR: SSDT-DMC: Invalid DMC device information.\n"
         ));
       ASSERT_EFI_ERROR (Status);
-      goto error_handler;
+      goto exit_handler;
     }
 
     Status = BuildDmcPmuSocket (
@@ -567,7 +566,7 @@ BuildSsdtDmcPmuTable (
         " Status = %r\n",
         Status
         ));
-      goto error_handler;
+      goto exit_handler;
     }
 
     Uid += DevCount;
@@ -585,12 +584,9 @@ BuildSsdtDmcPmuTable (
       " Status = %r\n",
       Status
       ));
-    goto error_handler;
   }
 
-  return EFI_SUCCESS;
-
-error_handler:
+exit_handler:
   if (RootNode != NULL) {
     Status1 = AmlDeleteTree (RootNode);
     if (EFI_ERROR (Status1)) {
@@ -600,6 +596,9 @@ error_handler:
         " Status = %r\n",
         Status1
         ));
+      if (!EFI_ERROR (Status)) {
+        Status = Status1;
+      }
     }
   }
 
@@ -649,6 +648,8 @@ FreeSsdtDmcPmuTableRes (
 */
 #define SSDT_DMC_PMU_GENERATOR_REVISION  CREATE_REVISION (1, 0)
 
+#define SSDT_DMC_PMU_TABLE_ID_PREFIX  SIGNATURE_32 ('D', 'P', 'M', 'U')
+
 /** The interface for the Raw Table Generator.
 */
 STATIC
@@ -675,7 +676,9 @@ ACPI_TABLE_GENERATOR  SsdtDmcPmuGenerator = {
   // Build Table function. Extended version not needed.
   NULL,
   // Free Resource function. Extended version not needed.
-  NULL
+  NULL,
+  // Table ID prefix
+  SSDT_DMC_PMU_TABLE_ID_PREFIX
 };
 
 /** Register the Generator with the ACPI Table Factory.

@@ -343,7 +343,7 @@ protected:
           );
   }
 
-  CM_STD_OBJ_ACPI_TABLE_INFO mAcpiTableInfo;
+  CM_STD_OBJ_ACPI_TABLE_INFO mAcpiTableInfo = { };
   std::vector<CM_ARCH_COMMON_SERIAL_PORT_INFO> mSerialPortInfo;
   std::vector<CM_ARCH_COMMON_DBG2_DEVICE_INFO> mDbg2DeviceInfo;
   std::vector<CM_ARCH_COMMON_MEMORY_RANGE_DESCRIPTOR> mMemoryRangeDescriptors;
@@ -493,7 +493,7 @@ class Dbg2GeneratorParameterizedTest : public ::testing::TestWithParam<DeviceTes
 protected:
   MockConfigurationManagerProtocol MockConfigMgrProtocol;
   CM_STD_OBJ_CONFIGURATION_MANAGER_INFO CfgMgrInfo = { 0 };
-  CM_STD_OBJ_ACPI_TABLE_INFO mAcpiTableInfo;
+  CM_STD_OBJ_ACPI_TABLE_INFO mAcpiTableInfo        = { };
   std::vector<CM_ARCH_COMMON_DBG2_DEVICE_INFO> mDevices;
   std::vector<CM_ARCH_COMMON_MEMORY_RANGE_DESCRIPTOR> mMemoryRanges;
   std::vector<std::vector<CM_ARCH_COMMON_MEMORY_RANGE_DESCRIPTOR> > mDeviceSpecificRanges;
@@ -730,7 +730,7 @@ class Dbg2GeneratorAdversarialTest : public ::testing::Test, public Dbg2Generato
 protected:
   MockConfigurationManagerProtocol MockConfigMgrProtocol;
   CM_STD_OBJ_CONFIGURATION_MANAGER_INFO CfgMgrInfo = { 0 };
-  CM_STD_OBJ_ACPI_TABLE_INFO mAcpiTableInfo;
+  CM_STD_OBJ_ACPI_TABLE_INFO mAcpiTableInfo        = { };
 
   void
   SetUp (

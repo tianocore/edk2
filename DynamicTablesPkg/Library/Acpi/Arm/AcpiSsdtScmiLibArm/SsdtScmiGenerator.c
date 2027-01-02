@@ -10,14 +10,14 @@
     (https://support.arm.com/documentation/111115/latest)
 **/
 
-#include <Library/DebugLib.h>
-#include <Library/MemoryAllocationLib.h>
-
 #include <AcpiTableGenerator.h>
 #include <ConfigurationManagerHelper.h>
 #include <Library/AcpiHelperLib.h>
 #include <Library/AmlLib/AmlLib.h>
+#include <Library/DebugLib.h>
+#include <Library/MemoryAllocationLib.h>
 #include <Protocol/ConfigurationManagerProtocol.h>
+#include <Library/TableHelperLib.h>
 
 #include "SsdtScmiGenerator.h"
 
@@ -977,11 +977,10 @@ BuildSsdtScmiTable (
     return Status;
   }
 
-  Status = AmlCodeGenDefinitionBlock (
-             "SSDT",
-             "ARMLTD",
-             "SCMI",
-             1,
+  Status = AddSsdtAcpiHeader (
+             CfgMgrProtocol,
+             This,
+             AcpiTableInfo,
              &RootNode
              );
   if (EFI_ERROR (Status)) {
@@ -1104,6 +1103,8 @@ FreeSsdtScmiTableResources (
   return EFI_SUCCESS;
 }
 
+#define SSDT_SCMI_TABLE_ID_PREFIX  SIGNATURE_32 ('S', 'C', 'M', 'I')
+
 /** SCMI SSDT table generator. */
 STATIC
 CONST
@@ -1129,7 +1130,9 @@ ACPI_TABLE_GENERATOR  SsdtScmiGenerator = {
   // Extended Build Table function
   NULL,
   // Extended Free Resource function
-  NULL
+  NULL,
+  // Table ID prefix
+  SSDT_SCMI_TABLE_ID_PREFIX
 };
 
 /**
