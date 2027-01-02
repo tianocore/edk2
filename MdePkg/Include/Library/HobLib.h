@@ -251,17 +251,18 @@ BuildResourceDescriptorHob (
   );
 
 /**
-Builds a HOB that describes a chunk of system memory with memory attributes.
+  Builds a HOB that describes a chunk of system memory with memory attributes.
 
-This function builds a HOB that describes a chunk of system memory.
-If there is no additional space for HOB creation, then ASSERT().
+  This function builds a HOB that describes a chunk of system memory.
+  If there is no additional space for HOB creation, then ASSERT().
 
-@param  ResourceType               The type of resource described by this HOB.
-@param  ResourceCapabilities       The resource capabilities of the memory described by this HOB.
-@param  PhysicalStart              The 64 bit physical address of memory described by this HOB.
-@param  ResourceLength             The length of the memory described by this HOB in bytes.
-@param  ResourceMemoryAttributes   The memory attribute for the memory described by this HOB.
-@param  OwnerGuid                  GUID for the owner of this resource.
+  @param  ResourceType               The type of resource described by this HOB.
+  @param  ResourceCapabilities       The resource capabilities of the memory described by this HOB.
+  @param  PhysicalStart              The 64 bit physical address of memory described by this HOB.
+  @param  ResourceLength             The length of the memory described by this HOB in bytes.
+  @param  ResourceMemoryAttributes   The EFI_MEMORY_* attributes from the UEFI specification
+                                     that should be applied to the resource region.
+  @param  OwnerGuid                  GUID for the owner of this resource.
 
 **/
 VOID
