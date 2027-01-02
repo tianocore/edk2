@@ -41,7 +41,7 @@
 
 [Pcd]
   gUefiOvmfPkgTokenSpaceGuid.PcdCloudHvSmbiosBaseAddress
-  gUefiOvmfPkgTokenSpaceGuid.PcdOvmfHostBridgePciDevId
+  gUefiOvmfPkgTokenSpaceGuid.PcdOvmfPlatformId
   gUefiOvmfPkgTokenSpaceGuid.PcdQemuSmbiosValidated
   gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareVendor
   gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareVersionString

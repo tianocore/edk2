@@ -20,10 +20,7 @@
 #include <Library/DebugLib.h>
 #include <Library/HobLib.h>
 #include <Library/IoLib.h>
-#include <IndustryStandard/I440FxPiix4.h>
-#include <IndustryStandard/Microvm.h>
 #include <IndustryStandard/Pci22.h>
-#include <IndustryStandard/Q35MchIch9.h>
 #include <IndustryStandard/QemuCpuHotplug.h>
 #include <Library/MemoryAllocationLib.h>
 #include <Library/QemuFwCfgLib.h>
@@ -38,6 +35,8 @@
 #include <Library/MemEncryptSevLib.h>
 
 #include <Library/PlatformInitLib.h>
+
+#include "PlatformInitInternal.h"
 
 #define CPUHP_BUGCHECK_OVERRIDE_FWCFG_FILE \
   "opt/org.tianocore/X-Cpuhp-Bugcheck-Override"
@@ -128,20 +127,82 @@ PlatformAddMemoryRangeHob (
 
 VOID
 EFIAPI
+PlatformDetectPlatformId (
+  IN OUT EFI_HOB_PLATFORM_INFO  *PlatformInfoHob
+  )
+{
+  CONST PLATFORM_INIT_OPS  *Ops;
+
+  PlatformInfoHob->HostBridgeDevId = PciRead16 (OVMF_HOSTBRIDGE_DID);
+  switch (PlatformInfoHob->HostBridgeDevId) {
+    case INTEL_82441_DEVICE_ID:
+      PlatformInfoHob->PlatformId = OvmfPlatformQemuI440fx;
+      break;
+    case INTEL_Q35_MCH_DEVICE_ID:
+      PlatformInfoHob->PlatformId = OvmfPlatformQemuQ35;
+      break;
+    case 0xffff:
+      PlatformInfoHob->PlatformId = OvmfPlatformQemuMicrovm;
+      break;
+    case CLOUDHV_DEVICE_ID:
+      PlatformInfoHob->PlatformId = OvmfPlatformCloudHv;
+      break;
+    case ALIOTH_HOSTBRIDGE_DEVICE_ID:
+      if (PciRead16 (OVMF_HOSTBRIDGE_VID) == ALIOTH_HOSTBRIDGE_VENDOR_ID) {
+        PlatformInfoHob->PlatformId = OvmfPlatformAlioth;
+      } else {
+        PlatformInfoHob->PlatformId = OvmfPlatformUnknown;
+      }
+
+      break;
+    default:
+      PlatformInfoHob->PlatformId = OvmfPlatformUnknown;
+      break;
+  }
+
+  Ops                            = PlatformGetInitOps (PlatformInfoHob);
+  PlatformInfoHob->HasPciExpress = (Ops != NULL) && Ops->HasPciExpress;
+  DEBUG ((
+    DEBUG_INFO,
+    "%a: HostBridgeDevId=0x%04x PlatformId=%u (%a)\n",
+    __func__,
+    PlatformInfoHob->HostBridgeDevId,
+    PlatformInfoHob->PlatformId,
+    (Ops != NULL) ? Ops->Name : "Unknown"
+    ));
+}
+
+CONST PLATFORM_INIT_OPS *
+EFIAPI
+PlatformGetInitOps (
+  IN EFI_HOB_PLATFORM_INFO  *PlatformInfoHob
+  )
+{
+  switch (PlatformInfoHob->PlatformId) {
+    case OvmfPlatformQemuI440fx:
+      return &mQemuI440fxOps;
+    case OvmfPlatformQemuQ35:
+      return &mQemuQ35Ops;
+    case OvmfPlatformQemuMicrovm:
+      return &mMicrovmOps;
+    case OvmfPlatformCloudHv:
+      return &mCloudHvOps;
+    case OvmfPlatformAlioth:
+      return &mAliothOps;
+    default:
+      return NULL;
+  }
+}
+
+VOID
+EFIAPI
 PlatformMemMapInitialization (
   IN OUT EFI_HOB_PLATFORM_INFO  *PlatformInfoHob
   )
 {
-  UINT64  PciIoBase;
-  UINT64  PciIoSize;
-  UINT64  PciExBarBase;
-  UINT32  PciBase;
-  UINT32  PciSize;
-  UINT32  FlashBase;
-  UINT32  FlashSize;
-
-  PciIoBase = 0xC000;
-  PciIoSize = 0x4000;
+  CONST PLATFORM_INIT_OPS  *Ops;
+  UINT32                   FlashBase;
+  UINT32                   FlashSize;
 
   //
   // Video memory + Legacy BIOS region
@@ -161,111 +222,14 @@ PlatformMemMapInitialization (
     PlatformAddIoMemoryBaseSizeHob (FlashBase, FlashSize);
   }
 
-  if (PlatformInfoHob->HostBridgeDevId == 0xffff /* microvm */) {
-    PlatformAddIoMemoryBaseSizeHob (MICROVM_GED_MMIO_BASE, SIZE_4KB);
-    PlatformAddIoMemoryBaseSizeHob (0xFEC00000, SIZE_4KB); /* ioapic #1 */
-    PlatformAddIoMemoryBaseSizeHob (0xFEC10000, SIZE_4KB); /* ioapic #2 */
+  Ops = PlatformGetInitOps (PlatformInfoHob);
+  if ((Ops != NULL) && (Ops->MemMapInit != NULL)) {
+    Ops->MemMapInit (PlatformInfoHob);
+    PlatformIgvmDataHobs ();
     return;
   }
 
-  //
-  // address       purpose   size
-  // ------------  --------  -------------------------
-  // max(top, 2g)  PCI MMIO  0xFC000000 - max(top, 2g)  (pc)
-  // max(top, 2g)  PCI MMIO  0xE0000000 - max(top, 2g)  (q35)
-  // 0xE0000000    MMCONFIG                     256 MB  (q35)
-  // 0xFC000000    gap                           44 MB
-  // 0xFEC00000    IO-APIC                        4 KB
-  // 0xFEC01000    gap                         1020 KB
-  // 0xFED00000    HPET                           1 KB
-  // 0xFED00400    gap                          111 KB
-  // 0xFED1C000    gap (PIIX4) / RCRB (ICH9)     16 KB
-  // 0xFED20000    gap                          896 KB
-  // 0xFEE00000    LAPIC                          1 MB
-  //
-  PlatformGetSystemMemorySizeBelow4gb (PlatformInfoHob);
-  PciBase      = PlatformInfoHob->Uc32Base;
-  PciExBarBase = 0;
-  if (PlatformInfoHob->HostBridgeDevId == INTEL_Q35_MCH_DEVICE_ID) {
-    //
-    // The MMCONFIG area is expected to fall between the top of low RAM and
-    // the base of the 32-bit PCI host aperture.
-    //
-    PciExBarBase = PcdGet64 (PcdPciExpressBaseAddress);
-    ASSERT (PlatformInfoHob->LowMemory <= PciExBarBase);
-    ASSERT (PciExBarBase <= MAX_UINT32 - SIZE_256MB);
-    PciSize = (UINT32)(PciExBarBase - PciBase);
-  } else {
-    ASSERT (PlatformInfoHob->LowMemory <= PlatformInfoHob->Uc32Base);
-    PciSize = 0xFC000000 - PciBase;
-  }
-
-  PlatformAddIoMemoryBaseSizeHob (PciBase, PciSize);
-
-  PlatformInfoHob->PcdPciMmio32Base = PciBase;
-  PlatformInfoHob->PcdPciMmio32Size = PciSize;
-
-  PlatformAddIoMemoryBaseSizeHob (0xFEC00000, SIZE_4KB);      // io-apic
-  PlatformAddIoMemoryBaseSizeHob (0xFED00000, SIZE_4KB);      // hpet
-  PlatformAddIoMemoryBaseSizeHob (0xFED40000, SIZE_4KB * 16); // tpm
-  if (PlatformInfoHob->HostBridgeDevId == INTEL_Q35_MCH_DEVICE_ID) {
-    PlatformAddIoMemoryBaseSizeHob (ICH9_ROOT_COMPLEX_BASE, SIZE_16KB);
-    //
-    // Note: there should be an
-    //
-    //   PlatformAddIoMemoryBaseSizeHob (PciExBarBase, SIZE_256MB);
-    //
-    // call below, just like the one above for RCBA. However, Linux insists
-    // that the MMCONFIG area be marked in the E820 or UEFI memory map as
-    // "reserved memory" -- Linux does not content itself with a simple gap
-    // in the memory map wherever the MCFG ACPI table points to.
-    //
-    // This appears to be a safety measure. The PCI Firmware Specification
-    // (rev 3.1) says in 4.1.2. "MCFG Table Description": "The resources can
-    // *optionally* be returned in [...] EFIGetMemoryMap as reserved memory
-    // [...]". (Emphasis added here.)
-    //
-    // Normally we add memory resource descriptor HOBs in
-    // QemuInitializeRam(), and pre-allocate from those with memory
-    // allocation HOBs in InitializeRamRegions(). However, the MMCONFIG area
-    // is most definitely not RAM; so, as an exception, cover it with
-    // uncacheable reserved memory right here.
-    //
-    PlatformAddReservedMemoryBaseSizeHob (PciExBarBase, SIZE_256MB, FALSE);
-    BuildMemoryAllocationHob (
-      PciExBarBase,
-      SIZE_256MB,
-      EfiReservedMemoryType
-      );
-  }
-
-  PlatformAddIoMemoryBaseSizeHob (PcdGet32 (PcdCpuLocalApicBaseAddress), SIZE_1MB);
-
-  //
-  // On Q35, the IO Port space is available for PCI resource allocations from
-  // 0x6000 up.
-  //
-  if (PlatformInfoHob->HostBridgeDevId == INTEL_Q35_MCH_DEVICE_ID) {
-    PciIoBase = 0x6000;
-    PciIoSize = 0xA000;
-    ASSERT ((ICH9_PMBASE_VALUE & 0xF000) < PciIoBase);
-  }
-
-  //
-  // Add PCI IO Port space available for PCI resource allocations.
-  //
-  BuildResourceDescriptorHob (
-    EFI_RESOURCE_IO,
-    EFI_RESOURCE_ATTRIBUTE_PRESENT     |
-    EFI_RESOURCE_ATTRIBUTE_INITIALIZED,
-    PciIoBase,
-    PciIoSize
-    );
-
-  PlatformInfoHob->PcdPciIoBase = PciIoBase;
-  PlatformInfoHob->PcdPciIoSize = PciIoSize;
-
-  PlatformIgvmDataHobs ();
+  ASSERT (FALSE);
 }
 
 /**
@@ -289,65 +253,12 @@ PlatformNoexecDxeInitialization (
 }
 
 VOID
-PciExBarInitialization (
-  VOID
-  )
-{
-  union {
-    UINT64    Uint64;
-    UINT32    Uint32[2];
-  } PciExBarBase;
-
-  //
-  // We only support the 256MB size for the MMCONFIG area:
-  // 256 buses * 32 devices * 8 functions * 4096 bytes config space.
-  //
-  // The masks used below enforce the Q35 requirements that the MMCONFIG area
-  // be (a) correctly aligned -- here at 256 MB --, (b) located under 64 GB.
-  //
-  // Note that (b) also ensures that the minimum address width we have
-  // determined in AddressWidthInitialization(), i.e., 36 bits, will suffice
-  // for DXE's page tables to cover the MMCONFIG area.
-  //
-  PciExBarBase.Uint64 = PcdGet64 (PcdPciExpressBaseAddress);
-  ASSERT ((PciExBarBase.Uint32[1] & MCH_PCIEXBAR_HIGHMASK) == 0);
-  ASSERT ((PciExBarBase.Uint32[0] & MCH_PCIEXBAR_LOWMASK) == 0);
-
-  //
-  // Clear the PCIEXBAREN bit first, before programming the high register.
-  //
-  PciWrite32 (DRAMC_REGISTER_Q35 (MCH_PCIEXBAR_LOW), 0);
-
-  //
-  // Program the high register. Then program the low register, setting the
-  // MMCONFIG area size and enabling decoding at once.
-  //
-  PciWrite32 (DRAMC_REGISTER_Q35 (MCH_PCIEXBAR_HIGH), PciExBarBase.Uint32[1]);
-  PciWrite32 (
-    DRAMC_REGISTER_Q35 (MCH_PCIEXBAR_LOW),
-    PciExBarBase.Uint32[0] | MCH_PCIEXBAR_BUS_FF | MCH_PCIEXBAR_EN
-    );
-}
-
-VOID
 EFIAPI
 PlatformMiscInitialization (
   IN EFI_HOB_PLATFORM_INFO  *PlatformInfoHob
   )
 {
-  UINTN   PmCmd;
-  UINTN   Pmba;
-  UINT32  PmbaAndVal;
-  UINT32  PmbaOrVal;
-  UINTN   AcpiCtlReg;
-  UINT8   AcpiEnBit;
-
-  //
-  // Disable A20 Mask
-  //
-  if (PlatformInfoHob->HostBridgeDevId != CLOUDHV_DEVICE_ID) {
-    IoOr8 (0x92, BIT1);
-  }
+  CONST PLATFORM_INIT_OPS  *Ops;
 
   //
   // Build the CPU HOB with guest RAM size dependent address width and 16-bits
@@ -356,81 +267,22 @@ PlatformMiscInitialization (
   //
   BuildCpuHob (PlatformInfoHob->PhysMemAddressWidth, 16);
 
-  //
-  // Determine platform type and save Host Bridge DID to PCD
-  //
-  switch (PlatformInfoHob->HostBridgeDevId) {
-    case INTEL_82441_DEVICE_ID:
-      PmCmd      = POWER_MGMT_REGISTER_PIIX4 (PCI_COMMAND_OFFSET);
-      Pmba       = POWER_MGMT_REGISTER_PIIX4 (PIIX4_PMBA);
-      PmbaAndVal = ~(UINT32)PIIX4_PMBA_MASK;
-      PmbaOrVal  = PIIX4_PMBA_VALUE;
-      AcpiCtlReg = POWER_MGMT_REGISTER_PIIX4 (PIIX4_PMREGMISC);
-      AcpiEnBit  = PIIX4_PMREGMISC_PMIOSE;
-      break;
-    case INTEL_Q35_MCH_DEVICE_ID:
-      PmCmd      = POWER_MGMT_REGISTER_Q35 (PCI_COMMAND_OFFSET);
-      Pmba       = POWER_MGMT_REGISTER_Q35 (ICH9_PMBASE);
-      PmbaAndVal = ~(UINT32)ICH9_PMBASE_MASK;
-      PmbaOrVal  = ICH9_PMBASE_VALUE;
-      AcpiCtlReg = POWER_MGMT_REGISTER_Q35 (ICH9_ACPI_CNTL);
-      AcpiEnBit  = ICH9_ACPI_CNTL_ACPI_EN;
-      break;
-    case CLOUDHV_DEVICE_ID:
-      break;
-    default:
-      DEBUG ((
-        DEBUG_ERROR,
-        "%a: Unknown Host Bridge Device ID: 0x%04x\n",
-        __func__,
-        PlatformInfoHob->HostBridgeDevId
-        ));
-      ASSERT (FALSE);
-      return;
-  }
+  Ops = PlatformGetInitOps (PlatformInfoHob);
+  if (Ops != NULL) {
+    if (Ops->MiscInit != NULL) {
+      Ops->MiscInit (PlatformInfoHob);
+    }
 
-  if (PlatformInfoHob->HostBridgeDevId == CLOUDHV_DEVICE_ID) {
-    DEBUG ((DEBUG_INFO, "%a: Cloud Hypervisor is done.\n", __func__));
     return;
   }
 
-  //
-  // If the appropriate IOspace enable bit is set, assume the ACPI PMBA has
-  // been configured and skip the setup here. This matches the logic in
-  // AcpiTimerLibConstructor ().
-  //
-  if ((PciRead8 (AcpiCtlReg) & AcpiEnBit) == 0) {
-    //
-    // The PEI phase should be exited with fully accessibe ACPI PM IO space:
-    // 1. set PMBA
-    //
-    PciAndThenOr32 (Pmba, PmbaAndVal, PmbaOrVal);
-
-    //
-    // 2. set PCICMD/IOSE
-    //
-    PciOr8 (PmCmd, EFI_PCI_COMMAND_IO_SPACE);
-
-    //
-    // 3. set ACPI PM IO enable bit (PMREGMISC:PMIOSE or ACPI_CNTL:ACPI_EN)
-    //
-    PciOr8 (AcpiCtlReg, AcpiEnBit);
-  }
-
-  if (PlatformInfoHob->HostBridgeDevId == INTEL_Q35_MCH_DEVICE_ID) {
-    //
-    // Set Root Complex Register Block BAR
-    //
-    PciWrite32 (
-      POWER_MGMT_REGISTER_Q35 (ICH9_RCBA),
-      ICH9_ROOT_COMPLEX_BASE | ICH9_RCBA_EN
-      );
-
-    //
-    // Set PCI Express Register Range Base Address
-    //
-    PciExBarInitialization ();
-  }
+  DEBUG ((
+    DEBUG_ERROR,
+    "%a: Unknown Host Bridge Device ID: 0x%04x\n",
+    __func__,
+    PlatformInfoHob->HostBridgeDevId
+    ));
+  ASSERT (FALSE);
 }
 
 /**
@@ -627,111 +479,117 @@ PlatformMaxCpuCountInitialization (
     //
     // Now try to fetch the possible CPU count.
     //
-    UINTN   CpuHpBase;
-    UINT32  CmdData2;
+    CONST PLATFORM_INIT_OPS  *Ops;
+    UINTN                    CpuHpBase;
+    UINT32                   CmdData2;
 
-    CpuHpBase = ((PlatformInfoHob->HostBridgeDevId == INTEL_Q35_MCH_DEVICE_ID) ?
-                 ICH9_CPU_HOTPLUG_BASE : PIIX4_CPU_HOTPLUG_BASE);
+    Ops       = PlatformGetInitOps (PlatformInfoHob);
+    CpuHpBase = ((Ops != NULL) && (Ops->GetCpuHpBase != NULL)) ?
+                Ops->GetCpuHpBase (PlatformInfoHob) : 0;
 
-    //
-    // If only legacy mode is available in the CPU hotplug register block, or
-    // the register block is completely missing, then the writes below are
-    // no-ops.
-    //
-    // 1. Switch the hotplug register block to modern mode.
-    //
-    IoWrite32 (CpuHpBase + QEMU_CPUHP_W_CPU_SEL, 0);
-    //
-    // 2. Select a valid CPU for deterministic reading of
-    //    QEMU_CPUHP_R_CMD_DATA2.
-    //
-    //    CPU#0 is always valid; it is the always present and non-removable
-    //    BSP.
-    //
-    IoWrite32 (CpuHpBase + QEMU_CPUHP_W_CPU_SEL, 0);
-    //
-    // 3. Send a command after which QEMU_CPUHP_R_CMD_DATA2 is specified to
-    //    read as zero, and which does not invalidate the selector. (The
-    //    selector may change, but it must not become invalid.)
-    //
-    //    Send QEMU_CPUHP_CMD_GET_PENDING, as it will prove useful later.
-    //
-    IoWrite8 (CpuHpBase + QEMU_CPUHP_W_CMD, QEMU_CPUHP_CMD_GET_PENDING);
-    //
-    // 4. Read QEMU_CPUHP_R_CMD_DATA2.
-    //
-    //    If the register block is entirely missing, then this is an unassigned
-    //    IO read, returning all-bits-one.
-    //
-    //    If only legacy mode is available, then bit#0 stands for CPU#0 in the
-    //    "CPU present bitmap". CPU#0 is always present.
-    //
-    //    Otherwise, QEMU_CPUHP_R_CMD_DATA2 is either still reserved (returning
-    //    all-bits-zero), or it is specified to read as zero after the above
-    //    steps. Both cases confirm modern mode.
-    //
-    CmdData2 = IoRead32 (CpuHpBase + QEMU_CPUHP_R_CMD_DATA2);
-    DEBUG ((DEBUG_VERBOSE, "%a: CmdData2=0x%x\n", __func__, CmdData2));
-    if (CmdData2 != 0) {
-      //
-      // QEMU doesn't support the modern CPU hotplug interface. Assume that the
-      // possible CPU count equals the boot CPU count (precluding hotplug).
-      //
-      DEBUG ((
-        DEBUG_WARN,
-        "%a: modern CPU hotplug interface unavailable\n",
-        __func__
-        ));
+    if (CpuHpBase == 0) {
       MaxCpuCount = BootCpuCount;
     } else {
       //
-      // Grab the possible CPU count from the modern CPU hotplug interface.
+      // If only legacy mode is available in the CPU hotplug register block, or
+      // the register block is completely missing, then the writes below are
+      // no-ops.
       //
-      UINT32  Present, Possible, Selected;
-
-      Present  = 0;
-      Possible = 0;
-
+      // 1. Switch the hotplug register block to modern mode.
       //
-      // We've sent QEMU_CPUHP_CMD_GET_PENDING last; this ensures
-      // QEMU_CPUHP_RW_CMD_DATA can now be read usefully. However,
-      // QEMU_CPUHP_CMD_GET_PENDING may have selected a CPU with actual pending
-      // hotplug events; therefore, select CPU#0 forcibly.
+      IoWrite32 (CpuHpBase + QEMU_CPUHP_W_CPU_SEL, 0);
       //
-      IoWrite32 (CpuHpBase + QEMU_CPUHP_W_CPU_SEL, Possible);
+      // 2. Select a valid CPU for deterministic reading of
+      //    QEMU_CPUHP_R_CMD_DATA2.
+      //
+      //    CPU#0 is always valid; it is the always present and non-removable
+      //    BSP.
+      //
+      IoWrite32 (CpuHpBase + QEMU_CPUHP_W_CPU_SEL, 0);
+      //
+      // 3. Send a command after which QEMU_CPUHP_R_CMD_DATA2 is specified to
+      //    read as zero, and which does not invalidate the selector. (The
+      //    selector may change, but it must not become invalid.)
+      //
+      //    Send QEMU_CPUHP_CMD_GET_PENDING, as it will prove useful later.
+      //
+      IoWrite8 (CpuHpBase + QEMU_CPUHP_W_CMD, QEMU_CPUHP_CMD_GET_PENDING);
+      //
+      // 4. Read QEMU_CPUHP_R_CMD_DATA2.
+      //
+      //    If the register block is entirely missing, then this is an unassigned
+      //    IO read, returning all-bits-one.
+      //
+      //    If only legacy mode is available, then bit#0 stands for CPU#0 in the
+      //    "CPU present bitmap". CPU#0 is always present.
+      //
+      //    Otherwise, QEMU_CPUHP_R_CMD_DATA2 is either still reserved (returning
+      //    all-bits-zero), or it is specified to read as zero after the above
+      //    steps. Both cases confirm modern mode.
+      //
+      CmdData2 = IoRead32 (CpuHpBase + QEMU_CPUHP_R_CMD_DATA2);
+      DEBUG ((DEBUG_VERBOSE, "%a: CmdData2=0x%x\n", __func__, CmdData2));
+      if (CmdData2 != 0) {
+        //
+        // QEMU doesn't support the modern CPU hotplug interface. Assume that the
+        // possible CPU count equals the boot CPU count (precluding hotplug).
+        //
+        DEBUG ((
+          DEBUG_WARN,
+          "%a: modern CPU hotplug interface unavailable\n",
+          __func__
+          ));
+        MaxCpuCount = BootCpuCount;
+      } else {
+        //
+        // Grab the possible CPU count from the modern CPU hotplug interface.
+        //
+        UINT32  Present, Possible, Selected;
 
-      do {
-        UINT8  CpuStatus;
+        Present  = 0;
+        Possible = 0;
 
         //
-        // Read the status of the currently selected CPU. This will help with
-        // various CPU count sanity checks.
+        // We've sent QEMU_CPUHP_CMD_GET_PENDING last; this ensures
+        // QEMU_CPUHP_RW_CMD_DATA can now be read usefully. However,
+        // QEMU_CPUHP_CMD_GET_PENDING may have selected a CPU with actual pending
+        // hotplug events; therefore, select CPU#0 forcibly.
         //
-        CpuStatus = IoRead8 (CpuHpBase + QEMU_CPUHP_R_CPU_STAT);
-        if ((CpuStatus & QEMU_CPUHP_STAT_ENABLED) != 0) {
-          ++Present;
-        }
-
-        //
-        // Attempt to select the next CPU.
-        //
-        ++Possible;
         IoWrite32 (CpuHpBase + QEMU_CPUHP_W_CPU_SEL, Possible);
-        //
-        // If the selection is successful, then the following read will return
-        // the selector (which we know is positive at this point). Otherwise,
-        // the read will return 0.
-        //
-        Selected = IoRead32 (CpuHpBase + QEMU_CPUHP_RW_CMD_DATA);
-        ASSERT (Selected == Possible || Selected == 0);
-      } while (Selected > 0);
 
-      PlatformCpuCountBugCheck (&BootCpuCount, &Present, &Possible);
-      ASSERT (Present > 0);
-      ASSERT (Present <= Possible);
-      ASSERT (BootCpuCount == Present);
+        do {
+          UINT8  CpuStatus;
 
-      MaxCpuCount = Possible;
+          //
+          // Read the status of the currently selected CPU. This will help with
+          // various CPU count sanity checks.
+          //
+          CpuStatus = IoRead8 (CpuHpBase + QEMU_CPUHP_R_CPU_STAT);
+          if ((CpuStatus & QEMU_CPUHP_STAT_ENABLED) != 0) {
+            ++Present;
+          }
+
+          //
+          // Attempt to select the next CPU.
+          //
+          ++Possible;
+          IoWrite32 (CpuHpBase + QEMU_CPUHP_W_CPU_SEL, Possible);
+          //
+          // If the selection is successful, then the following read will return
+          // the selector (which we know is positive at this point). Otherwise,
+          // the read will return 0.
+          //
+          Selected = IoRead32 (CpuHpBase + QEMU_CPUHP_RW_CMD_DATA);
+          ASSERT (Selected == Possible || Selected == 0);
+        } while (Selected > 0);
+
+        PlatformCpuCountBugCheck (&BootCpuCount, &Present, &Possible);
+        ASSERT (Present > 0);
+        ASSERT (Present <= Possible);
+        ASSERT (BootCpuCount == Present);
+
+        MaxCpuCount = Possible;
+      }
     }
   }
 

@@ -42,42 +42,43 @@ AcpiTimerLibConstructor (
   VOID
   )
 {
-  UINT16                 HostBridgeDevId;
+  UINT32                 PlatformId;
   UINTN                  Pmba;
   EFI_HOB_GUID_TYPE      *GuidHob;
   EFI_HOB_PLATFORM_INFO  *PlatformInfoHob = NULL;
 
   //
-  // Query Host Bridge DID to determine platform type
-  // Tdx guest stores the HostBridgePciDevId in a GuidHob.
-  // So we first check if this HOB exists
+  // Query PlatformId from PlatformInfoHob to determine platform type.
   //
   GuidHob = GetFirstGuidHob (&gUefiOvmfPkgPlatformInfoGuid);
   if (GuidHob != NULL) {
     PlatformInfoHob = (EFI_HOB_PLATFORM_INFO *)GET_GUID_HOB_DATA (GuidHob);
-    HostBridgeDevId = PlatformInfoHob->HostBridgeDevId;
+    PlatformId      = PlatformInfoHob->PlatformId;
   } else {
     DEBUG ((DEBUG_ERROR, "PlatformInfoHob is not found.\n"));
     ASSERT (FALSE);
     return RETURN_UNSUPPORTED;
   }
 
-  switch (HostBridgeDevId) {
-    case INTEL_82441_DEVICE_ID:
+  switch (PlatformId) {
+    case OvmfPlatformQemuI440fx:
       Pmba = POWER_MGMT_REGISTER_PIIX4 (PIIX4_PMBA);
       break;
-    case INTEL_Q35_MCH_DEVICE_ID:
+    case OvmfPlatformQemuQ35:
       Pmba = POWER_MGMT_REGISTER_Q35 (ICH9_PMBASE);
       break;
-    case CLOUDHV_DEVICE_ID:
+    case OvmfPlatformCloudHv:
       mAcpiTimerIoAddr = CLOUDHV_ACPI_TIMER_IO_ADDRESS;
+      return RETURN_SUCCESS;
+    case OvmfPlatformAlioth:
+      mAcpiTimerIoAddr = ALIOTH_ACPI_TIMER_IO_ADDRESS;
       return RETURN_SUCCESS;
     default:
       DEBUG ((
         DEBUG_ERROR,
-        "%a: Unknown Host Bridge Device ID: 0x%04x\n",
+        "%a: Unknown Platform ID: %u\n",
         __func__,
-        HostBridgeDevId
+        PlatformId
         ));
       ASSERT (FALSE);
       return RETURN_UNSUPPORTED;

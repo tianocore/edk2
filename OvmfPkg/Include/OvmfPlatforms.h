@@ -16,10 +16,25 @@
 #include <IndustryStandard/Bhyve.h>
 #include <IndustryStandard/Microvm.h>
 #include <IndustryStandard/CloudHv.h>
+#include <IndustryStandard/Alioth.h>
+
+typedef enum {
+  OvmfPlatformUnknown     = 0,
+  OvmfPlatformQemuI440fx  = 1,
+  OvmfPlatformQemuQ35     = 2,
+  OvmfPlatformQemuMicrovm = 3,
+  OvmfPlatformCloudHv     = 4,
+  OvmfPlatformXen         = 5,
+  OvmfPlatformBhyve       = 6,
+  OvmfPlatformAlioth      = 7,
+} OVMF_PLATFORM_ID;
 
 //
-// OVMF Host Bridge DID Address
+// OVMF Host Bridge VID and DID Addresses
 //
+#define OVMF_HOSTBRIDGE_VID \
+  PCI_LIB_ADDRESS (0, 0, 0, PCI_VENDOR_ID_OFFSET)
+
 #define OVMF_HOSTBRIDGE_DID \
   PCI_LIB_ADDRESS (0, 0, 0, PCI_DEVICE_ID_OFFSET)
 

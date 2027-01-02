@@ -40,6 +40,13 @@ AcpiTimerLibConstructor (
   // Query Host Bridge DID to determine platform type
   //
   HostBridgeDevId = PciRead16 (OVMF_HOSTBRIDGE_DID);
+  if ((HostBridgeDevId == ALIOTH_HOSTBRIDGE_DEVICE_ID) &&
+      (PciRead16 (OVMF_HOSTBRIDGE_VID) == ALIOTH_HOSTBRIDGE_VENDOR_ID))
+  {
+    mAcpiTimerIoAddr = ALIOTH_ACPI_TIMER_IO_ADDRESS;
+    return RETURN_SUCCESS;
+  }
+
   switch (HostBridgeDevId) {
     case INTEL_82441_DEVICE_ID:
       Pmba       = POWER_MGMT_REGISTER_PIIX4 (PIIX4_PMBA);
@@ -56,7 +63,7 @@ AcpiTimerLibConstructor (
       AcpiEnBit  = ICH9_ACPI_CNTL_ACPI_EN;
       break;
     case CLOUDHV_DEVICE_ID:
-      mAcpiTimerIoAddr =  CLOUDHV_ACPI_TIMER_IO_ADDRESS;
+      mAcpiTimerIoAddr = CLOUDHV_ACPI_TIMER_IO_ADDRESS;
       return RETURN_SUCCESS;
     default:
       DEBUG ((

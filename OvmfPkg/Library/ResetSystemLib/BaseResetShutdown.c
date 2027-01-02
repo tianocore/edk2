@@ -15,6 +15,46 @@
 #include <Library/ResetSystemLib.h> // ResetShutdown()
 #include <OvmfPlatforms.h>          // OVMF_HOSTBRIDGE_DID
 
+#include "ResetSystemInternal.h"
+
+/**
+  Calling this function causes a system-wide reset.
+**/
+VOID
+EFIAPI
+ResetCold (
+  VOID
+  )
+{
+  if ((PciRead16 (OVMF_HOSTBRIDGE_DID) == ALIOTH_HOSTBRIDGE_DEVICE_ID) &&
+      (PciRead16 (OVMF_HOSTBRIDGE_VID) == ALIOTH_HOSTBRIDGE_VENDOR_ID))
+  {
+    IoWrite8 (ALIOTH_ACPI_RESET_IO_ADDRESS, ALIOTH_ACPI_RESET_VALUE);
+    CpuDeadLoop ();
+  }
+
+  InternalResetColdDefault ();
+}
+
+/**
+  Calling this function causes a system-wide initialization.
+**/
+VOID
+EFIAPI
+ResetWarm (
+  VOID
+  )
+{
+  if ((PciRead16 (OVMF_HOSTBRIDGE_DID) == ALIOTH_HOSTBRIDGE_DEVICE_ID) &&
+      (PciRead16 (OVMF_HOSTBRIDGE_VID) == ALIOTH_HOSTBRIDGE_VENDOR_ID))
+  {
+    IoWrite8 (ALIOTH_ACPI_RESET_IO_ADDRESS, ALIOTH_ACPI_RESET_VALUE);
+    CpuDeadLoop ();
+  }
+
+  InternalResetWarmDefault ();
+}
+
 /**
   Calling this function causes the system to enter a power state equivalent
   to the ACPI G2/S5 or G3 states.
@@ -33,6 +73,13 @@ ResetShutdown (
 
   AcpiPmBaseAddress = 0;
   HostBridgeDevId   = PciRead16 (OVMF_HOSTBRIDGE_DID);
+  if ((HostBridgeDevId == ALIOTH_HOSTBRIDGE_DEVICE_ID) &&
+      (PciRead16 (OVMF_HOSTBRIDGE_VID) == ALIOTH_HOSTBRIDGE_VENDOR_ID))
+  {
+    IoWrite8 (ALIOTH_ACPI_SHUTDOWN_IO_ADDRESS, ALIOTH_ACPI_SHUTDOWN_VALUE);
+    CpuDeadLoop ();
+  }
+
   switch (HostBridgeDevId) {
     case INTEL_82441_DEVICE_ID:
       AcpiPmBaseAddress = PIIX4_PMBA_VALUE;

@@ -8,7 +8,6 @@
 **/
 
 #include <IndustryStandard/Acpi10.h>
-#include <IndustryStandard/Q35MchIch9.h>
 #include <IndustryStandard/QemuPciBridgeCapabilities.h>
 
 #include <Library/BaseLib.h>
@@ -815,8 +814,7 @@ DriverInitialize (
 {
   EFI_STATUS  Status;
 
-  mPciExtConfSpaceSupported = (PcdGet16 (PcdOvmfHostBridgePciDevId) ==
-                               INTEL_Q35_MCH_DEVICE_ID);
+  mPciExtConfSpaceSupported          = PcdGetBool (PcdOvmfPciExpressEnabled);
   mPciHotPlugInit.GetRootHpcList     = GetRootHpcList;
   mPciHotPlugInit.InitializeRootHpc  = InitializeRootHpc;
   mPciHotPlugInit.GetResourcePadding = GetResourcePadding;

@@ -39,8 +39,8 @@
   gEfiPciHotPlugInitProtocolGuid ## ALWAYS_PRODUCES
 
 [Pcd]
-  gUefiOvmfPkgTokenSpaceGuid.PcdOvmfHostBridgePciDevId ## CONSUMES
-  gUefiOvmfPkgTokenSpaceGuid.PcdPciMmio64Size          ## CONSUMES
+  gUefiOvmfPkgTokenSpaceGuid.PcdOvmfPciExpressEnabled ## CONSUMES
+  gUefiOvmfPkgTokenSpaceGuid.PcdPciMmio64Size         ## CONSUMES
 
 [Depex]
   TRUE
