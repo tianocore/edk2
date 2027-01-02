@@ -1,0 +1,307 @@
+# Copyright (c) 2026, Arm Limited. All rights reserved.
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+
+name: CCA three-world build and boot trial
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  sources:
+    name: Resolve CCA pull request sources
+    runs-on: ubuntu-latest
+    outputs:
+      enabled: ${{ steps.resolve.outputs.enabled }}
+      edk2_remote: ${{ steps.resolve.outputs.edk2_remote }}
+      edk2_revision: ${{ steps.resolve.outputs.edk2_revision }}
+      platforms_remote: ${{ steps.resolve.outputs.platforms_remote }}
+      platforms_revision: ${{ steps.resolve.outputs.platforms_revision }}
+    steps:
+      - name: Resolve pull request heads
+        id: resolve
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import urllib.request
+
+          match = re.fullmatch(
+              r"refs/pull/([1-9][0-9]*)/merge", os.environ["GITHUB_REF"]
+          )
+          if not match:
+              raise SystemExit("Expected a pull request merge ref")
+
+          def get_pr(repo, number):
+              request = urllib.request.Request(
+                  f"https://api.github.com/repos/{repo}/pulls/{number}",
+                  headers={
+                      "Accept": "application/vnd.github+json",
+                      "Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}",
+                      "X-GitHub-Api-Version": "2022-11-28",
+                      "User-Agent": "edk2-cca-ci",
+                  },
+              )
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  return json.load(response)
+
+          pr_number = int(match[1])
+          pr = get_pr(os.environ["GITHUB_REPOSITORY"], pr_number)
+          # A PR opts into this build with one edk2-platforms dependency.
+          pattern = re.compile(
+              r"(?im)^[ \t]*Depends-on:[ \t]*"
+              r"https://github\.com/tianocore/edk2-platforms/pull/"
+              r"([1-9][0-9]*)/?[ \t]*\r?$"
+          )
+          body = pr.get("body") or ""
+          matches = pattern.findall(body)
+          if not matches:
+              if re.search(r"(?im)^[ \t]*Depends-on:[^\r\n]*edk2-platforms", body):
+                  raise SystemExit("Malformed edk2-platforms Depends-on line")
+              print("No edk2-platforms Depends-on link; skipping CCA build")
+              with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+                  output.write("enabled=false\n")
+              raise SystemExit(0)
+          if len(matches) != 1:
+              raise SystemExit("Expected exactly one edk2-platforms Depends-on link")
+
+          platforms_number = int(matches[0])
+          platforms_pr = get_pr("tianocore/edk2-platforms", platforms_number)
+          if platforms_pr["state"] != "open":
+              raise SystemExit(f"edk2-platforms PR #{platforms_number} is not open")
+
+          def source(pull_request, name):
+              head = pull_request["head"]
+              repo = head.get("repo")
+              sha = head.get("sha")
+              if not repo or not repo.get("clone_url"):
+                  raise SystemExit(f"{name} source repository is unavailable")
+              if not re.fullmatch(r"[0-9a-f]{40}", sha or ""):
+                  raise SystemExit(f"{name} head SHA is invalid")
+              remote = repo["clone_url"]
+              if not re.fullmatch(r"https://github\.com/[^/\s]+/[^/\s]+\.git", remote):
+                  raise SystemExit(f"{name} source repository URL is invalid")
+              return remote, sha
+
+          edk2_remote, edk2_revision = source(pr, "edk2")
+          platforms_remote, platforms_revision = source(
+              platforms_pr, "edk2-platforms"
+          )
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              output.write("enabled=true\n")
+              output.write(f"edk2_remote={edk2_remote}\n")
+              output.write(f"edk2_revision={edk2_revision}\n")
+              output.write(f"platforms_remote={platforms_remote}\n")
+              output.write(f"platforms_revision={platforms_revision}\n")
+          print(f"edk2 PR #{pr_number}: {edk2_remote} @ {edk2_revision}")
+          print(
+              f"edk2-platforms PR #{platforms_number}: "
+              f"{platforms_remote} @ {platforms_revision}"
+          )
+          PY
+
+  build:
+    name: Build and boot Shrinkwrap CCA three-world stack
+    needs: sources
+    if: needs.sources.outputs.enabled == 'true'
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Install Shrinkwrap
+        shell: bash
+        run: |
+          python3 -m venv "$RUNNER_TEMP/shrinkwrap-venv"
+          "$RUNNER_TEMP/shrinkwrap-venv/bin/python" -m pip install 'shrinkwraptool==2026.9.2'
+          "$RUNNER_TEMP/shrinkwrap-venv/bin/python" -m pip show shrinkwraptool
+
+      - name: Record pull request source revisions
+        shell: bash
+        env:
+          EDK2_REMOTE: ${{ needs.sources.outputs.edk2_remote }}
+          EDK2_REVISION: ${{ needs.sources.outputs.edk2_revision }}
+          PLATFORMS_REMOTE: ${{ needs.sources.outputs.platforms_remote }}
+          PLATFORMS_REVISION: ${{ needs.sources.outputs.platforms_revision }}
+        run: |
+          python3 - <<'PYCODE'
+          import json
+          import os
+          from pathlib import Path
+
+          edk2 = {
+              "remote": os.environ["EDK2_REMOTE"],
+              "revision": os.environ["EDK2_REVISION"],
+          }
+          platforms = {
+              "remote": os.environ["PLATFORMS_REMOTE"],
+              "revision": os.environ["PLATFORMS_REVISION"],
+          }
+          # Build host and Realm guest firmware from the same EDK2 PR commit.
+          overlay = {
+              "build": {
+                  "edk2": {"repo": edk2},
+                  "edk2-cca-guest": {"repo": edk2},
+                  "edk2-platforms": {"repo": platforms},
+              }
+          }
+          (Path(os.environ["RUNNER_TEMP"]) / "cca-pr-sources.yaml").write_text(
+              json.dumps(overlay, indent=2) + "\n"
+          )
+          PYCODE
+
+      - name: Prepare Realm guest boot test
+        shell: bash
+        run: |
+          # test/cca.yaml installs test/cca-init.sh into the Buildroot image.
+          # Shrinkwrap searches SHRINKWRAP_CONFIG before its installed configs,
+          # so this script changes the Realm launch used by that test overlay.
+          config_dir="$RUNNER_TEMP/cca-config"
+          mkdir -p "$config_dir/test"
+          cat > "$config_dir/test/cca-init.sh" <<'EOF'
+          #!/bin/sh
+
+          case "$1" in
+              start)
+                  # The Realm guest has no /dev/kvm. Report Linux startup and exit.
+                  if [ ! -e /dev/kvm ]; then
+                      echo "REALM_LINUX_BOOT_OK"
+                      poweroff -f
+                      exit 0
+                  fi
+
+                  package=/mnt
+                  disk=/tmp/guest-disk.img
+
+                  mkdir -p "$package"
+                  mount -t 9p -o trans=virtio,version=9p2000.L FM "$package" || exit 1
+
+                  # kvmtool cannot reliably mmap a disk image over 9p.
+                  cp "$package/guest-disk.img" "$disk" || exit 1
+
+                  # Boot via guest EDK2 instead of passing the kernel to kvmtool.
+                  # EDK2 runs startup.nsh from the disk, which launches Linux.
+                  "$package/lkvm" run --realm --irqchip=gicv3-its -c 1 -m 512 \
+                      --no-pvtime --force-pci --console virtio \
+                      --firmware "$package/KVMTOOL_EFI.fd" --disk "$disk" || exit 1
+                  echo "REALM_LINUX_COMPLETED"
+
+                  sync
+                  poweroff -f
+                  ;;
+          esac
+          EOF
+          echo "SHRINKWRAP_CONFIG=$config_dir" >> "$GITHUB_ENV"
+
+      - name: Build and measure CCA stack
+        shell: bash
+        run: |
+          set -o pipefail
+          shrinkwrap="$RUNNER_TEMP/shrinkwrap-venv/bin/shrinkwrap"
+          echo "Runner architecture: $(uname -m)"
+          echo "Build started: $(date -u --iso-8601=seconds)"
+          df -h /
+
+          # Save the merged configuration to record the selected source refs.
+          "$shrinkwrap" process --action=merge cca-3world.yaml \
+            --overlay test/cca.yaml \
+            --overlay "$RUNNER_TEMP/cca-pr-sources.yaml" \
+            > "$RUNNER_TEMP/cca-3world-resolved.yaml"
+
+          start=$(date +%s)
+          set +e
+          "$shrinkwrap" \
+            --image=shrinkwraptool/base-slim:2026.9.2 \
+            build cca-3world.yaml --overlay test/cca.yaml \
+            --overlay "$RUNNER_TEMP/cca-pr-sources.yaml" \
+            2>&1 | tee "$RUNNER_TEMP/cca-3world-build.log"
+          build_status=${PIPESTATUS[0]}
+          set -e
+          elapsed=$(( $(date +%s) - start ))
+
+          echo "Build ended: $(date -u --iso-8601=seconds)"
+          echo "Build exit status: $build_status"
+          echo "Build elapsed seconds: $elapsed"
+          df -h /
+          du -sh "$HOME/.shrinkwrap/build" "$HOME/.shrinkwrap/package" 2>/dev/null || true
+          docker system df || true
+
+          {
+            echo '## CCA three-world build and boot trial'
+            echo
+            echo '- Shrinkwrap: 2026.9.2'
+            echo '- Configuration: cca-3world.yaml with test/cca.yaml and PR source revisions'
+            echo "- Build exit status: $build_status"
+            echo "- Build elapsed time: $elapsed seconds (includes image pull and source sync)"
+            echo
+            echo '### Final disk usage'
+            echo '```'
+            df -h /
+            du -sh "$HOME/.shrinkwrap/build" "$HOME/.shrinkwrap/package" 2>/dev/null || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          exit "$build_status"
+
+      - name: Boot Realm through guest EDK2
+        shell: bash
+        run: |
+          set -o pipefail
+          shrinkwrap="$RUNNER_TEMP/shrinkwrap-venv/bin/shrinkwrap"
+          echo "Run started: $(date -u --iso-8601=seconds)"
+          start=$(date +%s)
+          set +e
+          "$shrinkwrap" \
+            --image=shrinkwraptool/base-slim:2026.9.2 \
+            run cca-3world.yaml 2>&1 | tee "$RUNNER_TEMP/cca-3world-run.log"
+          run_status=${PIPESTATUS[0]}
+          set -e
+          elapsed=$(( $(date +%s) - start ))
+
+          if [ "$run_status" -eq 0 ] && \
+             grep -Fq REALM_LINUX_BOOT_OK "$RUNNER_TEMP/cca-3world-run.log" && \
+             grep -Fq REALM_LINUX_COMPLETED "$RUNNER_TEMP/cca-3world-run.log"; then
+            boot_status=passed
+          else
+            boot_status=failed
+          fi
+
+          echo "Run ended: $(date -u --iso-8601=seconds)"
+          echo "Run exit status: $run_status"
+          echo "Run elapsed seconds: $elapsed"
+          echo "Realm guest Linux boot: $boot_status"
+          df -h /
+          {
+            echo
+            echo '### Realm guest boot'
+            echo '- Guest firmware: Shrinkwrap-built KVMTOOL_EFI.fd'
+            echo '- Guest Linux launch: startup.nsh'
+            echo "- Run exit status: $run_status"
+            echo "- Run elapsed time: $elapsed seconds"
+            echo "- Guest Linux boot: $boot_status"
+            echo
+            echo '### Disk usage after run'
+            echo '```'
+            df -h /
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          [ "$boot_status" = passed ]
+
+      - name: Upload build inputs and logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: cca-3world-boot-trial
+          path: |
+            ${{ runner.temp }}/cca-pr-sources.yaml
+            ${{ runner.temp }}/cca-3world-resolved.yaml
+            ${{ runner.temp }}/cca-3world-build.log
+            ${{ runner.temp }}/cca-3world-run.log
+          if-no-files-found: ignore
+          retention-days: 7
