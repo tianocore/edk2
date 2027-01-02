@@ -20,7 +20,7 @@
   PLATFORM_VERSION               = 1.0
   DSC_SPECIFICATION              = 0x00010011
   OUTPUT_DIRECTORY               = Build/StandaloneMm
-  SUPPORTED_ARCHITECTURES        = AARCH64|X64
+  SUPPORTED_ARCHITECTURES        = AARCH64|X64|RISCV64
   BUILD_TARGETS                  = DEBUG|RELEASE
   SKUID_IDENTIFIER               = DEFAULT
 
@@ -89,6 +89,11 @@
 [LibraryClasses.AARCH64.MM_CORE_STANDALONE]
   ArmFfaLib|MdeModulePkg/Library/ArmFfaLib/ArmFfaStandaloneMmCoreLib.inf
 
+[LibraryClasses.RISCV64.MM_CORE_STANDALONE]
+  StandaloneMmCoreEntryPoint|StandaloneMmPkg/Library/RiscVStandaloneMmCoreEntryPoint/RiscVStandaloneMmCoreEntryPoint.inf
+  MmRiscvMpxyLib|MdePkg/Library/MmRiscvMpxyLib/MmRiscvMpxyLib.inf
+  RiscVSbiLib|MdePkg/Library/BaseRiscVSbiLib/BaseRiscVSbiLib.inf
+
 [LibraryClasses.common.MM_STANDALONE]
   MemoryAllocationLib|StandaloneMmPkg/Library/StandaloneMmMemoryAllocationLib/StandaloneMmMemoryAllocationLib.inf
 
@@ -151,6 +156,10 @@
 
 [Components.AARCH64]
   StandaloneMmPkg/Library/StandaloneMmPeCoffExtraActionLib/StandaloneMmPeCoffExtraActionLib.inf
+
+[Components.RISCV64]
+  StandaloneMmPkg/Drivers/RiscVStandaloneMmCpu/RiscVStandaloneMmCpu.inf
+  StandaloneMmPkg/Library/RiscVStandaloneMmCoreEntryPoint/RiscVStandaloneMmCoreEntryPoint.inf
 
 [Components.X64]
   StandaloneMmPkg/Drivers/StandaloneMmIplPei/StandaloneMmIplPei.inf
