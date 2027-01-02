@@ -1976,6 +1976,7 @@ class ModuleAutoGen(AutoGen):
             HashFile = GlobalData.gModuleHashFile[(self.MetaFile.Path, self.Arch)]
         else:
             EdkLogger.quiet("[cache error]:No ModuleHashFile for module: %s[%s]" % (self.MetaFile.Path, self.Arch))
+            return
         if path.exists(LongFilePath(HashFile)):
             FileList.append(HashFile)
             m.update(HashFile.encode('utf-8'))
