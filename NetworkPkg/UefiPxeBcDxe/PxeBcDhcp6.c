@@ -185,7 +185,7 @@ PxeBcCacheDhcp6Packet (
   IN EFI_DHCP6_PACKET  *Src
   )
 {
-  if (Dst->Size < Src->Length) {
+  if (Dst->Size < OFFSET_OF (EFI_DHCP6_PACKET, Dhcp6) + Src->Length) {
     return EFI_BUFFER_TOO_SMALL;
   }
 

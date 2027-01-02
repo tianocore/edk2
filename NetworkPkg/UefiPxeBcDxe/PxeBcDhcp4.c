@@ -417,7 +417,7 @@ PxeBcCacheDhcp4Packet (
   IN EFI_DHCP4_PACKET  *Src
   )
 {
-  if (Dst->Size < Src->Length) {
+  if (Dst->Size < OFFSET_OF (EFI_DHCP4_PACKET, Dhcp4) + Src->Length) {
     return EFI_BUFFER_TOO_SMALL;
   }
 
