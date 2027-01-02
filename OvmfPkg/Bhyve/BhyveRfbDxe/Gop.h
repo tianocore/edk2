@@ -72,6 +72,7 @@ typedef struct {
 
   EFI_HANDLE                      Handle;
   EFI_PCI_IO_PROTOCOL             *PciIo;
+  UINT64                          OriginalPciAttributes;
   EFI_GRAPHICS_OUTPUT_PROTOCOL    GraphicsOutput;
   EFI_DEVICE_PATH_PROTOCOL        *GopDevicePath;
 
