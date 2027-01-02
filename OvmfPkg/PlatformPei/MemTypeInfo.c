@@ -20,7 +20,13 @@
 #define MEMORY_TYPE_INFO_DEFAULT(Type) \
   { Type, FixedPcdGet32 (PcdMemoryType ## Type) }
 
-STATIC EFI_MEMORY_TYPE_INFORMATION  mMemoryTypeInformation[] = {
+//
+// Read-only: the PEIMs of PEIFV run in place from RAM, and Tcg2Pei measures
+// PEIFV into PCR 0 after this PEIM ran. Refreshing the defaults in place from
+// the MemoryTypeInformation UEFI variable, which grows with the guest's
+// configuration (its CPU count, for example), would make PCR 0 depend on it.
+//
+STATIC CONST EFI_MEMORY_TYPE_INFORMATION  mDefaultMemoryTypeInformation[] = {
   MEMORY_TYPE_INFO_DEFAULT (EfiACPIMemoryNVS),
   MEMORY_TYPE_INFO_DEFAULT (EfiACPIReclaimMemory),
   MEMORY_TYPE_INFO_DEFAULT (EfiReservedMemoryType),
@@ -29,42 +35,33 @@ STATIC EFI_MEMORY_TYPE_INFORMATION  mMemoryTypeInformation[] = {
   { EfiMaxMemoryType,                               0}
 };
 
-STATIC
-VOID
-BuildMemTypeInfoHob (
-  VOID
-  )
-{
-  BuildGuidDataHob (
-    &gEfiMemoryTypeInformationGuid,
-    mMemoryTypeInformation,
-    sizeof mMemoryTypeInformation
-    );
-}
-
 /**
-  Refresh the mMemoryTypeInformation array (which we'll turn into the
-  MemoryTypeInformation HOB) from the MemoryTypeInformation UEFI variable.
+  Refresh the MemoryTypeInformation HOB from the MemoryTypeInformation UEFI
+  variable.
 
   Normally, the DXE IPL PEIM builds the HOB from the UEFI variable. But it does
   so *transparently*. Instead, we consider the UEFI variable as a list of
   hints, for updating our HOB defaults:
 
-  - Record types not covered in mMemoryTypeInformation are ignored. In
+  - Record types not covered in mDefaultMemoryTypeInformation are ignored. In
     particular, this hides record types from the UEFI variable that may lead to
     reboots without benefiting SMM security, such as EfiBootServicesData.
 
-  - Records that would lower the defaults in mMemoryTypeInformation are also
-    ignored.
+  - Records that would lower the defaults in mDefaultMemoryTypeInformation
+    are also ignored.
 
-  @param[in] ReadOnlyVariable2  The EFI_PEI_READ_ONLY_VARIABLE2_PPI used for
-                                retrieving the MemoryTypeInformation UEFI
-                                variable.
+  @param[in] ReadOnlyVariable2          The EFI_PEI_READ_ONLY_VARIABLE2_PPI
+                                        used for retrieving the
+                                        MemoryTypeInformation UEFI variable.
+  @param[in,out] MemoryTypeInformation  The memory type information in the
+                                        HOB, built from
+                                        mDefaultMemoryTypeInformation.
 **/
 STATIC
 VOID
 RefreshMemTypeInfo (
-  IN EFI_PEI_READ_ONLY_VARIABLE2_PPI  *ReadOnlyVariable2
+  IN     EFI_PEI_READ_ONLY_VARIABLE2_PPI  *ReadOnlyVariable2,
+  IN OUT EFI_MEMORY_TYPE_INFORMATION      *MemoryTypeInformation
   )
 {
   UINTN                        DataSize;
@@ -89,16 +86,16 @@ RefreshMemTypeInfo (
   if (EFI_ERROR (Status)) {
     //
     // If the UEFI variable does not exist (EFI_NOT_FOUND), we can't use it for
-    // udpating mMemoryTypeInformation.
+    // updating the HOB.
     //
     // If the UEFI variable exists but Entries is too small to hold it
     // (EFI_BUFFER_TOO_SMALL), then the variable contents are arguably invalid.
     // That's because Entries has room for every distinct EFI_MEMORY_TYPE,
     // including the terminator record with EfiMaxMemoryType. Thus, we can't
-    // use the UEFI variable for updating mMemoryTypeInformation.
+    // use the UEFI variable for updating the HOB.
     //
     // If the UEFI variable couldn't be read for some other reason, we
-    // similarly can't use it for udpating mMemoryTypeInformation.
+    // similarly can't use it for updating the HOB.
     //
     DEBUG ((DEBUG_ERROR, "%a: GetVariable(): %r\n", __func__, Status));
     return;
@@ -120,19 +117,18 @@ RefreshMemTypeInfo (
   NumEntries = DataSize / sizeof Entries[0];
 
   //
-  // For each record in mMemoryTypeInformation, except the terminator record,
-  // look up the first match (if any) in the UEFI variable, based on the memory
-  // type.
+  // For each record in the HOB, except the terminator record, look up the
+  // first match (if any) in the UEFI variable, based on the memory type.
   //
   for (HobRecordIdx = 0;
-       HobRecordIdx < ARRAY_SIZE (mMemoryTypeInformation) - 1;
+       HobRecordIdx < ARRAY_SIZE (mDefaultMemoryTypeInformation) - 1;
        HobRecordIdx++)
   {
     EFI_MEMORY_TYPE_INFORMATION  *HobRecord;
     UINTN                        Idx;
     EFI_MEMORY_TYPE_INFORMATION  *VariableRecord;
 
-    HobRecord = &mMemoryTypeInformation[HobRecordIdx];
+    HobRecord = &MemoryTypeInformation[HobRecordIdx];
 
     for (Idx = 0; Idx < NumEntries; Idx++) {
       VariableRecord = &Entries[Idx];
@@ -163,6 +159,33 @@ RefreshMemTypeInfo (
 }
 
 /**
+  Build the MemoryTypeInformation HOB from mDefaultMemoryTypeInformation, and
+  refresh it from the MemoryTypeInformation UEFI variable if
+  EFI_PEI_READ_ONLY_VARIABLE2_PPI is available.
+
+  @param[in] ReadOnlyVariable2  The EFI_PEI_READ_ONLY_VARIABLE2_PPI used for
+                                retrieving the MemoryTypeInformation UEFI
+                                variable, or NULL to keep the defaults.
+**/
+STATIC
+VOID
+BuildMemTypeInfoHob (
+  IN EFI_PEI_READ_ONLY_VARIABLE2_PPI  *ReadOnlyVariable2 OPTIONAL
+  )
+{
+  EFI_MEMORY_TYPE_INFORMATION  *MemoryTypeInformation;
+
+  MemoryTypeInformation = BuildGuidDataHob (
+                            &gEfiMemoryTypeInformationGuid,
+                            (VOID *)mDefaultMemoryTypeInformation,
+                            sizeof mDefaultMemoryTypeInformation
+                            );
+  if ((MemoryTypeInformation != NULL) && (ReadOnlyVariable2 != NULL)) {
+    RefreshMemTypeInfo (ReadOnlyVariable2, MemoryTypeInformation);
+  }
+}
+
+/**
   Notification function called when EFI_PEI_READ_ONLY_VARIABLE2_PPI becomes
   available.
 
@@ -187,8 +210,7 @@ OnReadOnlyVariable2Available (
 
   DEBUG ((DEBUG_VERBOSE, "%a\n", __func__));
 
-  RefreshMemTypeInfo (Ppi);
-  BuildMemTypeInfoHob ();
+  BuildMemTypeInfoHob (Ppi);
   GuidHob = GetFirstGuidHob (&gUefiOvmfPkgPlatformInfoGuid);
   CompleteInitialization ((EFI_HOB_PLATFORM_INFO *)GET_GUID_HOB_DATA (GuidHob), (CONST EFI_PEI_SERVICES **)PeiServices);
 
@@ -219,7 +241,7 @@ MemTypeInfoInitialization (
     // EFI_PEI_READ_ONLY_VARIABLE2_PPI will never be available; install
     // the default memory type information HOB right away.
     //
-    BuildMemTypeInfoHob ();
+    BuildMemTypeInfoHob (NULL);
     return EFI_SUCCESS;
   }
 
@@ -234,8 +256,7 @@ MemTypeInfoInitialization (
     //
     // EFI_PEI_READ_ONLY_VARIABLE2_PPI is already available; use it now.
     //
-    RefreshMemTypeInfo (ReadOnlyVariable2);
-    BuildMemTypeInfoHob ();
+    BuildMemTypeInfoHob (ReadOnlyVariable2);
     return EFI_SUCCESS;
   }
 
