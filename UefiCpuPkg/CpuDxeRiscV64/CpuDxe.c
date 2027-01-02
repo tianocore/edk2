@@ -307,7 +307,7 @@ CpuSetMemoryAttributes (
   IN UINT64                 Attributes
   )
 {
-  return RiscVSetMemoryAttributes (BaseAddress, Length, Attributes);
+  return RiscVSetMemoryAttributes (BaseAddress, Length, Attributes, 0);
 }
 
 /**
@@ -380,5 +380,8 @@ InitializeCpu (
                   NULL
                   );
   ASSERT_EFI_ERROR (Status);
+
+  InstallMemoryAttributeProtocol (mCpuHandle);
+
   return Status;
 }
