@@ -8,6 +8,7 @@
 # Copyright (c) 2009 - 2024, Intel Corporation. All rights reserved.<BR>
 # (C) Copyright 2015 Hewlett Packard Enterprise Development LP <BR>
 # Copyright (c) Microsoft Corporation.<BR>
+# Copyright (c) Qualcomm Technologies, Inc. All rights reserved.<BR>
 # SPDX-License-Identifier: BSD-2-Clause-Patent
 #
 ##
@@ -114,6 +115,10 @@
   ##  @libraryclass  Provides measurement interface for PeilessSec.
   #
   PeilessSecMeasureLib|Include/Library/PeilessSecMeasureLib.h
+
+  ##  @libraryclass  Provides interfaces to retrieve pre-DXE events.
+  #
+  PreDxeEventLib|Include/Library/PreDxeEventLib.h
 
 [Guids]
   ## Security package token space guid.
