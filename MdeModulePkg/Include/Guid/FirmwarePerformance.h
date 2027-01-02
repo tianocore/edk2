@@ -113,6 +113,7 @@ typedef struct {
 typedef struct {
   EFI_PHYSICAL_ADDRESS    BootPerformanceTablePointer; ///< Pointer to Boot Performance Table.
   EFI_PHYSICAL_ADDRESS    S3PerformanceTablePointer;   ///< Pointer to S3 Performance Table.
+  EFI_PHYSICAL_ADDRESS    MemoryTop;                   ///< PHIT EfiMemoryTop of the boot that saved the pointers.
 } FIRMWARE_PERFORMANCE_VARIABLE;
 
 #pragma pack()

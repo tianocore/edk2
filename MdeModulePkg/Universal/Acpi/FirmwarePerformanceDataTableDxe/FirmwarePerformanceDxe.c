@@ -228,7 +228,7 @@ FpdtAllocateS3PerformanceTableMemory (
                       &Size,
                       &PerformanceVariable
                       );
-      if (!EFI_ERROR (Status)) {
+      if (!EFI_ERROR (Status) && (PerformanceVariable.MemoryTop == ((EFI_HOB_HANDOFF_INFO_TABLE *)GetHobList ())->EfiMemoryTop)) {
         Status = gBS->AllocatePages (
                         AllocateAddress,
                         EfiReservedMemoryType,
@@ -323,7 +323,7 @@ InstallFirmwarePerformanceDataTable (
                     &Size,
                     &PerformanceVariable
                     );
-    if (!EFI_ERROR (Status)) {
+    if (!EFI_ERROR (Status) && (PerformanceVariable.MemoryTop == ((EFI_HOB_HANDOFF_INFO_TABLE *)GetHobList ())->EfiMemoryTop)) {
       Status = gBS->AllocatePages (
                       AllocateAddress,
                       EfiReservedMemoryType,
@@ -375,6 +375,10 @@ InstallFirmwarePerformanceDataTable (
   // Update S3 Performance Table Pointer in template.
   //
   mFirmwarePerformanceTableTemplate.S3PointerRecord.S3PerformanceTablePointer = (UINT64)(UINTN)mAcpiS3PerformanceTable;
+  //
+  // Save the memory layout so the pointers are not reused after it changes.
+  //
+  PerformanceVariable.MemoryTop = ((EFI_HOB_HANDOFF_INFO_TABLE *)GetHobList ())->EfiMemoryTop;
   //
   // Save Runtime Performance Table pointers to Variable.
   // Don't check SetVariable return status. It doesn't impact FPDT table generation.
