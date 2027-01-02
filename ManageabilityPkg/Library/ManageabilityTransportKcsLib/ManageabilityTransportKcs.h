@@ -31,7 +31,8 @@ typedef struct {
 #define IPMI_KCS_GET_STATE(s)  (s >> 6)
 #define IPMI_KCS_SET_STATE(s)  (s << 6)
 
-#define MCTP_KCS_MTU_IN_POWER_OF_2  8
+#define MCTP_KCS_MTU_IN_POWER_OF_2    8
+#define KCS_MAX_RESIDUAL_DRAIN_BYTES  4096
 
 #define IPMI_KCS_TIMEOUT_1MS  1000
 
