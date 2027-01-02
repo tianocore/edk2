@@ -1,6 +1,7 @@
 /** @file
 
   Copyright (c) 2014 - 2024, Intel Corporation. All rights reserved.<BR>
+  Copyright (c) 2026, Arm Limited. All rights reserved.<BR>
   SPDX-License-Identifier: BSD-2-Clause-Patent
 
 **/
@@ -592,8 +593,12 @@ UfsCreateDMCommandDesc (
   // Fill UTP_TRD associated fields
   // NOTE: Some UFS host controllers request the Query Response UPIU *MUST* be located at a 64-bit aligned boundary.
   //
-  Trd->Int    = UFS_INTERRUPT_COMMAND;
-  Trd->Dd     = DataDirection;
+  Trd->Int = UFS_INTERRUPT_COMMAND;
+  //
+  // Query commands carry their data within the Query Request or Query Response UPIU. No PRDT-based data transfer is
+  // performed, so Data Direction must be set to 00b.
+  //
+  Trd->Dd     = UfsNoData;
   Trd->Ct     = UFS_STORAGE_COMMAND_TYPE;
   Trd->Ocs    = UFS_HC_TRD_OCS_INIT_VALUE;
   Trd->UcdBa  = (UINT32)RShiftU64 ((UINT64)(UINTN)QueryReqUpiu, 7);
