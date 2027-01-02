@@ -16,10 +16,9 @@
 #include <Library/MemEncryptSevLib.h>
 #include <IndustryStandard/IgvmData.h>
 
+#include "PeiDxeMemEncryptSevLibInternal.h"
 #include "SnpPageStateChange.h"
 #include "VirtualMemory.h"
-
-STATIC UINT8  mPscBufferPage[EFI_PAGE_SIZE];
 
 typedef struct {
   UINT64    StartAddress;
@@ -107,8 +106,19 @@ MemEncryptSevSnpPreValidateSystemRam (
   PHYSICAL_ADDRESS         EndAddress;
   SNP_PRE_VALIDATED_RANGE  OverlapRange;
   EFI_STATUS               Status;
+  SEC_SEV_ES_WORK_AREA     *SevEsWorkArea;
 
   if (!MemEncryptSevSnpIsEnabled ()) {
+    return;
+  }
+
+  //
+  // Use the work area buffer for the page state change requests. A global
+  // buffer would live in the PEIFV image, which is measured after this code
+  // has run.
+  //
+  SevEsWorkArea = GetSevEsWorkArea ();
+  if (SevEsWorkArea == NULL) {
     return;
   }
 
@@ -146,8 +156,8 @@ MemEncryptSevSnpPreValidateSystemRam (
           NumPages,
           SevSnpPagePrivate,
           TRUE,
-          mPscBufferPage,
-          sizeof (mPscBufferPage)
+          SevEsWorkArea->WorkBuffer,
+          sizeof (SevEsWorkArea->WorkBuffer)
           );
       }
 
@@ -162,8 +172,8 @@ MemEncryptSevSnpPreValidateSystemRam (
       NumPages,
       SevSnpPagePrivate,
       TRUE,
-      mPscBufferPage,
-      sizeof (mPscBufferPage)
+      SevEsWorkArea->WorkBuffer,
+      sizeof (SevEsWorkArea->WorkBuffer)
       );
     BaseAddress = EndAddress;
   }

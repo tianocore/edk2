@@ -12,6 +12,7 @@
 #include <ConfidentialComputingGuestAttr.h>
 #include <IndustryStandard/Tpm20.h>
 #include <Library/BaseLib.h>
+#include <Register/Amd/Ghcb.h>
 
 //
 // Confidential computing work area header definition. Any change
@@ -65,11 +66,10 @@ typedef struct _SEC_SEV_ES_WORK_AREA {
   UINT8     Flags;
   UINT8     Reserved[7];
 
-  // Used by SEC to generate Page State Change requests. This should be
-  // sized less than an equal to the GHCB shared buffer area to allow a
-  // single call to the hypervisor.
+  // Used by SEC and PEI to generate Page State Change requests. It is sized
+  // to the GHCB shared buffer area to allow a single call to the hypervisor.
   //
-  UINT8     WorkBuffer[1024];
+  UINT8     WorkBuffer[sizeof (((GHCB *) 0)->SharedBuffer)];
 } SEC_SEV_ES_WORK_AREA;
 
 #define SEV_ES_WORK_AREA_FLAG_VC       BIT0
@@ -127,3 +127,12 @@ typedef union {
   SEV_WORK_AREA                              SevWorkArea;
   TDX_WORK_AREA                              TdxWorkArea;
 } OVMF_WORK_AREA;
+
+//
+// The work area is a single page, see PcdOvmfWorkAreaSize in
+// OvmfPkg/Include/Fdf/MemFd.fdf.inc.
+//
+STATIC_ASSERT (
+  sizeof (OVMF_WORK_AREA) <= SIZE_4KB,
+  "OVMF_WORK_AREA exceeds the work area page"
+  );
