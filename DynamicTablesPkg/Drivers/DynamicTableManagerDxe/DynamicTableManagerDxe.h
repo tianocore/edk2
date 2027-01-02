@@ -32,6 +32,28 @@ extern EFI_EVENT  mAcpiEvent;
 extern EFI_EVENT  mSmbiosEvent;
 
 ///
+/// State of the overall SMBIOS processing attempt.
+///
+typedef enum {
+  SmbiosNotRequested,  ///< The Configuration Manager did not provide a table list.
+  SmbiosPending,       ///< SMBIOS tables were requested and processing has yet to finish.
+  SmbiosSucceeded,     ///< SMBIOS processing completed successfully.
+  SmbiosFailed         ///< SMBIOS processing ended with an error.
+} SMBIOS_PROCESSING_STATE;
+
+extern SMBIOS_PROCESSING_STATE  mSmbiosState;
+
+/** Get the SMBIOS processing state before registering protocol notifications.
+
+  @return The initial state determined from the Configuration Manager.
+
+**/
+SMBIOS_PROCESSING_STATE
+GetInitialSmbiosState (
+  VOID
+  );
+
+///
 /// Private data structure to verify the presence of mandatory
 /// or optional ACPI tables.
 ///

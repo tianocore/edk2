@@ -28,8 +28,9 @@
 STATIC VOID  *mAcpiTableProtocolRegistration;
 STATIC VOID  *mSmbiosProtocolRegistration;
 
-EFI_EVENT  mAcpiEvent;
-EFI_EVENT  mSmbiosEvent;
+EFI_EVENT                mAcpiEvent;
+EFI_EVENT                mSmbiosEvent;
+SMBIOS_PROCESSING_STATE  mSmbiosState;
 
 /** Register ACPI table protocol notification handler.
 
@@ -154,6 +155,8 @@ DynamicTableManagerDxeInitialize (
   )
 {
   EFI_STATUS  Status;
+
+  mSmbiosState = GetInitialSmbiosState ();
 
   Status = RegisterAcpiTableHandler ();
   if (EFI_ERROR (Status)) {

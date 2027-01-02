@@ -1198,9 +1198,11 @@ STATIC CONST CM_OBJ_PARSER  CmArchCommonMemoryLatBwInfo[] = {
 /** A parser for EArchCommonObjMemoryCacheInfo.
 */
 STATIC CONST CM_OBJ_PARSER  CmArchCommonMemoryCacheInfo[] = {
-  { "MemoryProximityDomain", sizeof (CM_OBJECT_TOKEN), "0x%p",  NULL },
-  { "MemorySideCacheSize",   8,                        "0x%lx", NULL },
-  { "CacheAttributes",       4,                        "0x%x",  NULL,},
+  { "MemoryProximityDomain",      sizeof (CM_OBJECT_TOKEN), "0x%p",  NULL },
+  { "MemorySideCacheSize",        8,                        "0x%lx", NULL },
+  { "CacheAttributes",            4,                        "0x%x",  NULL },
+  { "AddressMode",                sizeof (UINT16),          "0x%x",  NULL },
+  { "MemoryDeviceInfoTokenArray", sizeof (CM_OBJECT_TOKEN), "0x%p",  NULL },
 };
 
 /** A parser for EArchCommonObjSpcrInfo.

@@ -27,3 +27,7 @@
 [LibraryClasses]
   BaseLib
   CmObjHelperLib
+  UefiBootServicesTableLib
+
+[Protocols]
+  gEdkiiDynamicTableFactoryProtocolGuid  ## SOMETIMES_CONSUMES

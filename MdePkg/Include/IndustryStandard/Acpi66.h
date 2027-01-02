@@ -2531,6 +2531,17 @@ typedef struct {
 } EFI_ACPI_6_6_HMAT_STRUCTURE_MEMORY_SIDE_CACHE_INFO_CACHE_ATTRIBUTES;
 
 ///
+/// Memory Side Cache Information Structure associativity and write policy values.
+///
+#define EFI_ACPI_6_6_HMAT_CACHE_ASSOCIATIVITY_NONE              0
+#define EFI_ACPI_6_6_HMAT_CACHE_ASSOCIATIVITY_DIRECT_MAPPED     1
+#define EFI_ACPI_6_6_HMAT_CACHE_ASSOCIATIVITY_COMPLEX_INDEXING  2
+
+#define EFI_ACPI_6_6_HMAT_CACHE_WRITE_POLICY_NONE           0
+#define EFI_ACPI_6_6_HMAT_CACHE_WRITE_POLICY_WRITE_BACK     1
+#define EFI_ACPI_6_6_HMAT_CACHE_WRITE_POLICY_WRITE_THROUGH  2
+
+///
 /// Memory Side Cache Information Structure
 ///
 typedef struct {

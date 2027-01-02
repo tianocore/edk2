@@ -8,10 +8,12 @@
 **/
 
 #include <Library/AcpiLib.h>
+#include <Library/BaseLib.h>
 #include <Library/DebugLib.h>
 #include <Library/MemoryAllocationLib.h>
 #include <Protocol/AcpiTable.h>
 #include <Library/BaseMemoryLib.h>
+#include <Library/UefiBootServicesTableLib.h>
 
 // Module specific include files.
 #include <AcpiTableGenerator.h>
@@ -20,6 +22,7 @@
 #include <Library/CmObjHelperLib.h>
 #include <Library/TableHelperLib.h>
 #include <Protocol/ConfigurationManagerProtocol.h>
+#include <Protocol/DynamicTableFactoryProtocol.h>
 
 /** Standard HMAT Generator
 
@@ -30,6 +33,7 @@ Requirements:
   - EArchCommonObjMemoryProximityDomainAttrInfo
   - EArchCommonObjProximityDomainInfo
   - EArchCommonObjProximityDomainRelationInfo
+  - EArchCommonObjMemoryCacheInfo
 
 */
 
@@ -60,6 +64,125 @@ GET_OBJECT_LIST (
   EArchCommonObjMemoryLatBwInfo,
   CM_ARCH_COMMON_MEMORY_LAT_BW_INFO
   );
+
+/** Retrieve the memory side cache information. */
+GET_OBJECT_LIST (
+  EObjNameSpaceArchCommon,
+  EArchCommonObjMemoryCacheInfo,
+  CM_ARCH_COMMON_MEMORY_CACHE_INFO
+  );
+
+/** Retrieve the SMBIOS Type 17 references for a memory side cache. */
+GET_OBJECT_LIST (
+  EObjNameSpaceArchCommon,
+  EArchCommonObjCmRef,
+  CM_ARCH_COMMON_OBJ_REF
+  );
+
+/** Get the SMBIOS Type 17 references for a cache.
+
+  @param [in]  CfgMgrProtocol     Configuration Manager protocol.
+  @param [in]  MemoryDeviceToken  Token of the reference array, or CM_NULL_TOKEN.
+  @param [in]  CacheIndex         Index of the cache, used in diagnostics.
+  @param [out] MemoryDeviceRefs   Array of references to Type 17 CM objects.
+  @param [out] MemoryDeviceCount  Number of Type 17 references.
+
+  @retval EFI_SUCCESS            The references were retrieved.
+  @retval EFI_INVALID_PARAMETER  The list exceeds the HMAT handle count field.
+  @return                        An error returned when retrieving the references.
+**/
+STATIC
+EFI_STATUS
+GetMemSideCacheDeviceRefs (
+  IN  CONST EDKII_CONFIGURATION_MANAGER_PROTOCOL  *CfgMgrProtocol,
+  IN        CM_OBJECT_TOKEN                       MemoryDeviceToken,
+  IN        UINT32                                CacheIndex,
+  OUT       CM_ARCH_COMMON_OBJ_REF                **MemoryDeviceRefs,
+  OUT       UINT32                                *MemoryDeviceCount
+  )
+{
+  EFI_STATUS  Status;
+
+  if (MemoryDeviceToken == CM_NULL_TOKEN) {
+    *MemoryDeviceRefs  = NULL;
+    *MemoryDeviceCount = 0;
+    return EFI_SUCCESS;
+  }
+
+  Status = GetEArchCommonObjCmRef (
+             CfgMgrProtocol,
+             MemoryDeviceToken,
+             MemoryDeviceRefs,
+             MemoryDeviceCount
+             );
+  if (EFI_ERROR (Status)) {
+    DEBUG ((
+      DEBUG_ERROR,
+      "ERROR: HMAT: Failed to get SMBIOS Type 17 references for cache %u. Status = %r\n",
+      CacheIndex,
+      Status
+      ));
+    return Status;
+  }
+
+  if (*MemoryDeviceCount > MAX_UINT16) {
+    DEBUG ((
+      DEBUG_ERROR,
+      "ERROR: HMAT: Cache %u has %u SMBIOS Type 17 references. Maximum is %u.\n",
+      CacheIndex,
+      *MemoryDeviceCount,
+      MAX_UINT16
+      ));
+    return EFI_INVALID_PARAMETER;
+  }
+
+  return EFI_SUCCESS;
+}
+
+/** Compute the total size of the HMAT Memory Side Cache Information structures.
+
+  @param [in]  CfgMgrProtocol     Configuration Manager protocol.
+  @param [in]  MemCacheInfo       Array of memory side cache information.
+  @param [in]  MemCacheInfoCount  Number of memory side caches.
+  @param [out] MemCacheSize       Total record size in bytes, including SMBIOS handles.
+
+  @retval EFI_SUCCESS            The total size was calculated.
+  @retval EFI_INVALID_PARAMETER  A memory device list has too many entries.
+  @return                        An error returned when retrieving a device list.
+**/
+STATIC
+EFI_STATUS
+GetMemSideCacheSize (
+  IN  CONST EDKII_CONFIGURATION_MANAGER_PROTOCOL  *CfgMgrProtocol,
+  IN  CONST CM_ARCH_COMMON_MEMORY_CACHE_INFO      *MemCacheInfo,
+  IN        UINT32                                MemCacheInfoCount,
+  OUT       UINT64                                *MemCacheSize
+  )
+{
+  EFI_STATUS              Status;
+  CM_ARCH_COMMON_OBJ_REF  *MemoryDeviceRefs;
+  UINT32                  MemoryDeviceCount;
+  UINT32                  Index;
+
+  *MemCacheSize = 0;
+  for (Index = 0; Index < MemCacheInfoCount; Index++) {
+    Status = GetMemSideCacheDeviceRefs (
+               CfgMgrProtocol,
+               MemCacheInfo[Index].MemoryDeviceInfoTokenArray,
+               Index,
+               &MemoryDeviceRefs,
+               &MemoryDeviceCount
+               );
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+
+    *MemCacheSize += sizeof (EFI_ACPI_6_6_HMAT_STRUCTURE_MEMORY_SIDE_CACHE_INFO) +
+                     (sizeof (UINT16) * MemoryDeviceCount);
+  }
+
+  return EFI_SUCCESS;
+}
 
 /** Find an index of the specified domain ID in an array.
 
@@ -315,6 +438,187 @@ AddMemLatBwInfo (
   return EFI_SUCCESS;
 }
 
+/** Append the HMAT Memory Side Cache Information structures.
+
+  @param [in]  CfgMgrProtocol     Configuration Manager protocol.
+  @param [in]  MemCacheInfo       Array of memory side cache information.
+  @param [in]  MemCacheInfoCount  Number of memory side caches.
+  @param [out] CacheRecords       Buffer for the Type 2 records.
+  @param [out] RecordsLength      Total length of the generated Type 2 records.
+
+  @retval EFI_SUCCESS            The Type 2 records were built.
+  @retval EFI_INVALID_PARAMETER  A cache or Type 17 reference is invalid.
+  @retval EFI_NOT_FOUND          A required proximity domain, protocol, or handle is missing.
+  @return                        Other errors from Configuration Manager or boot services.
+**/
+STATIC
+EFI_STATUS
+AddMemSideCacheInfo (
+  IN  CONST EDKII_CONFIGURATION_MANAGER_PROTOCOL  *CfgMgrProtocol,
+  IN  CONST CM_ARCH_COMMON_MEMORY_CACHE_INFO      *MemCacheInfo,
+  IN        UINT32                                MemCacheInfoCount,
+  OUT       UINT8                                 *CacheRecords,
+  OUT       UINTN                                 *RecordsLength
+  )
+{
+  EFI_STATUS                                          Status;
+  EDKII_DYNAMIC_TABLE_FACTORY_PROTOCOL                *TableFactoryProtocol;
+  EFI_ACPI_6_6_HMAT_STRUCTURE_MEMORY_SIDE_CACHE_INFO  *CacheRecord;
+  CM_ARCH_COMMON_OBJ_REF                              *MemoryDeviceRefs;
+  UINT32                                              MemoryDeviceCount;
+  UINT32                                              DomainId;
+  UINT32                                              Index;
+  UINT32                                              DeviceIndex;
+  UINTN                                               RecordSize;
+  UINT16                                              *Handles;
+  SMBIOS_HANDLE                                       Handle;
+
+  *RecordsLength       = 0;
+  TableFactoryProtocol = NULL;
+  for (Index = 0; Index < MemCacheInfoCount; Index++) {
+    if (MemCacheInfo[Index].AddressMode > EFI_ACPI_6_6_HMAT_EXTENDED_LINEAR_ADDRESS_MODE) {
+      DEBUG ((
+        DEBUG_ERROR,
+        "ERROR: HMAT: Cache %u uses reserved address mode %u.\n",
+        Index,
+        MemCacheInfo[Index].AddressMode
+        ));
+      return EFI_INVALID_PARAMETER;
+    }
+
+    if (MemCacheInfo[Index].MemoryProximityDomain == CM_NULL_TOKEN) {
+      DEBUG ((
+        DEBUG_ERROR,
+        "ERROR: HMAT: Cache %u has no memory proximity domain token.\n",
+        Index
+        ));
+      return EFI_INVALID_PARAMETER;
+    }
+
+    Status = GetProximityDomainId (
+               CfgMgrProtocol,
+               0,
+               MemCacheInfo[Index].MemoryProximityDomain,
+               &DomainId
+               );
+    if (EFI_ERROR (Status)) {
+      DEBUG ((
+        DEBUG_ERROR,
+        "ERROR: HMAT: Failed to resolve the memory proximity domain for cache %u. Status = %r\n",
+        Index,
+        Status
+        ));
+      return Status;
+    }
+
+    Status = GetMemSideCacheDeviceRefs (
+               CfgMgrProtocol,
+               MemCacheInfo[Index].MemoryDeviceInfoTokenArray,
+               Index,
+               &MemoryDeviceRefs,
+               &MemoryDeviceCount
+               );
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+
+    RecordSize = sizeof (*CacheRecord) + (sizeof (UINT16) * MemoryDeviceCount);
+
+    CacheRecord = (EFI_ACPI_6_6_HMAT_STRUCTURE_MEMORY_SIDE_CACHE_INFO *)CacheRecords;
+
+    CacheRecord->Type                  = EFI_ACPI_6_6_HMAT_TYPE_MEMORY_SIDE_CACHE_INFO;
+    CacheRecord->Length                = (UINT32)RecordSize;
+    CacheRecord->MemoryProximityDomain = DomainId;
+    CacheRecord->MemorySideCacheSize   = MemCacheInfo[Index].MemorySideCacheSize;
+    CacheRecord->AddressMode           = MemCacheInfo[Index].AddressMode;
+    CacheRecord->NumberOfSmbiosHandles = (UINT16)MemoryDeviceCount;
+    CopyMem (
+      &CacheRecord->CacheAttributes,
+      &MemCacheInfo[Index].CacheAttributes,
+      sizeof (CacheRecord->CacheAttributes)
+      );
+
+    if ((CacheRecord->CacheAttributes.TotalCacheLevels == 0) ||
+        (CacheRecord->CacheAttributes.TotalCacheLevels > EFI_ACPI_6_5_HMAT_MEMORY_HIERARCHY_L3_CACHE) ||
+        (CacheRecord->CacheAttributes.CacheLevel < EFI_ACPI_6_6_HMAT_MEMORY_HIERARCHY_L1_CACHE) ||
+        (CacheRecord->CacheAttributes.CacheLevel > CacheRecord->CacheAttributes.TotalCacheLevels) ||
+        (CacheRecord->CacheAttributes.CacheAssociativity >
+         EFI_ACPI_6_6_HMAT_CACHE_ASSOCIATIVITY_COMPLEX_INDEXING) ||
+        (CacheRecord->CacheAttributes.WritePolicy > EFI_ACPI_6_6_HMAT_CACHE_WRITE_POLICY_WRITE_THROUGH))
+    {
+      DEBUG ((
+        DEBUG_ERROR,
+        "ERROR: HMAT: Cache %u has invalid cache attributes 0x%x.\n",
+        Index,
+        MemCacheInfo[Index].CacheAttributes
+        ));
+      return EFI_INVALID_PARAMETER;
+    }
+
+    if ((CacheRecord->AddressMode == EFI_ACPI_6_6_HMAT_EXTENDED_LINEAR_ADDRESS_MODE) &&
+        (CacheRecord->CacheAttributes.CacheAssociativity !=
+         EFI_ACPI_6_6_HMAT_CACHE_ASSOCIATIVITY_DIRECT_MAPPED))
+    {
+      DEBUG ((
+        DEBUG_ERROR,
+        "ERROR: HMAT: Extended-linear addressing requires cache %u to be direct-mapped.\n",
+        Index
+        ));
+      return EFI_INVALID_PARAMETER;
+    }
+
+    if ((MemoryDeviceCount != 0) && (TableFactoryProtocol == NULL)) {
+      Status = gBS->LocateProtocol (
+                      &gEdkiiDynamicTableFactoryProtocolGuid,
+                      NULL,
+                      (VOID **)&TableFactoryProtocol
+                      );
+      if (EFI_ERROR (Status)) {
+        DEBUG ((
+          DEBUG_ERROR,
+          "ERROR: HMAT: Failed to locate the Dynamic Table Factory. Status = %r\n",
+          Status
+          ));
+        return Status;
+      }
+    }
+
+    Handles = (UINT16 *)(CacheRecord + 1);
+    for (DeviceIndex = 0; DeviceIndex < MemoryDeviceCount; DeviceIndex++) {
+      if (MemoryDeviceRefs[DeviceIndex].ReferenceToken == CM_NULL_TOKEN) {
+        DEBUG ((
+          DEBUG_ERROR,
+          "ERROR: HMAT: Cache %u has a null SMBIOS Type 17 reference at index %u.\n",
+          Index,
+          DeviceIndex
+          ));
+        return EFI_INVALID_PARAMETER;
+      }
+
+      Handle = TableFactoryProtocol->GetSmbiosHandleEx (
+                                       CREATE_STD_SMBIOS_TABLE_GEN_ID (EStdSmbiosTableIdType17),
+                                       MemoryDeviceRefs[DeviceIndex].ReferenceToken
+                                       );
+      if (Handle == SMBIOS_HANDLE_INVALID) {
+        DEBUG ((
+          DEBUG_ERROR,
+          "ERROR: HMAT: Failed to resolve SMBIOS Type 17 reference %u for cache %u.\n",
+          DeviceIndex,
+          Index
+          ));
+        return EFI_NOT_FOUND;
+      }
+
+      WriteUnaligned16 (&Handles[DeviceIndex], Handle);
+    }
+
+    CacheRecords   += RecordSize;
+    *RecordsLength += RecordSize;
+  }
+
+  return EFI_SUCCESS;
+}
+
 /** Add the MemProxDomainAttr Information record to the HMAT Table.
 
   @param [in]  CfgMgrProtocol                   Pointer to the Configuration Manager Protocol Interface.
@@ -477,6 +781,10 @@ BuildHmatTable (
   UINT32                                                    Index;
   UINT64                                                    MaxLatBwSize;
   UINTN                                                     LatBwEntrySize;
+  CM_ARCH_COMMON_MEMORY_CACHE_INFO                          *MemCacheInfo;
+  UINT32                                                    MemCacheInfoCount;
+  UINT64                                                    MemCacheSize;
+  UINTN                                                     MemCacheRecordsLength;
   EFI_ACPI_6_4_HETEROGENEOUS_MEMORY_ATTRIBUTE_TABLE_HEADER  *Hmat;
   VOID                                                      *FinalTable;
 
@@ -554,6 +862,21 @@ BuildHmatTable (
     goto error_handler;
   }
 
+  Status = GetEArchCommonObjMemoryCacheInfo (
+             CfgMgrProtocol,
+             CM_NULL_TOKEN,
+             &MemCacheInfo,
+             &MemCacheInfoCount
+             );
+  if (EFI_ERROR (Status) && (Status != EFI_NOT_FOUND)) {
+    DEBUG ((
+      DEBUG_ERROR,
+      "ERROR: HMAT: Failed to get memory side cache information. Status = %r\n",
+      Status
+      ));
+    goto error_handler;
+  }
+
   TableSize = sizeof (EFI_ACPI_6_4_HETEROGENEOUS_MEMORY_ATTRIBUTE_TABLE_HEADER);
 
   MemProximityDomainAttrOffset = TableSize;
@@ -566,6 +889,13 @@ BuildHmatTable (
   // domains act as initiators and targets. Go for max case, adjust size later.
   MaxLatBwSize = GetSslbiTableSize (ProximityDomainInfoCount, ProximityDomainInfoCount);
   TableSize   += MemLatBwCount * MaxLatBwSize;
+
+  Status = GetMemSideCacheSize (CfgMgrProtocol, MemCacheInfo, MemCacheInfoCount, &MemCacheSize);
+  if (EFI_ERROR (Status)) {
+    goto error_handler;
+  }
+
+  TableSize += (UINTN)MemCacheSize;
 
   if (TableSize > MAX_UINT32) {
     return EFI_INVALID_PARAMETER;
@@ -646,9 +976,20 @@ BuildHmatTable (
     MemLatBwOffset += LatBwEntrySize;
   }
 
+  Status = AddMemSideCacheInfo (
+             CfgMgrProtocol,
+             MemCacheInfo,
+             MemCacheInfoCount,
+             (UINT8 *)Hmat + MemLatBwOffset,
+             &MemCacheRecordsLength
+             );
+  if (EFI_ERROR (Status)) {
+    goto error_handler;
+  }
+
   // Update header with the actual length of the generated table
   // and re-allocate it to an actual size
-  Hmat->Header.Length = (UINT32)MemLatBwOffset;
+  Hmat->Header.Length = (UINT32)(MemLatBwOffset + MemCacheRecordsLength);
   FinalTable          = AllocateCopyPool (Hmat->Header.Length, *Table);
   if (FinalTable == NULL) {
     Status = EFI_OUT_OF_RESOURCES;
@@ -692,7 +1033,7 @@ ACPI_TABLE_GENERATOR  HmatGenerator = {
   // ACPI Table Signature
   EFI_ACPI_6_4_HETEROGENEOUS_MEMORY_ATTRIBUTE_TABLE_SIGNATURE,
   // ACPI Table Revision supported by this Generator
-  EFI_ACPI_6_4_HETEROGENEOUS_MEMORY_ATTRIBUTE_TABLE_REVISION,
+  EFI_ACPI_6_6_HETEROGENEOUS_MEMORY_ATTRIBUTE_TABLE_REVISION,
   // Minimum supported ACPI Table Revision
   EFI_ACPI_6_4_HETEROGENEOUS_MEMORY_ATTRIBUTE_TABLE_REVISION,
   // Creator ID

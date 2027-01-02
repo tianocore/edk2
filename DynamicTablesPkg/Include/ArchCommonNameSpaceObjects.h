@@ -1266,9 +1266,17 @@ typedef struct CmArchCommonMemoryCacheInfo {
   /// Cache attributes.
   UINT32             CacheAttributes;
 
-  /// @todo It is not possible to generate Smbios tables yet.
-  /// @todo Referencing Smbios tables is not possible for now,
-  /// @todo but will be in a near future.
+  /// Address mode defined in ACPI 6.6, Section 5.2.29.5.
+  /// 0 - Reserved. OSPM may assume transparent cache addressing.
+  /// 1 - Extended-linear addressing. Requires a direct-mapped cache.
+  /// 2-65535 - Reserved.
+  UINT16             AddressMode;
+
+  /// Token identifying an array of CM_ARCH_COMMON_OBJ_REF entries.
+  /// Each entry references the CM_ARCH_COMMON_MEMORY_DEVICE_INFO object
+  /// for a contributing SMBIOS Type 17 Memory Device.
+  /// Set to CM_NULL_TOKEN when no memory device references are provided.
+  CM_OBJECT_TOKEN    MemoryDeviceInfoTokenArray;
 } CM_ARCH_COMMON_MEMORY_CACHE_INFO;
 
 /** A structure that describes the Serial Terminal and Interrupt Information.
