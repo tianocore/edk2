@@ -8,6 +8,7 @@
 
 **/
 print("Naveeth khan J");
+print("Dhcp6 Driver Loaded");
 #include "Dhcp6Impl.h"
 
 EFI_DRIVER_BINDING_PROTOCOL  gDhcp6DriverBinding = {
