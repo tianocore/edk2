@@ -194,6 +194,10 @@
   #
   ArmCcaRsiLib|Include/Library/ArmCcaRsiLib.h
 
+  ## @libraryclass IoMmu library that can be used for IoMmu Protocol functions.
+  #
+  IoMmuLib|Include/Library/IoMmuLib.h
+
 [Guids]
   ## Include/Guid/ReservedMemoryReportingHob.h
   gEdkiiRmemRecordHobGuid        = { 0x089dcec6, 0x097b, 0x4dbf, { 0x8d, 0xb4, 0x68, 0x23, 0x61, 0xc8, 0x4a, 0x1e }}
