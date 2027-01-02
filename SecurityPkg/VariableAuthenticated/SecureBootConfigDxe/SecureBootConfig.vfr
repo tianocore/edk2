@@ -27,6 +27,9 @@ formset
 
     subtitle text = STRING_TOKEN(STR_NULL);
 
+    //
+    // Display of 'Current Secure Boot State'
+    //
     text
       help   = STRING_TOKEN(STR_SECURE_BOOT_STATE_HELP),
       text   = STRING_TOKEN(STR_SECURE_BOOT_STATE_PROMPT),
@@ -57,7 +60,7 @@ formset
     endoneof;
 
     //
-    // Display of 'Current Secure Boot Mode'
+    // Display of 'Custom Secure Boot Options'
     //
     suppressif questionref(SecureBootMode) == SECURE_BOOT_MODE_STANDARD;
     grayoutif NOT ideqval SECUREBOOT_CONFIGURATION.PhysicalPresent == 1;
@@ -69,11 +72,16 @@ formset
     endif;
     endif;
 
+    //
+    // Display of 'Reset Secure Boot Keys'
+    //
+    grayoutif NOT ideqval SECUREBOOT_CONFIGURATION.PhysicalPresent == 1;
     text
       help   = STRING_TOKEN(STR_SECURE_RESET_TO_DEFAULTS_HELP),
       text   = STRING_TOKEN(STR_SECURE_RESET_TO_DEFAULTS),
       flags  = INTERACTIVE,
       key    = KEY_SECURE_BOOT_RESET_TO_DEFAULT;
+    endif;
 
   endform;
 
