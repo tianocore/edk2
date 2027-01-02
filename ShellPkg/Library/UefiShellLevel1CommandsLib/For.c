@@ -78,10 +78,10 @@ ShellCommandRunEndFor (
     return (SHELL_INVALID_PARAMETER);
   }
 
-  Found = MoveToTag (GetPreviousNode, L"for", L"endfor", NULL, ShellCommandGetCurrentScriptFile (), FALSE, FALSE, FALSE);
+  CurrentScriptFile = ShellCommandGetCurrentScriptFile ();
+  Found             = MoveToTag (GetPreviousNode, L"for", L"endfor", NULL, CurrentScriptFile, FALSE, FALSE, FALSE);
 
-  if (!Found) {
-    CurrentScriptFile = ShellCommandGetCurrentScriptFile ();
+  if (!Found || (CurrentScriptFile == NULL)) {
     ShellPrintHiiDefaultEx (
       STRING_TOKEN (STR_SYNTAX_NO_MATCHING),
       gShellLevel1HiiHandle,
@@ -93,6 +93,11 @@ ShellCommandRunEndFor (
       );
     return (SHELL_NOT_FOUND);
   }
+
+  //
+  // Continue the loop with its next value.
+  //
+  CurrentScriptFile->CurrentCommand->Reset = FALSE;
 
   return (SHELL_SUCCESS);
 }
@@ -334,6 +339,26 @@ ShellCommandRunFor (
   if (CurrentScriptFile == NULL) {
     ASSERT (CurrentScriptFile != NULL);
     return (SHELL_INVALID_PARAMETER);
+  }
+
+  if (CurrentScriptFile->CurrentCommand != NULL) {
+    Info = (SHELL_FOR_INFO *)CurrentScriptFile->CurrentCommand->Data;
+    if (CurrentScriptFile->CurrentCommand->Reset && (Info != NULL)) {
+      //
+      // The script left this loop with 'goto'. Drop the old state to start again.
+      //
+      if (Info->RemoveSubstAlias) {
+        InternalRemoveAliasFromList (Info->ReplacementName, &CurrentScriptFile->SubstList);
+      }
+
+      FreePool (Info);
+      CurrentScriptFile->CurrentCommand->Data = NULL;
+    }
+
+    //
+    // Only 'endfor' clears this, so any other way to get here starts the loop.
+    //
+    CurrentScriptFile->CurrentCommand->Reset = TRUE;
   }
 
   if ((CurrentScriptFile->CurrentCommand != NULL) && (CurrentScriptFile->CurrentCommand->Data == NULL)) {
@@ -636,14 +661,6 @@ ShellCommandRunFor (
 
   if ((CurrentScriptFile != NULL) && (CurrentScriptFile->CurrentCommand != NULL)) {
     Info = (SHELL_FOR_INFO *)CurrentScriptFile->CurrentCommand->Data;
-    if (CurrentScriptFile->CurrentCommand->Reset) {
-      if (Info != NULL) {
-        Info->CurrentValue = (CHAR16 *)Info->Set;
-      }
-
-      FirstPass                                = TRUE;
-      CurrentScriptFile->CurrentCommand->Reset = FALSE;
-    }
   } else {
     ShellStatus = SHELL_UNSUPPORTED;
     Info        = NULL;
