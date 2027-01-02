@@ -99,6 +99,10 @@ NvmeRead (
   UINT32                            BlockSize;
   PEI_NVME_CONTROLLER_PRIVATE_DATA  *Private;
   UINT32                            MaxTransferBlocks;
+  UINT32                            TransferBlocks;
+  UINT32                            IoAlign;
+  VOID                              *BounceBuffer;
+  UINTN                             BouncePages;
   UINTN                             OrginalBlocks;
 
   Status        = EFI_SUCCESS;
@@ -113,13 +117,39 @@ NvmeRead (
     MaxTransferBlocks = 1024;
   }
 
+  if (MaxTransferBlocks == 0) {
+    return EFI_BAD_BUFFER_SIZE;
+  }
+
+  //
+  // Recovery Block I/O does not expose an IoAlign requirement, so callers such
+  // as FatPei may pass unaligned buffers. Use a page-aligned bounce buffer
+  // when the destination buffer is not aligned for NVMe PRP transfers.
+  //
+  BounceBuffer = NULL;
+  BouncePages  = 0;
+  IoAlign      = MAX (Private->PassThruMode.IoAlign, (UINT32)sizeof (UINT32));
+  if (!IS_ALIGNED (Buffer, IoAlign)) {
+    BouncePages  = EFI_SIZE_TO_PAGES (BlockSize);
+    BounceBuffer = AllocatePages (BouncePages);
+    if (BounceBuffer == NULL) {
+      return EFI_OUT_OF_RESOURCES;
+    }
+
+    MaxTransferBlocks = MIN (
+                          MaxTransferBlocks,
+                          (UINT32)(EFI_PAGES_TO_SIZE (BouncePages) / BlockSize)
+                          );
+  }
+
   while (Blocks > 0) {
-    Status = ReadSectors (
-               NamespaceInfo,
-               Buffer,
-               Lba,
-               Blocks > MaxTransferBlocks ? MaxTransferBlocks : (UINT32)Blocks
-               );
+    TransferBlocks = (UINT32)MIN (Blocks, MaxTransferBlocks);
+    Status         = ReadSectors (
+                       NamespaceInfo,
+                       (BounceBuffer != NULL) ? (UINTN)BounceBuffer : Buffer,
+                       Lba,
+                       TransferBlocks
+                       );
     if (EFI_ERROR (Status)) {
       Retries++;
       MaxTransferBlocks = MaxTransferBlocks >> 1;
@@ -138,13 +168,17 @@ NvmeRead (
       continue;
     }
 
-    if (Blocks > MaxTransferBlocks) {
-      Blocks -= MaxTransferBlocks;
-      Buffer += (MaxTransferBlocks * BlockSize);
-      Lba    += MaxTransferBlocks;
-    } else {
-      Blocks = 0;
+    if (BounceBuffer != NULL) {
+      CopyMem ((VOID *)Buffer, BounceBuffer, (UINTN)TransferBlocks * BlockSize);
     }
+
+    Blocks -= TransferBlocks;
+    Buffer += (UINTN)TransferBlocks * BlockSize;
+    Lba    += TransferBlocks;
+  }
+
+  if (BounceBuffer != NULL) {
+    FreePages (BounceBuffer, BouncePages);
   }
 
   DEBUG ((

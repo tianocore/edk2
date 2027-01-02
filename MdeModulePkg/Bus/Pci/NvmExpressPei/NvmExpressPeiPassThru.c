@@ -484,6 +484,20 @@ NvmePassThruExecute (
           goto Exit;
         }
 
+        //
+        // The offset in the first PRP entry must be DWORD aligned.
+        //
+        if (!IS_ALIGNED (PhyAddr, sizeof (UINT32))) {
+          DEBUG ((
+            DEBUG_ERROR,
+            "%a: Data buffer address (0x%lx) is not DWORD aligned.\n",
+            __func__,
+            (UINT64)PhyAddr
+            ));
+          Status = EFI_INVALID_PARAMETER;
+          goto Exit;
+        }
+
         Sq->Prp[0] = PhyAddr;
       }
 
