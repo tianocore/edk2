@@ -329,7 +329,9 @@ FmpPsaReadyToBootEvent (
 
   Status = FwuAcceptImage (&gEfiCallerIdGuid);
   if (EFI_ERROR (Status)) {
-    DEBUG ((DEBUG_ERROR, "FmpPsaFwuLib: Failed to accept the image: %g\n", &gEfiCallerIdGuid));
+    DEBUG ((DEBUG_ERROR, "FmpPsaFwuLib: Failed to accept the image %g: %r\n", &gEfiCallerIdGuid, Status));
+  } else {
+    gBS->CloseEvent (Event);
   }
 
   /**
