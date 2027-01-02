@@ -157,6 +157,7 @@ GetSupportedHashBitmap (
   TRANSFER_LIST_HEADER             *TransferList;
   VOID                             *EventLog;
   UINTN                            EventLogSize;
+  UINT32                           EventSize;
   TCG_EfiSpecIDEventStruct         *TcgEfiSpecIdEventStruct;
   TCG_EfiSpecIdEventAlgorithmSize  *DigestSize;
   UINTN                            Idx;
@@ -202,12 +203,47 @@ GetSupportedHashBitmap (
     goto Exit;
   }
 
-  UseTlHashBitmap         = TRUE;
+  //
+  // The first event in the log carries the TCG_EfiSpecIDEventStruct. Validate
+  // the event header, the event size and the number of algorithms against the
+  // event log size before parsing the algorithm list.
+  //
+  if (EventLogSize < OFFSET_OF (TCG_PCR_EVENT, Event)) {
+    DEBUG ((DEBUG_ERROR, "%a: TPM event log is too small...\n", __func__));
+    goto Exit;
+  }
+
+  CopyMem (&EventSize, (UINT8 *)EventLog + OFFSET_OF (TCG_PCR_EVENT, EventSize), sizeof (EventSize));
+  if ((EventSize > EventLogSize - OFFSET_OF (TCG_PCR_EVENT, Event)) ||
+      (EventSize < sizeof (TCG_EfiSpecIDEventStruct) + sizeof (NumberOfAlgorithms)))
+  {
+    DEBUG ((DEBUG_ERROR, "%a: Invalid TPM event log Spec ID event size 0x%x...\n", __func__, EventSize));
+    goto Exit;
+  }
+
   TcgEfiSpecIdEventStruct = (TCG_EfiSpecIDEventStruct *)
                             (EventLog + OFFSET_OF (TCG_PCR_EVENT, Event));
+  if (CompareMem (
+        TcgEfiSpecIdEventStruct->signature,
+        TCG_EfiSpecIDEventStruct_SIGNATURE_03,
+        sizeof (TCG_EfiSpecIDEventStruct_SIGNATURE_03)
+        ) != 0)
+  {
+    DEBUG ((DEBUG_ERROR, "%a: TPM event log does not start with a Spec ID event...\n", __func__));
+    goto Exit;
+  }
 
   CopyMem (&NumberOfAlgorithms, TcgEfiSpecIdEventStruct + 1, sizeof (NumberOfAlgorithms));
-  DigestSize = (TCG_EfiSpecIdEventAlgorithmSize *)((UINT8 *)TcgEfiSpecIdEventStruct + sizeof (*TcgEfiSpecIdEventStruct) + sizeof (NumberOfAlgorithms));
+  if ((NumberOfAlgorithms == 0) || (NumberOfAlgorithms > HASH_COUNT) ||
+      (NumberOfAlgorithms > (EventSize - sizeof (TCG_EfiSpecIDEventStruct) - sizeof (NumberOfAlgorithms)) /
+       sizeof (TCG_EfiSpecIdEventAlgorithmSize)))
+  {
+    DEBUG ((DEBUG_ERROR, "%a: Invalid NumberOfAlgorithms %u in TPM event log...\n", __func__, NumberOfAlgorithms));
+    goto Exit;
+  }
+
+  UseTlHashBitmap = TRUE;
+  DigestSize      = (TCG_EfiSpecIdEventAlgorithmSize *)((UINT8 *)TcgEfiSpecIdEventStruct + sizeof (*TcgEfiSpecIdEventStruct) + sizeof (NumberOfAlgorithms));
   DEBUG ((DEBUG_INFO, "%a: Transfer list TPM event log available\n", __func__));
 
   // Update the supported hash bitmap based on the info from the TCG event log
@@ -234,6 +270,38 @@ Exit:
   }
 
   return EFI_SUCCESS;
+}
+
+/**
+  Flush the TPM hash sequence objects stored in a hash context.
+
+  Only the entries in the range [StartIdx, EndIdx) whose hash mask is set in
+  SupportedHashBitmap are flushed, as only those hold a started sequence.
+
+  @param[in] HashCtx              Array of TPM hash sequence handles.
+  @param[in] SupportedHashBitmap  Supported hash bitmap used to start the sequences.
+  @param[in] StartIdx             First index to flush.
+  @param[in] EndIdx               Index after the last one to flush.
+
+**/
+STATIC
+VOID
+FlushHashSequences (
+  IN HASH_HANDLE  *HashCtx,
+  IN UINT32       SupportedHashBitmap,
+  IN UINT32       StartIdx,
+  IN UINT32       EndIdx
+  )
+{
+  UINT32  Idx;
+
+  for (Idx = StartIdx; Idx < EndIdx; Idx++) {
+    if ((GetHashMaskAtIndex (Idx) & SupportedHashBitmap) == 0) {
+      continue;
+    }
+
+    Tpm2FlushContext ((TPMI_DH_CONTEXT)HashCtx[Idx]);
+  }
 }
 
 /**
@@ -281,16 +349,23 @@ HashStart (
 
     AlgoId = GetHashAlgoFromMask (GetHashMaskAtIndex (Idx));
     if (AlgoId == TPM_ALG_ERROR) {
-      return EFI_UNSUPPORTED;
+      Status = EFI_UNSUPPORTED;
+      goto Error;
     }
 
     Status = Tpm2HashSequenceStart (AlgoId, (TPMI_DH_OBJECT *)&HashCtx[Idx]);
     if (EFI_ERROR (Status)) {
-      return Status;
+      goto Error;
     }
   }
 
   *HashHandle = (HASH_HANDLE)HashCtx;
+
+  return Status;
+
+Error:
+  FlushHashSequences (HashCtx, SupportedHashBitmap, 0, Idx);
+  FreePool (HashCtx);
 
   return Status;
 }
@@ -427,6 +502,7 @@ HashCompleteAndExtend (
 
       Status = Tpm2SequenceUpdate ((TPMI_DH_OBJECT)HashCtx[Idx], &HashBuffer);
       if (EFI_ERROR (Status)) {
+        FlushHashSequences (HashCtx, SupportedHashBitmap, Idx, (UINT32)HashInfoSize);
         goto Error;
       }
     }
@@ -437,12 +513,14 @@ HashCompleteAndExtend (
 
     Status = Tpm2SequenceComplete ((TPMI_DH_OBJECT)HashCtx[Idx], &HashBuffer, &Result);
     if (EFI_ERROR (Status)) {
+      FlushHashSequences (HashCtx, SupportedHashBitmap, Idx, (UINT32)HashInfoSize);
       goto Error;
     }
 
     AlgoId = GetHashAlgoFromMask (GetHashMaskAtIndex (Idx));
     if (AlgoId == TPM_ALG_ERROR) {
       Status = EFI_UNSUPPORTED;
+      FlushHashSequences (HashCtx, SupportedHashBitmap, Idx + 1, (UINT32)HashInfoSize);
       goto Error;
     }
 
