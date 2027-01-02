@@ -61,6 +61,7 @@
   SafeIntLib
   PcdLib
   HobLib
+  PerformanceLib
 
 [Protocols]
   gEfiVariableWriteArchProtocolGuid             ## PRODUCES

@@ -5,8 +5,8 @@
 # HiiFont, HiiConfigRouting. To support UEFI HII, this driver is required.
 #
 # Copyright (c) 2007 - 2018, Intel Corporation. All rights reserved.<BR>
-#
-#  SPDX-License-Identifier: BSD-2-Clause-Patent
+# Copyright (c) Microsoft Corporation.<BR>
+# SPDX-License-Identifier: BSD-2-Clause-Patent
 #
 #
 ##
@@ -54,6 +54,7 @@
   PcdLib
   UefiRuntimeServicesTableLib
   PrintLib
+  PerformanceLib
 
 [Protocols]
   gEfiDevicePathProtocolGuid                                            ## SOMETIMES_CONSUMES
@@ -87,6 +88,7 @@
   gEfiHiiImageDecoderNamePngGuid  |gEfiMdeModulePkgTokenSpaceGuid.PcdSupportHiiImageProtocol  ## SOMETIMES_CONSUMES ## GUID
   gEdkiiIfrBitVarstoreGuid                                                                    ## SOMETIMES_CONSUMES ## GUID
   gEfiAuthenticatedVariableGuid                                                               ## CONSUMES ## GUID
+  gEfiEventReadyToBootGuid                                                                    ## CONSUMES ## GUID
 
 [Depex]
   TRUE

@@ -1,7 +1,7 @@
 ## @file
 # Publishes ESRT table from Firmware Management Protocol instances
 #
-# Copyright (c) 2016, Microsoft Corporation
+# Copyright (c) Microsoft Corporation.
 # Copyright (c) 2018, Intel Corporation. All rights reserved.<BR>
 #
 # All rights reserved.
@@ -40,6 +40,7 @@
   UefiBootServicesTableLib
   DebugLib
   PcdLib
+  PerformanceLib
 
 [Protocols]
   gEfiFirmwareManagementProtocolGuid  ## CONSUMES

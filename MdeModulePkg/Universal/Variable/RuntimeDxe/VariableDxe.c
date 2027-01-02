@@ -13,6 +13,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 #include "Variable.h"
 
 #include <Protocol/VariablePolicy.h>
+#include <Library/PerformanceLib.h>
 #include <Library/VariablePolicyLib.h>
 
 EFI_STATUS
@@ -332,6 +333,8 @@ OnReadyToBoot (
 {
   EFI_STATUS  Status;
 
+  PERF_CALLBACK_BEGIN (&gEfiEventReadyToBootGuid);
+
   if (!mEndOfDxe) {
     MorLockInitAtEndOfDxe ();
 
@@ -358,6 +361,7 @@ OnReadyToBoot (
   }
 
   gBS->CloseEvent (Event);
+  PERF_CALLBACK_END (&gEfiEventReadyToBootGuid);
 }
 
 /**

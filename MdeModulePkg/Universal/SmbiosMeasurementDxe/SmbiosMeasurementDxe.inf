@@ -43,6 +43,7 @@
   UefiDriverEntryPoint
   DebugLib
   PcdLib
+  PerformanceLib
   TpmMeasurementLib
 
 [Protocols]
