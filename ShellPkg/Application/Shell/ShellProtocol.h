@@ -228,6 +228,8 @@ EfiShellGetDeviceName (
                                 could not be opened.
   @retval EFI_VOLUME_CORRUPTED  The data structures in the volume were corrupted.
   @retval EFI_DEVICE_ERROR      The device had an error
+  @retval EFI_OUT_OF_RESOURCES  Not enough memory.
+  @retval Others                Error status returned from EFI_SIMPLE_FILE_SYSTEM_PROTOCOL->OpenVolume().
 **/
 EFI_STATUS
 EFIAPI
@@ -251,6 +253,7 @@ EfiShellOpenRootByHandle (
                                 could not be opened.
   @retval EFI_VOLUME_CORRUPTED  The data structures in the volume were corrupted.
   @retval EFI_DEVICE_ERROR      The device had an error
+  @retval EFI_OUT_OF_RESOURCES  Not enough memory.
 **/
 EFI_STATUS
 EFIAPI
@@ -644,23 +647,6 @@ EfiShellOpenFileList (
   IN CHAR16                   *Path,
   IN UINT64                   OpenMode,
   IN OUT EFI_SHELL_FILE_INFO  **FileList
-  );
-
-/**
-  Gets the environment variable.
-
-  This function returns the current value of the specified environment variable.
-
-  @param Name                   A pointer to the environment variable name
-
-  @retval !=NULL                The environment variable's value. The returned
-                                pointer does not need to be freed by the caller.
-  @retval NULL                  The environment variable doesn't exist.
-**/
-CONST CHAR16 *
-EFIAPI
-EfiShellGetEnv (
-  IN CONST CHAR16  *Name
   );
 
 /**
