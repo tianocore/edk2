@@ -79,6 +79,21 @@ typedef struct _USB_DEV_CONTEXT    USB_DEV_CONTEXT;
 //
 #define XHC_TPL  TPL_NOTIFY
 
+//
+// Length of the initial GET_DESCRIPTOR(DEVICE) probe read used to obtain
+// bMaxPacketSize0 before the full device descriptor is read.
+//
+#define USB_DEV_DESC_PROBE_LEN  8
+
+//
+// Maximum packet sizes allowed by the USB 2.0 / USB 3.x specifications.
+//
+#define USB_LOW_SPEED_MAX_PACKET_SIZE           8
+#define USB_FULL_SPEED_CTRL_MAX_PACKET_SIZE_16  16
+#define USB_FULL_SPEED_CTRL_MAX_PACKET_SIZE_32  32
+#define USB_FULL_SPEED_CTRL_MAX_PACKET_SIZE_64  64
+#define USB_SUPER_SPEED_CTRL_MAX_PACKET_SIZE    512
+
 #define CMD_RING_TRB_NUMBER    0x100
 #define TR_RING_TRB_NUMBER     0x100
 #define ERST_NUMBER            0x01

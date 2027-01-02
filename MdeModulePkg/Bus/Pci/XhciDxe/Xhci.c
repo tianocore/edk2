@@ -846,6 +846,156 @@ XhcTransfer (
 }
 
 /**
+  Processes a USB configuration descriptor received during a GET_DESCRIPTOR
+  control transfer and stores it for later use when configuring endpoints.
+
+  The decision between "probe read" and "transfer error" is made on the number
+  of bytes the caller REQUESTED (Request->Length), not on the number of bytes
+  RECEIVED, because a short packet completes successfully on xHCI.
+
+  - Request->Length < TotalLength: probe read used by the upper layer to obtain
+    TotalLength (8, sizeof (EFI_USB_CONFIG_DESCRIPTOR), 255, ...). Ignored.
+  - Request->Length >= TotalLength and at least TotalLength bytes received:
+    the descriptor is stored for the Configure_Endpoint command.
+  - Request->Length >= TotalLength and fewer than TotalLength bytes received:
+    malformed / partially transferred descriptor, reported as an error so
+    that ConfDesc[Index] is never left NULL behind a successful transfer.
+
+  @param  Xhc         The XHCI Instance.
+  @param  SlotId      The slot ID of the device.
+  @param  Data        The descriptor data buffer.
+  @param  DataLength  The number of bytes received.
+  @param  Request     The original USB device request.
+
+  @retval EFI_SUCCESS           The descriptor was stored, or the transfer was
+                                a valid probe read and has been ignored.
+  @retval EFI_DEVICE_ERROR      The descriptor is malformed or was only
+                                partially transferred.
+  @retval EFI_OUT_OF_RESOURCES  Memory allocation failed.
+**/
+STATIC
+EFI_STATUS
+XhcHandleConfigDescriptor (
+  IN USB_XHCI_INSTANCE       *Xhc,
+  IN UINT8                   SlotId,
+  IN VOID                    *Data,
+  IN UINTN                   DataLength,
+  IN EFI_USB_DEVICE_REQUEST  *Request
+  )
+{
+  UINT8                      Index;
+  UINTN                      TotalLength;
+  UINTN                      MinLen;
+  EFI_USB_CONFIG_DESCRIPTOR  *ConfigDesc;
+  EFI_USB_CONFIG_DESCRIPTOR  *NewConfDesc;
+  UINT8                      *NewAltSetting;
+
+  MinLen = OFFSET_OF (EFI_USB_CONFIG_DESCRIPTOR, TotalLength) + sizeof (UINT16);
+
+  //
+  // Need bytes 2..3 before TotalLength can be read.
+  //
+  if ((Data == NULL) || (DataLength < MinLen)) {
+    if (Request->Length < MinLen) {
+      //
+      // Caller asked for fewer than 4 bytes; nothing to cache.
+      //
+      return EFI_SUCCESS;
+    }
+
+    DEBUG ((DEBUG_ERROR, "XHCI: Config descriptor too short: received %u\n", (UINT32)DataLength));
+    return EFI_DEVICE_ERROR;
+  }
+
+  ConfigDesc  = (EFI_USB_CONFIG_DESCRIPTOR *)Data;
+  TotalLength = ConfigDesc->TotalLength;
+
+  //
+  // TotalLength must at least cover the configuration descriptor itself.
+  //
+  if (TotalLength < sizeof (EFI_USB_CONFIG_DESCRIPTOR)) {
+    DEBUG ((DEBUG_ERROR, "XHCI: Invalid config descriptor TotalLength %u\n", (UINT32)TotalLength));
+    return EFI_DEVICE_ERROR;
+  }
+
+  //
+  // Probe read (8 / 9 / 255 / any size smaller than TotalLength): nothing to store.
+  //
+  if (Request->Length < TotalLength) {
+    DEBUG ((
+      DEBUG_INFO,
+      "XHCI: Config descriptor probe: requested %u, TotalLength %u\n",
+      (UINT32)Request->Length,
+      (UINT32)TotalLength
+      ));
+    return EFI_SUCCESS;
+  }
+
+  //
+  // Caller asked for the whole descriptor: must have received at least TotalLength.
+  //
+  if (DataLength < TotalLength) {
+    DEBUG ((
+      DEBUG_ERROR,
+      "XHCI: Short config descriptor: received %u, expected %u\n",
+      (UINT32)DataLength,
+      (UINT32)TotalLength
+      ));
+    return EFI_DEVICE_ERROR;
+  }
+
+  //
+  // Validate the slot's descriptor table and the configuration index.
+  //
+  Index = (UINT8)Request->Value;
+  if ((Xhc->UsbDevContext[SlotId].ConfDesc == NULL) ||
+      (Index >= Xhc->UsbDevContext[SlotId].DevDesc.NumConfigurations))
+  {
+    DEBUG ((DEBUG_ERROR, "XHCI: Config descriptor index %u invalid\n", Index));
+    return EFI_DEVICE_ERROR;
+  }
+
+  //
+  // Allocate first, then swap, so a failure leaves the old state intact.
+  // The alternate-setting array is sized by the UINT8 interface-number range
+  // so that any InterfaceNumber / Request->Index used to index it is in bounds.
+  //
+  NewConfDesc   = AllocateCopyPool (TotalLength, Data);
+  NewAltSetting = AllocateZeroPool (MAX_UINT8 + 1);
+  if ((NewConfDesc == NULL) || (NewAltSetting == NULL)) {
+    if (NewConfDesc != NULL) {
+      FreePool (NewConfDesc);
+    }
+
+    if (NewAltSetting != NULL) {
+      FreePool (NewAltSetting);
+    }
+
+    return EFI_OUT_OF_RESOURCES;
+  }
+
+  //
+  // Free the previous copies instead of leaking them.
+  //
+  if (Xhc->UsbDevContext[SlotId].ConfDesc[Index] != NULL) {
+    FreePool (Xhc->UsbDevContext[SlotId].ConfDesc[Index]);
+  }
+
+  if (Xhc->UsbDevContext[SlotId].ActiveAlternateSetting != NULL) {
+    FreePool (Xhc->UsbDevContext[SlotId].ActiveAlternateSetting);
+  }
+
+  //
+  // Store the configuration descriptor for Configure_Endpoint cmd.
+  // Default to use AlternateSetting 0 for all interfaces.
+  //
+  Xhc->UsbDevContext[SlotId].ConfDesc[Index]        = NewConfDesc;
+  Xhc->UsbDevContext[SlotId].ActiveAlternateSetting = NewAltSetting;
+
+  return EFI_SUCCESS;
+}
+
+/**
   Submits control transfer to a target USB device.
 
   @param  This                  This EFI_USB2_HC_PROTOCOL instance.
@@ -901,6 +1051,8 @@ XhcControlTransfer (
   UINT32                  State;
   EFI_USB_DEVICE_REQUEST  ClearPortRequest;
   UINTN                   Len;
+  BOOLEAN                 Found;
+  UINT8                   ActiveCfg;
 
   //
   // Validate parameters
@@ -928,19 +1080,21 @@ XhcControlTransfer (
     return EFI_INVALID_PARAMETER;
   }
 
-  if ((MaximumPacketLength != 8)  && (MaximumPacketLength != 16) &&
-      (MaximumPacketLength != 32) && (MaximumPacketLength != 64) &&
-      (MaximumPacketLength != 512)
+  if ((MaximumPacketLength != USB_LOW_SPEED_MAX_PACKET_SIZE) &&
+      (MaximumPacketLength != USB_FULL_SPEED_CTRL_MAX_PACKET_SIZE_16) &&
+      (MaximumPacketLength != USB_FULL_SPEED_CTRL_MAX_PACKET_SIZE_32) &&
+      (MaximumPacketLength != USB_FULL_SPEED_CTRL_MAX_PACKET_SIZE_64) &&
+      (MaximumPacketLength != USB_SUPER_SPEED_CTRL_MAX_PACKET_SIZE)
       )
   {
     return EFI_INVALID_PARAMETER;
   }
 
-  if ((DeviceSpeed == EFI_USB_SPEED_LOW) && (MaximumPacketLength != 8)) {
+  if ((DeviceSpeed == EFI_USB_SPEED_LOW) && (MaximumPacketLength != USB_LOW_SPEED_MAX_PACKET_SIZE)) {
     return EFI_INVALID_PARAMETER;
   }
 
-  if ((DeviceSpeed == EFI_USB_SPEED_SUPER) && (MaximumPacketLength != 512)) {
+  if ((DeviceSpeed == EFI_USB_SPEED_SUPER) && (MaximumPacketLength != USB_SUPER_SPEED_CTRL_MAX_PACKET_SIZE)) {
     return EFI_INVALID_PARAMETER;
   }
 
@@ -1037,41 +1191,46 @@ XhcControlTransfer (
        ((Request->RequestType == USB_REQUEST_TYPE (EfiUsbDataIn, USB_REQ_TYPE_CLASS, USB_TARGET_DEVICE)))))
   {
     DescriptorType = (UINT8)(Request->Value >> 8);
-    if ((DescriptorType == USB_DESC_TYPE_DEVICE) && ((*DataLength == sizeof (EFI_USB_DEVICE_DESCRIPTOR)) || ((DeviceSpeed == EFI_USB_SPEED_FULL) && (*DataLength == 8)))) {
-      ASSERT (Data != NULL);
-      //
-      // Store a copy of device scriptor as hub device need this info to configure endpoint.
-      //
-      CopyMem (&Xhc->UsbDevContext[SlotId].DevDesc, Data, *DataLength);
-      if (Xhc->UsbDevContext[SlotId].DevDesc.BcdUSB >= 0x0300) {
+    if (DescriptorType == USB_DESC_TYPE_DEVICE) {
+      if ((*DataLength == sizeof (EFI_USB_DEVICE_DESCRIPTOR)) ||
+          ((DeviceSpeed == EFI_USB_SPEED_FULL) && (*DataLength == USB_DEV_DESC_PROBE_LEN)))
+      {
+        ASSERT (Data != NULL);
         //
-        // If it's a usb3.0 device, then its max packet size is a 2^n.
+        // Store a copy of device scriptor as hub device need this info to configure endpoint.
         //
-        MaxPacket0 = 1 << Xhc->UsbDevContext[SlotId].DevDesc.MaxPacketSize0;
-      } else {
-        MaxPacket0 = Xhc->UsbDevContext[SlotId].DevDesc.MaxPacketSize0;
-      }
+        CopyMem (&Xhc->UsbDevContext[SlotId].DevDesc, Data, *DataLength);
+        if (Xhc->UsbDevContext[SlotId].DevDesc.BcdUSB >= 0x0300) {
+          //
+          // If it's a usb3.0 device, then its max packet size is a 2^n.
+          //
+          MaxPacket0 = 1 << Xhc->UsbDevContext[SlotId].DevDesc.MaxPacketSize0;
+        } else {
+          MaxPacket0 = Xhc->UsbDevContext[SlotId].DevDesc.MaxPacketSize0;
+        }
 
-      Xhc->UsbDevContext[SlotId].ConfDesc = AllocateZeroPool (Xhc->UsbDevContext[SlotId].DevDesc.NumConfigurations * sizeof (EFI_USB_CONFIG_DESCRIPTOR *));
-      if (Xhc->HcCParams.Data.Csz == 0) {
-        Status = XhcEvaluateContext (Xhc, SlotId, MaxPacket0);
-      } else {
-        Status = XhcEvaluateContext64 (Xhc, SlotId, MaxPacket0);
+        Xhc->UsbDevContext[SlotId].ConfDesc = AllocateZeroPool (Xhc->UsbDevContext[SlotId].DevDesc.NumConfigurations * sizeof (EFI_USB_CONFIG_DESCRIPTOR *));
+        if (Xhc->HcCParams.Data.Csz == 0) {
+          Status = XhcEvaluateContext (Xhc, SlotId, MaxPacket0);
+        } else {
+          Status = XhcEvaluateContext64 (Xhc, SlotId, MaxPacket0);
+        }
+      } else if ((Request->Length >= sizeof (EFI_USB_DEVICE_DESCRIPTOR)) &&
+                 (*DataLength < sizeof (EFI_USB_DEVICE_DESCRIPTOR)))
+      {
+        //
+        // The full device descriptor was requested but a short/malformed one was received.
+        //
+        DEBUG ((DEBUG_ERROR, "XHCI: Short device descriptor: received %u\n", (UINT32)*DataLength));
+        Status          = EFI_DEVICE_ERROR;
+        *TransferResult = EFI_USB_ERR_SYSTEM;
+        goto ON_EXIT;
       }
     } else if (DescriptorType == USB_DESC_TYPE_CONFIG) {
-      ASSERT (Data != NULL);
-      if (*DataLength == ((UINT16 *)Data)[1]) {
-        //
-        // Get configuration value from request, Store the configuration descriptor for Configure_Endpoint cmd.
-        //
-        Index = (UINT8)Request->Value;
-        ASSERT (Index < Xhc->UsbDevContext[SlotId].DevDesc.NumConfigurations);
-        Xhc->UsbDevContext[SlotId].ConfDesc[Index] = AllocateZeroPool (*DataLength);
-        CopyMem (Xhc->UsbDevContext[SlotId].ConfDesc[Index], Data, *DataLength);
-        //
-        // Default to use AlternateSetting 0 for all interfaces.
-        //
-        Xhc->UsbDevContext[SlotId].ActiveAlternateSetting = AllocateZeroPool (Xhc->UsbDevContext[SlotId].ConfDesc[Index]->NumInterfaces * sizeof (UINT8));
+      Status = XhcHandleConfigDescriptor (Xhc, SlotId, Data, *DataLength, Request);
+      if (EFI_ERROR (Status)) {
+        *TransferResult = EFI_USB_ERR_SYSTEM;
+        goto ON_EXIT;
       }
     } else if (((DescriptorType == USB_DESC_TYPE_HUB) ||
                 (DescriptorType == USB_DESC_TYPE_HUB_SUPER_SPEED)) && (*DataLength > 2))
@@ -1105,16 +1264,37 @@ XhcControlTransfer (
     //
     // Hook Set_Config request from UsbBus as we need configure device endpoint.
     //
-    for (Index = 0; Index < Xhc->UsbDevContext[SlotId].DevDesc.NumConfigurations; Index++) {
-      if (Xhc->UsbDevContext[SlotId].ConfDesc[Index]->ConfigurationValue == (UINT8)Request->Value) {
-        if (Xhc->HcCParams.Data.Csz == 0) {
-          Status = XhcSetConfigCmd (Xhc, SlotId, DeviceSpeed, Xhc->UsbDevContext[SlotId].ConfDesc[Index]);
-        } else {
-          Status = XhcSetConfigCmd64 (Xhc, SlotId, DeviceSpeed, Xhc->UsbDevContext[SlotId].ConfDesc[Index]);
+    Found = FALSE;
+    if (Xhc->UsbDevContext[SlotId].ConfDesc != NULL) {
+      for (Index = 0; Index < Xhc->UsbDevContext[SlotId].DevDesc.NumConfigurations; Index++) {
+        if (Xhc->UsbDevContext[SlotId].ConfDesc[Index] == NULL) {
+          //
+          // ConfDesc[Index] is NULL because GET_DESCRIPTOR(CONFIG) failed or was never issued.
+          //
+          continue;
         }
 
-        break;
+        if (Xhc->UsbDevContext[SlotId].ConfDesc[Index]->ConfigurationValue == (UINT8)Request->Value) {
+          Found = TRUE;
+          if (Xhc->HcCParams.Data.Csz == 0) {
+            Status = XhcSetConfigCmd (Xhc, SlotId, DeviceSpeed, Xhc->UsbDevContext[SlotId].ConfDesc[Index]);
+          } else {
+            Status = XhcSetConfigCmd64 (Xhc, SlotId, DeviceSpeed, Xhc->UsbDevContext[SlotId].ConfDesc[Index]);
+          }
+
+          break;
+        }
       }
+    }
+
+    //
+    // Value 0 means "unconfigure", which legitimately matches no descriptor.
+    //
+    if (!Found && ((UINT8)Request->Value != 0)) {
+      DEBUG ((DEBUG_ERROR, "XhcControlTransfer: no cached ConfDesc for config %u\n", (UINT8)Request->Value));
+      Status          = EFI_DEVICE_ERROR;
+      *TransferResult = EFI_USB_ERR_SYSTEM;
+      goto ON_EXIT;
     }
   } else if ((Request->Request     == USB_REQ_SET_INTERFACE) &&
              (Request->RequestType == USB_REQUEST_TYPE (EfiUsbNoData, USB_REQ_TYPE_STANDARD, USB_TARGET_INTERFACE)))
@@ -1124,11 +1304,24 @@ XhcControlTransfer (
     // Request->Value indicates AlterlateSetting to set
     // Request->Index indicates Interface to set
     //
+    ActiveCfg = Xhc->UsbDevContext[SlotId].ActiveConfiguration;
+    if ((ActiveCfg == 0) ||
+        (Xhc->UsbDevContext[SlotId].ConfDesc == NULL) ||
+        (ActiveCfg > Xhc->UsbDevContext[SlotId].DevDesc.NumConfigurations) ||
+        (Xhc->UsbDevContext[SlotId].ConfDesc[ActiveCfg - 1] == NULL) ||
+        (Xhc->UsbDevContext[SlotId].ActiveAlternateSetting == NULL))
+    {
+      DEBUG ((DEBUG_ERROR, "XhcControlTransfer: Set_Interface without active configuration\n"));
+      Status          = EFI_DEVICE_ERROR;
+      *TransferResult = EFI_USB_ERR_SYSTEM;
+      goto ON_EXIT;
+    }
+
     if (Xhc->UsbDevContext[SlotId].ActiveAlternateSetting[(UINT8)Request->Index] != (UINT8)Request->Value) {
       if (Xhc->HcCParams.Data.Csz == 0) {
-        Status = XhcSetInterface (Xhc, SlotId, DeviceSpeed, Xhc->UsbDevContext[SlotId].ConfDesc[Xhc->UsbDevContext[SlotId].ActiveConfiguration - 1], Request);
+        Status = XhcSetInterface (Xhc, SlotId, DeviceSpeed, Xhc->UsbDevContext[SlotId].ConfDesc[ActiveCfg - 1], Request);
       } else {
-        Status = XhcSetInterface64 (Xhc, SlotId, DeviceSpeed, Xhc->UsbDevContext[SlotId].ConfDesc[Xhc->UsbDevContext[SlotId].ActiveConfiguration - 1], Request);
+        Status = XhcSetInterface64 (Xhc, SlotId, DeviceSpeed, Xhc->UsbDevContext[SlotId].ConfDesc[ActiveCfg - 1], Request);
       }
     }
   } else if ((Request->Request     == USB_REQ_GET_STATUS) &&
