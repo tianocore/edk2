@@ -149,6 +149,21 @@ STATIC UINT32      mExportSymNum;
 STATIC CHAR8       mExportSymName[PRM_MODULE_EXPORT_SYMBOL_NUM][PRM_HANDLER_NAME_MAXIMUM_LENGTH];
 
 //
+// The file name of the input, without the directories of the build host.
+//
+STATIC
+CONST CHAR8 *
+ImageBaseName (
+  VOID
+  )
+{
+  CONST CHAR8  *Slash;
+
+  Slash = strrchr (mInImageName, '/');
+  return (Slash == NULL) ? mInImageName : Slash + 1;
+}
+
+//
 // Initialization Function
 //
 BOOLEAN
@@ -1016,7 +1031,7 @@ ScanSections64 (
   }
   mCoffOffset = mDebugOffset + sizeof(EFI_IMAGE_DEBUG_DIRECTORY_ENTRY) +
                 sizeof(EFI_IMAGE_DEBUG_CODEVIEW_NB10_ENTRY) +
-                strlen(mInImageName) + 1;
+                strlen(ImageBaseName ()) + 1;
 
   //
   // Add more space in the .debug data region for the DllCharacteristicsEx
@@ -2449,7 +2464,7 @@ WriteDebug64 (
   EFI_IMAGE_DEBUG_CODEVIEW_NB10_ENTRY         *Nb10;
   EFI_IMAGE_DEBUG_EX_DLLCHARACTERISTICS_ENTRY *DllEntry;
 
-  Len = strlen(mInImageName) + 1;
+  Len = strlen(ImageBaseName ()) + 1;
 
   NtHdr = (EFI_IMAGE_OPTIONAL_HEADER_UNION *)(mCoffFile + mNtHdrOffset);
   DataDir = &NtHdr->Pe32Plus.OptionalHeader.DataDirectory[EFI_IMAGE_DIRECTORY_ENTRY_DEBUG];
@@ -2482,7 +2497,7 @@ WriteDebug64 (
 
   Nb10 = (EFI_IMAGE_DEBUG_CODEVIEW_NB10_ENTRY*)(Dir + 1);
   Nb10->Signature = CODEVIEW_SIGNATURE_NB10;
-  strcpy ((char *)(Nb10 + 1), mInImageName);
+  strcpy ((char *)(Nb10 + 1), ImageBaseName ());
 }
 
 STATIC
