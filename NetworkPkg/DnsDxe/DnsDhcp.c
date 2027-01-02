@@ -3,6 +3,7 @@ Functions implementation related with DHCPv4/v6 for DNS driver.
 
 Copyright (c) 2015 - 2018, Intel Corporation. All rights reserved.<BR>
 Copyright (c) Microsoft Corporation
+Copyright (c) 2026, American Megatrends International LLC. All rights reserved.<BR>
 SPDX-License-Identifier: BSD-2-Clause-Patent
 
 **/
@@ -128,6 +129,7 @@ ParseDhcp4Ack (
       ServerCount = OptionList[Index]->Length/4;
       ServerList  = AllocatePool (ServerCount * sizeof (EFI_IPv4_ADDRESS));
       if (ServerList == NULL) {
+        gBS->FreePool (OptionList);
         return EFI_OUT_OF_RESOURCES;
       }
 
