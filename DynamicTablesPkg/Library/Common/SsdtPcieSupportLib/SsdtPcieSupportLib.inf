@@ -18,6 +18,7 @@
   SsdtPcieSupportLib.c
   SsdtPcieSupportLibPrivate.h
   SsdtPcieOscTemplate.asl
+  SsdtCxlOscTemplate.asl
 
 [Packages]
   DynamicTablesPkg/DynamicTablesPkg.dec
@@ -28,3 +29,7 @@
   AcpiHelperLib
   AmlLib
   BaseLib
+  PcdLib
+
+[FixedPcd]
+  gEdkiiDynamicTablesPkgTokenSpaceGuid.PcdCxlOscControlMask

@@ -292,6 +292,14 @@ typedef struct CmArchCommonPciConfigSpaceInfo {
   /// Optional field: Reference Token for proximity domain information.
   /// Token identifying a CM_ARCH_COMMON_PROXIMITY_DOMAIN_INFO structure.
   CM_OBJECT_TOKEN    ProximityDomainToken;
+
+  /// Optional field: Reference Token for CXL host bridge information.
+  /// Token identifying a CM_ARCH_COMMON_CXL_HOST_BRIDGE_INFO structure.
+  /// Set to CM_NULL_TOKEN for standard PCIe root complexes.
+  /// When set, CM_ARCH_COMMON_CXL_HOST_BRIDGE_INFO.Uid is emitted as the
+  /// ACPI _UID and must be unique across all PCIe and CXL host bridges
+  /// (per ACPI 6.6 Section 6.1.12, since both share PNP0A08/PNP0A03).
+  CM_OBJECT_TOKEN    CxlHostBridgeToken;
 } CM_ARCH_COMMON_PCI_CONFIG_SPACE_INFO;
 
 /** A structure that describes a PCI Address Map.

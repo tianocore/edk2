@@ -2,11 +2,13 @@
   SSDT PCIe Support Library.
 
   Copyright (c) 2021 - 2022, Arm Limited. All rights reserved.<BR>
+  Copyright (c) 2026, Google LLC. All rights reserved.<BR>
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 
   @par Reference(s):
   - PCI Firmware Specification - Revision 3.0
+  - CXL 3.1 Specification, Section 9.18.2
   - ACPI 6.4 specification:
    - s6.2.13 "_PRT (PCI Routing Table)"
    - s6.1.1 "_ADR (Address)"
@@ -20,6 +22,7 @@
 #include <Library/BaseMemoryLib.h>
 #include <Library/DebugLib.h>
 #include <Library/MemoryAllocationLib.h>
+#include <Library/PcdLib.h>
 #include <Protocol/AcpiTable.h>
 
 // Module specific include files.
@@ -122,6 +125,13 @@ GeneratePciSlots (
   The _OSC method is provided as an AML blob. The blob is
   parsed and attached at the end of the PciNode list of variable elements.
 
+  For CXL host bridges (PciInfo->CxlHostBridgeToken != CM_NULL_TOKEN),
+  a CXL _OSC method is attached handling both the CXL UUID
+  (68F2D50B-C469-4D8A-BD3D-941A103FD3FC) per CXL 3.1 Section 9.18.2 and
+  the PCIe UUID (33DB4D5B-1FF7-401C-9657-7441C03DD766), with the CXL
+  control field (CDW5) masked by PcdCxlOscControlMask. For standard
+  PCIe root complexes, the PCIe-only _OSC method is attached.
+
   @param [in]       PciInfo     Pci device information.
   @param [in, out]  PciNode     Pci node to amend.
 
@@ -136,28 +146,38 @@ AddOscMethod (
   IN  OUT   AML_OBJECT_NODE_HANDLE                    PciNode
   )
 {
-  EFI_STATUS                   Status;
-  EFI_STATUS                   Status1;
-  EFI_ACPI_DESCRIPTION_HEADER  *SsdtPcieOscTemplate;
-  AML_ROOT_NODE_HANDLE         OscTemplateRoot;
-  AML_OBJECT_NODE_HANDLE       OscNode;
+  EFI_STATUS                         Status;
+  EFI_STATUS                         Status1;
+  BOOLEAN                            IsCxl;
+  CONST EFI_ACPI_DESCRIPTION_HEADER  *OscTemplate;
+  AML_ROOT_NODE_HANDLE               OscTemplateRoot;
+  AML_OBJECT_NODE_HANDLE             OscNode;
+  AML_OBJECT_NODE_HANDLE             CmskNode;
 
+  ASSERT (PciInfo != NULL);
   ASSERT (PciNode != NULL);
 
-  // Parse the Ssdt Pci Osc Template.
-  SsdtPcieOscTemplate = (EFI_ACPI_DESCRIPTION_HEADER *)
-                        ssdtpcieosctemplate_aml_code;
+  if ((PciInfo == NULL) || (PciNode == NULL)) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  IsCxl = (BOOLEAN)(PciInfo->CxlHostBridgeToken != CM_NULL_TOKEN);
+  if (IsCxl) {
+    OscTemplate = (CONST EFI_ACPI_DESCRIPTION_HEADER *)ssdtcxlosctemplate_aml_code;
+  } else {
+    OscTemplate = (CONST EFI_ACPI_DESCRIPTION_HEADER *)ssdtpcieosctemplate_aml_code;
+  }
 
   OscNode         = NULL;
   OscTemplateRoot = NULL;
   Status          = AmlParseDefinitionBlock (
-                      SsdtPcieOscTemplate,
+                      OscTemplate,
                       &OscTemplateRoot
                       );
   if (EFI_ERROR (Status)) {
     DEBUG ((
       DEBUG_ERROR,
-      "ERROR: SSDT-PCI-OSC: Failed to parse SSDT PCI OSC Template."
+      "ERROR: SSDT-PCI-OSC: Failed to parse SSDT OSC Template."
       " Status = %r\n",
       Status
       ));
@@ -167,6 +187,22 @@ AddOscMethod (
   Status = AmlFindNode (OscTemplateRoot, "\\_OSC", &OscNode);
   if (EFI_ERROR (Status)) {
     goto error_handler;
+  }
+
+  if (IsCxl) {
+    CmskNode = NULL;
+    Status   = AmlFindNode (OscTemplateRoot, "\\_OSC.CMSK", &CmskNode);
+    if (EFI_ERROR (Status)) {
+      goto error_handler;
+    }
+
+    Status = AmlNameOpUpdateInteger (
+               CmskNode,
+               FixedPcdGet32 (PcdCxlOscControlMask)
+               );
+    if (EFI_ERROR (Status)) {
+      goto error_handler;
+    }
   }
 
   Status = AmlDetachNode (OscNode);
