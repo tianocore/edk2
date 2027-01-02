@@ -352,7 +352,7 @@ AndroidBootImgUpdateArgs (
   if (mAndroidBootImg->AppendArgs) {
     Status = mAndroidBootImg->AppendArgs (
                                 *KernelArgs,
-                                NewKernelArgSize
+                                sizeof (CHAR16) * NewKernelArgSize
                                 );
   }
 
