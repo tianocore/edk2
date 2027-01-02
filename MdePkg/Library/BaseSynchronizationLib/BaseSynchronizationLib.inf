@@ -73,7 +73,6 @@
 [Sources.AARCH64]
   Synchronization.c
   AArch64/Synchronization.S     | GCC
-  AArch64/Synchronization.asm   | MSFT
 
 [Sources.RISCV64]
   Synchronization.c

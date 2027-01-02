@@ -23,70 +23,6 @@
   #pragma pack()
 #endif
 
-#if defined (_MSC_EXTENSIONS)
-
-//
-// Disable some level 4 compilation warnings (same as IA32 and X64)
-//
-
-//
-// Disabling bitfield type checking warnings.
-//
-  #pragma warning ( disable : 4214 )
-
-//
-// Disabling the unreferenced formal parameter warnings.
-//
-  #pragma warning ( disable : 4100 )
-
-//
-// Disable slightly different base types warning as CHAR8 * can not be set
-// to a constant string.
-//
-  #pragma warning ( disable : 4057 )
-
-//
-// ASSERT(FALSE) or while (TRUE) are legal constructs so suppress this warning
-//
-  #pragma warning ( disable : 4127 )
-
-//
-// This warning is caused by functions defined but not used. For precompiled header only.
-//
-  #pragma warning ( disable : 4505 )
-
-//
-// This warning is caused by empty (after preprocessing) source file. For precompiled header only.
-//
-  #pragma warning ( disable : 4206 )
-
-//
-// Disable 'potentially uninitialized local variable X used' warnings
-//
-  #pragma warning ( disable : 4701 )
-
-//
-// Disable 'potentially uninitialized local pointer variable X used' warnings
-//
-  #pragma warning ( disable : 4703 )
-
-//
-// use Microsoft* C compiler dependent integer width types
-//
-typedef unsigned __int64  UINT64;
-typedef __int64           INT64;
-typedef unsigned __int32  UINT32;
-typedef __int32           INT32;
-typedef unsigned short    UINT16;
-typedef unsigned short    CHAR16;
-typedef short             INT16;
-typedef unsigned char     BOOLEAN;
-typedef unsigned char     UINT8;
-typedef char              CHAR8;
-typedef signed char       INT8;
-
-#else
-
 //
 // Assume standard AARCH64 alignment.
 //
@@ -101,8 +37,6 @@ typedef unsigned char       BOOLEAN;
 typedef unsigned char       UINT8;
 typedef char                CHAR8;
 typedef signed char         INT8;
-
-#endif
 
 ///
 /// Unsigned value of native width.  (4 bytes on supported 32-bit processor instructions,

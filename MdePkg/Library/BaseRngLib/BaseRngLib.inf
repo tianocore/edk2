@@ -40,8 +40,6 @@
 
   AArch64/ArmRng.S           | GCC
 
-  AArch64/ArmRng.asm         | MSFT
-
 [Sources.LOONGARCH64]
   LoongArch64/Rng.c
   LoongArch64/AsmRdRng.S     | GCC

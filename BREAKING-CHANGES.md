@@ -88,11 +88,11 @@ None
 
 ##### Breaking Change: Remove MSVC AArch64 Support
 
-- **Status**: Announced
+- **Status**: Removed
 - **Tracking Issue**: [tianocore/edk2#13176](https://github.com/tianocore/edk2/issues/13176)
 - **Deprecation Issue**: N/A (no deprecation possible)
 - **Removal Issue**: [tianocore/edk2#13177](https://github.com/tianocore/edk2/issues/13177)
-- **Pull Request**: TBA
+- **Pull Request**: [tianocore/edk2#13722](https://github.com/tianocore/edk2/pull/13722)
 - **Type**: Build-System (Removal) - BaseTools Change
 
 **What changed**: [TianoCore RFC0004](https://github.com/tianocore/tianocore-wiki.github.io/blob/main/rfc/text/0004-drop-msvc-aarch64-support.md)

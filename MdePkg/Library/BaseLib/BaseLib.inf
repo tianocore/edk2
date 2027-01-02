@@ -360,16 +360,6 @@
   AArch64/ArmReadCntPctReg.S        | GCC
   AArch64/ArmReadIdAA64Isar0Reg.S       | GCC
 
-  AArch64/MemoryFence.asm           | MSFT
-  AArch64/SwitchStack.asm           | MSFT
-  AArch64/EnableInterrupts.asm      | MSFT
-  AArch64/DisableInterrupts.asm     | MSFT
-  AArch64/GetInterruptsState.asm    | MSFT
-  AArch64/SetJumpLongJump.asm       | MSFT
-  AArch64/CpuBreakpoint.asm         | MSFT
-  AArch64/SpeculationBarrier.asm    | MSFT
-  AArch64/ArmReadCntPctReg.asm      | MSFT
-  AArch64/ArmReadIdAA64Isar0Reg.asm     | MSFT
   IntelTdxNull.c
   AmdSevNull.c
 

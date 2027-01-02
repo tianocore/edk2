@@ -30,7 +30,6 @@
 
   IoLibArmVirt.c
   AArch64/ArmVirtMmio.S   | GCC
-  AArch64/ArmVirtMmio.asm | MSFT
 
 [Packages]
   MdePkg/MdePkg.dec

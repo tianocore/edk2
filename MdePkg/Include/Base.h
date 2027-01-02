@@ -583,9 +583,9 @@ struct _LIST_ENTRY {
 
 #if defined (_M_ARM64)
 //
-// MSVC AARCH64 and CLANGPDB AARCH64 hit this path. By default, they use the MS ABI for VA_LIST and
+// CLANGPDB AARCH64 hits this path. By default, it uses the MS ABI for VA_LIST and
 // friends. However, this is against the AAPCS64 ABI and cause interop issues with GCC and CLANGDWARF.
-// These definitions coerce MSVC/CLANGPDB to use the AAPCS64 ABI.
+// These definitions coerce CLANGPDB to use the AAPCS64 ABI.
 //
 
 typedef struct {
