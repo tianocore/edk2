@@ -75,6 +75,11 @@ typedef enum ArmObjectID {
   EArmObjAestGicNode,                                          ///< 44 - AEST GIC node
   EArmObjAestPcieRootComplexNode,                              ///< 45 - AEST PCIe Root Complex node
   EArmObjAestProxyNode,                                        ///< 46 - AEST proxy node
+  EArmObjMpamMscInfo,                                          ///< 47 - MPAM MSC Information
+  EArmObjMpamInterruptInfo,                                    ///< 48 - MPAM Interrupt Information
+  EArmObjMpamResourceInfo,                                     ///< 49 - MPAM Resource Information
+  EArmObjMpamFunctionalDependency,                             ///< 50 - MPAM Functional Dependency
+  EArmObjMpamInterconnectDescriptor,                           ///< 51 - MPAM Interconnect Descriptor
   EArmObjMax
 } EARM_OBJECT_ID;
 
@@ -1367,5 +1372,136 @@ typedef struct CmArmAestProxyNode {
   /// Address of the proxied error-record group's first record.
   UINT64                NodeAddress;
 } CM_ARM_AEST_PROXY_NODE;
+
+/** An MPAM Memory System Component (MSC).
+
+    ID: EArmObjMpamMscInfo
+*/
+typedef struct CmArmMpamMscInfo {
+  /// Unique token identifying this MSC.
+  CM_OBJECT_TOKEN    Token;
+
+  /// Unique identifier of this MSC in the MPAM table.
+  UINT32             Identifier;
+
+  /// EFI_ACPI_MPAM_INTERFACE_MMIO or EFI_ACPI_MPAM_INTERFACE_PCC.
+  UINT8              InterfaceType;
+
+  /// MMIO base address. Must be zero for a PCC interface.
+  UINT64             BaseAddress;
+
+  /// MMIO region size, or PCC accessibility value (zero or one).
+  UINT32             MmioSize;
+
+  /// PCC Type 3 subspace token. Must be CM_NULL_TOKEN for MMIO.
+  CM_OBJECT_TOKEN    PccSubspaceToken;
+
+  /// MPAM-Fb identifier offset. Must be zero for MMIO or MPAM revision 2.
+  UINT32             MpamFbIdentifierOffset;
+
+  /// Optional wired overflow interrupt; CM_NULL_TOKEN if absent.
+  CM_OBJECT_TOKEN    OverflowInterruptToken;
+
+  /// TRUE if the overflow interrupt uses MSI. Mutually exclusive with a
+  /// wired overflow interrupt.
+  BOOLEAN            OverflowMsi;
+
+  /// Optional wired error interrupt; CM_NULL_TOKEN if absent.
+  CM_OBJECT_TOKEN    ErrorInterruptToken;
+
+  /// TRUE if the error interrupt uses MSI. Mutually exclusive with a
+  /// wired error interrupt.
+  BOOLEAN            ErrorMsi;
+
+  /// Maximum not-ready time in microseconds.
+  UINT32             MaxNrdyUsec;
+
+  /// ACPI device handle containing the linked device HID and UID. Required
+  /// if OverflowMsi or ErrorMsi is TRUE; otherwise CM_NULL_TOKEN if absent.
+  /// The platform must ensure these IDs match an actual device in the DSDT
+  /// or an SSDT; the generator cannot verify AML contents. For MSI, the
+  /// platform must describe the MSC as a DSDT device with I/O topology
+  /// identifying its target ITS.
+  CM_OBJECT_TOKEN    LinkedDeviceToken;
+
+  /// Token referencing this MSC's array of MPAM resources.
+  /// CM_NULL_TOKEN describes an MSC with no resource nodes.
+  CM_OBJECT_TOKEN    ResourceInfoToken;
+} CM_ARM_MPAM_MSC_INFO;
+
+/** An MPAM MSC wired interrupt.
+
+    ID: EArmObjMpamInterruptInfo
+*/
+typedef struct CmArmMpamInterruptInfo {
+  /// Non-zero GSIV of the wired interrupt.
+  UINT32             Gsiv;
+
+  /// TRUE for edge-triggered; FALSE for level-triggered.
+  BOOLEAN            EdgeTriggered;
+
+  /// Optional processor or processor-container token.
+  CM_OBJECT_TOKEN    AffinityToken;
+
+  /// TRUE if AffinityToken identifies a processor container.
+  BOOLEAN            ProcessorContainerAffinity;
+} CM_ARM_MPAM_INTERRUPT_INFO;
+
+/** A resource managed by an MPAM MSC.
+
+    ID: EArmObjMpamResourceInfo
+*/
+typedef struct CmArmMpamResourceInfo {
+  /// Unique token identifying this resource.
+  CM_OBJECT_TOKEN    Token;
+
+  /// Unique identifier of this resource in the MPAM table.
+  UINT32             Identifier;
+
+  /// Resource Instance Selection index; zero when RIS is not implemented.
+  UINT8              RisIndex;
+
+  /// One of the EFI_ACPI_MPAM_LOCATION_* values.
+  UINT8              LocatorType;
+
+  /// Token identifying the CM object for this locator type:
+  /// - PROCESSOR_CACHE: CM_ARCH_COMMON_CACHE_INFO.
+  /// - MEMORY: CM_ARCH_COMMON_PROXIMITY_DOMAIN_INFO.
+  /// - SMMU: CM_ARM_SMMUV1_SMMUV2_NODE or CM_ARM_SMMUV3_NODE.
+  /// - MEMORY_CACHE: CM_ARCH_COMMON_MEMORY_CACHE_INFO also supplied to HMAT.
+  /// - ACPI_DEVICE: CM_ARCH_COMMON_DEVICE_HANDLE_ACPI.
+  /// Use CM_NULL_TOKEN for interconnect and unknown locators. The platform
+  /// must ensure an ACPI device locator's _HID and _UID match a device in
+  /// the DSDT or an SSDT; the generator cannot verify AML contents.
+  CM_OBJECT_TOKEN    LocatorToken;
+
+  /// Optional array of functional dependencies; CM_NULL_TOKEN if absent.
+  CM_OBJECT_TOKEN    FunctionalDependencyToken;
+
+  /// Interconnect descriptor array; CM_NULL_TOKEN for other locator types.
+  CM_OBJECT_TOKEN    InterconnectDescriptorToken;
+} CM_ARM_MPAM_RESOURCE_INFO;
+
+/** An MPAM functional dependency on another resource.
+
+    ID: EArmObjMpamFunctionalDependency
+*/
+typedef struct CmArmMpamFunctionalDependency {
+  /// Token identifying the producer MPAM resource.
+  CM_OBJECT_TOKEN    ProducerResourceToken;
+} CM_ARM_MPAM_FUNCTIONAL_DEPENDENCY;
+
+/** A link in an MPAM interconnect descriptor table.
+
+    ID: EArmObjMpamInterconnectDescriptor
+*/
+typedef struct CmArmMpamInterconnectDescriptor {
+  /// Tokens identifying the source and destination topology objects.
+  CM_OBJECT_TOKEN    SourceToken;
+  CM_OBJECT_TOKEN    DestinationToken;
+
+  /// EFI_ACPI_MPAM_LINK_TYPE_NUMA or EFI_ACPI_MPAM_LINK_TYPE_PROC.
+  UINT8              LinkType;
+} CM_ARM_MPAM_INTERCONNECT_DESCRIPTOR;
 
 #pragma pack()

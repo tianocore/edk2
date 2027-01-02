@@ -1,13 +1,13 @@
 /** @file
-  ACPI for Memory System Resource Partitioning and Monitoring 2.0 (MPAM) as
-  specified in ARM spec DEN0065
+  ACPI for Memory System Resource Partitioning and Monitoring 2.0, 3.0, and 3.1
+  (MPAM) as specified in Arm spec DEN0065
 
-  Copyright (c) 2024, Arm Limited. All rights reserved.
+  Copyright (c) 2024 - 2026, Arm Limited. All rights reserved.
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 
   @par Specification Reference:
-   - [1] ACPI for Memory System Resource Partitioning and Monitoring 2.0
+   - [1] ACPI for Memory System Resource Partitioning and Monitoring 3.1
      (https://developer.arm.com/documentation/den0065/latest)
 
   @par Glossary:
@@ -23,9 +23,17 @@
 #include <IndustryStandard/Acpi.h>
 
 ///
-/// MPAM Revision
+/// MPAM table revisions
 ///
-#define EFI_ACPI_MEMORY_SYSTEM_RESOURCE_PARTITIONING_AND_MONITORING_TABLE_REVISION  (0x01)
+#define EFI_ACPI_MEMORY_SYSTEM_RESOURCE_PARTITIONING_AND_MONITORING_TABLE_REVISION_1  (0x01)
+#define EFI_ACPI_MEMORY_SYSTEM_RESOURCE_PARTITIONING_AND_MONITORING_TABLE_REVISION_2  (0x02)
+#define EFI_ACPI_MEMORY_SYSTEM_RESOURCE_PARTITIONING_AND_MONITORING_TABLE_REVISION_3  (0x03)
+
+///
+/// Keep revision 1 as the default for existing table producers.
+///
+#define EFI_ACPI_MEMORY_SYSTEM_RESOURCE_PARTITIONING_AND_MONITORING_TABLE_REVISION  \
+  EFI_ACPI_MEMORY_SYSTEM_RESOURCE_PARTITIONING_AND_MONITORING_TABLE_REVISION_1
 
 ///
 /// MPAM Interrupt mode
@@ -86,6 +94,13 @@
 ///
 #define EFI_ACPI_MPAM_INTERFACE_MMIO  (0x00)
 #define EFI_ACPI_MPAM_INTERFACE_PCC   (0x0A)
+
+///
+/// PCC accessibility values in the MSC node's MmioSize field for table
+/// revisions 2 and 3. See document [1], table 6 for revision 3.
+///
+#define EFI_ACPI_MPAM_PCC_INTERFACE_NOT_ACCESSIBLE  (0x0)
+#define EFI_ACPI_MPAM_PCC_INTERFACE_ACCESSIBLE      (0x1)
 
 ///
 /// MPAM Link types
@@ -217,6 +232,29 @@ typedef struct {
   UINT32    InstanceIdLinkedDevice;
   UINT32    NumResources;
 } EFI_ACPI_MPAM_MSC_NODE;
+
+/// MPAM revision 3 MSC node. The layout matches the earlier revision, but
+/// byte 3 is the node Type and byte 44 is the MPAM-Fb identifier offset.
+typedef struct {
+  UINT16    Length;
+  UINT8     InterfaceType;
+  UINT8     Type;
+  UINT32    Identifier;
+  UINT64    BaseAddress;
+  UINT32    MmioSize;
+  UINT32    OverflowInterrupt;
+  UINT32    OverflowInterruptFlags;
+  UINT32    Reserved1;
+  UINT32    OverflowInterruptAffinity;
+  UINT32    ErrorInterrupt;
+  UINT32    ErrorInterruptFlags;
+  UINT32    MpamFbIdentifierOffset;
+  UINT32    ErrorInterruptAffinity;
+  UINT32    MaxNrdyUsec;
+  UINT64    HardwareIdLinkedDevice;
+  UINT32    InstanceIdLinkedDevice;
+  UINT32    NumResources;
+} EFI_ACPI_MPAM_MSC_NODE_REVISION_3;
 
 ///
 /// MPAM MSC resource

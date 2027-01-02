@@ -136,6 +136,54 @@ TokenFixerSmmuV3Node (
   return EFI_SUCCESS;
 }
 
+/** EArmObjMpamMscInfo token fixer.
+
+  CmObjectToken fixer function that updates the Token in the CmObject.
+
+  @param [in]  CmObject    Pointer to the Configuration Manager Object.
+  @param [in]  Token       Token to be updated in the CmObject.
+
+  @retval EFI_SUCCESS           Success.
+  @retval EFI_INVALID_PARAMETER A parameter is invalid.
+  @retval EFI_UNSUPPORTED       Not supported.
+**/
+STATIC
+EFI_STATUS
+EFIAPI
+TokenFixerMpamMscInfo (
+  IN  CM_OBJ_DESCRIPTOR  *CmObject,
+  IN  CM_OBJECT_TOKEN    Token
+  )
+{
+  ASSERT (CmObject != NULL);
+  ((CM_ARM_MPAM_MSC_INFO *)CmObject->Data)->Token = Token;
+  return EFI_SUCCESS;
+}
+
+/** EArmObjMpamResourceInfo token fixer.
+
+  CmObjectToken fixer function that updates the Token in the CmObject.
+
+  @param [in]  CmObject    Pointer to the Configuration Manager Object.
+  @param [in]  Token       Token to be updated in the CmObject.
+
+  @retval EFI_SUCCESS           Success.
+  @retval EFI_INVALID_PARAMETER A parameter is invalid.
+  @retval EFI_UNSUPPORTED       Not supported.
+**/
+STATIC
+EFI_STATUS
+EFIAPI
+TokenFixerMpamResourceInfo (
+  IN  CM_OBJ_DESCRIPTOR  *CmObject,
+  IN  CM_OBJECT_TOKEN    Token
+  )
+{
+  ASSERT (CmObject != NULL);
+  ((CM_ARM_MPAM_RESOURCE_INFO *)CmObject->Data)->Token = Token;
+  return EFI_SUCCESS;
+}
+
 /** ERiscVObjIsaString token fixer.
 
   CmObjectToken fixer function that updates the Tokens in the CmObjects.
@@ -238,7 +286,35 @@ CM_OBJECT_TOKEN_FIXER  ArmTokenFixer[EArmObjMax] = {
   NULL,                             ///< 20 - CMN Info
   NULL,                             ///< 21 - Reserved Memory Range Node
   NULL,                             ///< 22 - Memory Range Descriptor
-  NULL                              ///< 23 - Embedded Trace Extension/Module Info
+  NULL,                             ///< 23 - Embedded Trace Extension/Module Info
+  NULL,                             ///< 24 - DMC Socket Info
+  NULL,                             ///< 25 - DMC PMU Reg Info
+  NULL,                             ///< 26 - Processor Specific Block
+  NULL,                             ///< 27 - Processor Specific Sub Data (ArchData)
+  NULL,                             ///< 28 - Coresight PMU Info
+  NULL,                             ///< 29 - GIC IRS Info
+  NULL,                             ///< 30 - GIC ITS v5 Info
+  NULL,                             ///< 31 - GIC ITS v5 Translate Frame Info
+  NULL,                             ///< 32 - GIC IWB Info
+  NULL,                             ///< 33 - BMU Reg Info
+  NULL,                             ///< 34 - PL050 Info
+  NULL,                             ///< 35 - SCMI Device Information
+  NULL,                             ///< 36 - SCMI PCC Transport Information
+  NULL,                             ///< 37 - SCMI Protocol Information
+  NULL,                             ///< 38 - AEST processor node
+  NULL,                             ///< 39 - AEST bitmap words
+  NULL,                             ///< 40 - AEST interrupts
+  NULL,                             ///< 41 - AEST memory controller node
+  NULL,                             ///< 42 - AEST SMMU node
+  NULL,                             ///< 43 - AEST vendor-defined node
+  NULL,                             ///< 44 - AEST GIC node
+  NULL,                             ///< 45 - AEST PCIe Root Complex node
+  NULL,                             ///< 46 - AEST proxy node
+  TokenFixerMpamMscInfo,            ///< 47 - MPAM MSC Information
+  NULL,                             ///< 48 - MPAM Interrupt Information
+  TokenFixerMpamResourceInfo,       ///< 49 - MPAM Resource Information
+  NULL,                             ///< 50 - MPAM Functional Dependency
+  NULL                              ///< 51 - MPAM Interconnect Descriptor
 };
 
 /** TokenFixer functions table for RISC-V.
