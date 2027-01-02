@@ -339,8 +339,9 @@ ParseFrameBuffer (
   CONST FDT_PROPERTY         *PropertyPtr;
   CONST CHAR8                *TempStr;
   UINT32                     *Data32;
+  UINT64                     *Data64;
   UINT64                     FrameBufferBase;
-  UINT32                     FrameBufferSize;
+  UINT64                     FrameBufferSize;
   EFI_PEI_GRAPHICS_INFO_HOB  *GraphicsInfo;
   CHAR8                      *GmaStr;
 
@@ -360,9 +361,16 @@ ParseFrameBuffer (
     PropertyPtr = FdtGetPropertyByOffset (Fdt, Property, &TempLen);
     TempStr     = FdtGetString (Fdt, Fdt32ToCpu (PropertyPtr->NameOffset), NULL);
     if (AsciiStrCmp (TempStr, "reg") == 0) {
-      Data32                        = (UINT32 *)(PropertyPtr->Data);
-      FrameBufferBase               = Fdt32ToCpu (*(Data32 + 0));
-      FrameBufferSize               = Fdt32ToCpu (*(Data32 + 1));
+      if (TempLen >= 2 * sizeof (UINT64)) {
+        Data64          = (UINT64 *)(PropertyPtr->Data);
+        FrameBufferBase = Fdt64ToCpu (ReadUnaligned64 (Data64));
+        FrameBufferSize = Fdt64ToCpu (ReadUnaligned64 (Data64 + 1));
+      } else {
+        Data32          = (UINT32 *)(PropertyPtr->Data);
+        FrameBufferBase = Fdt32ToCpu (*(Data32 + 0));
+        FrameBufferSize = Fdt32ToCpu (*(Data32 + 1));
+      }
+
       GraphicsInfo->FrameBufferBase = FrameBufferBase;
       GraphicsInfo->FrameBufferSize = (UINT32)FrameBufferSize;
     } else if (AsciiStrCmp (TempStr, "width") == 0) {
@@ -694,6 +702,7 @@ ParsePciRootBridge (
   UINTN               HobDataSize;
   UINT8               Base;
   UINT32              AddressCells;
+  UINTN               DmaCells;
 
   if (RootBridgeCount == 0) {
     return;
@@ -776,8 +785,21 @@ ParsePciRootBridge (
       mPciRootBridgeInfo->RootBridge[RbIndex].HID                  = EISA_PNP_ID (0x0A03);
       mPciRootBridgeInfo->RootBridge[RbIndex].DmaAbove4G           = PcdGetBool (PcdPciAllocateMemoryAbove4GB);
 
+      // Apertures missing from "ranges" are absent (Base > Limit)
+      mPciRootBridgeInfo->RootBridge[RbIndex].Mem.Base         = MAX_UINT64;
+      mPciRootBridgeInfo->RootBridge[RbIndex].Mem.Limit        = 0;
+      mPciRootBridgeInfo->RootBridge[RbIndex].MemAbove4G.Base  = MAX_UINT64;
+      mPciRootBridgeInfo->RootBridge[RbIndex].MemAbove4G.Limit = 0;
+      mPciRootBridgeInfo->RootBridge[RbIndex].Io.Base          = MAX_UINT64;
+      mPciRootBridgeInfo->RootBridge[RbIndex].Io.Limit         = 0;
+
       Data32 = (UINT32 *)(PropertyPtr->Data);
-      for (Base = 0; Base < TempLen / sizeof (UINT32); Base = Base + DWORDS_TO_NEXT_ADDR_TYPE) {
+      if (TempLen / sizeof (UINT32) > MAX_UINT8) {
+        DEBUG ((DEBUG_ERROR, "PCI root bridge ranges property is too large: 0x%x bytes\n", TempLen));
+        continue;
+      }
+
+      for (Base = 0; (UINTN)Base + DWORDS_TO_NEXT_ADDR_TYPE <= TempLen / sizeof (UINT32); Base = Base + DWORDS_TO_NEXT_ADDR_TYPE) {
         DEBUG ((DEBUG_INFO, "  Base :%x \n", Base));
         MemType = Fdt32ToCpu (*(Data32 + Base));
         if (((MemType) & (SS_64BIT_MEMORY_SPACE)) == SS_64BIT_MEMORY_SPACE) {
@@ -815,6 +837,9 @@ ParsePciRootBridge (
         continue;
       }
 
+      // TempLen is reused below for the cell-count lookups
+      DmaCells = TempLen / sizeof (UINT32);
+
       //
       // According to the device tree specification, a dma-ranges entry is a tuple of
       // (child-bus-address, parent-bus-address, size). The number of 32-bit cells
@@ -840,7 +865,12 @@ ParsePciRootBridge (
 
       UINT32  TripletCells = ChildAddrCells + ParentAddrCells + SizeCells;
 
-      for (Base = 0; Base < TempLen / sizeof (UINT32); Base = Base + TripletCells) {
+      if ((TripletCells == 0) || (TripletCells > MAX_UINT8) || (DmaCells > MAX_UINT8)) {
+        DEBUG ((DEBUG_ERROR, "PCI root bridge dma-ranges property is not supported: 0x%lx cells, %d cells per entry\n", (UINT64)DmaCells, TripletCells));
+        continue;
+      }
+
+      for (Base = 0; Base + TripletCells <= DmaCells; Base = Base + (UINT8)TripletCells) {
         UINT64  ParentBusAddress = 0;
         UINT64  DmaRangeSize     = 0;
         UINT32  ParentBase       = Base + ChildAddrCells;
@@ -896,6 +926,72 @@ ParsePciRootBridge (
   }
 
   *index = RbIndex;
+}
+
+/**
+  Find the highest range of the given size in a memory range that overlaps
+  neither a reserved-memory node nor a memory reservation block entry.
+
+  @param[in]  Fdt   Address of the Fdt data.
+  @param[in]  Base  Start of the memory range.
+  @param[in]  Top   End of the memory range.
+  @param[in]  Size  The size needed.
+
+  @return  The end of the free range, or 0 if there is none.
+**/
+STATIC
+EFI_PHYSICAL_ADDRESS
+FindFreeTopBelow (
+  IN VOID                  *Fdt,
+  IN EFI_PHYSICAL_ADDRESS  Base,
+  IN EFI_PHYSICAL_ADDRESS  Top,
+  IN UINT64                Size
+  )
+{
+  INT32                 RsvdNode;
+  INT32                 Node;
+  INT32                 TempLen;
+  INTN                  Index;
+  CONST FDT_PROPERTY    *PropertyPtr;
+  EFI_PHYSICAL_ADDRESS  RsvdBase;
+  UINT64                RsvdSize;
+  BOOLEAN               Moved;
+
+  RsvdNode = FdtSubnodeOffsetNameLen (Fdt, 0, "reserved-memory", (INT32)AsciiStrLen ("reserved-memory"));
+  do {
+    Moved = FALSE;
+    Top   = Top & ~(UINT64)EFI_PAGE_MASK;
+    if ((Top < Base) || (Top - Base < Size)) {
+      return 0;
+    }
+
+    for (Node = (RsvdNode >= 0) ? FdtFirstSubnode (Fdt, RsvdNode) : -1; Node >= 0; Node = FdtNextSubnode (Fdt, Node)) {
+      PropertyPtr = FdtGetProperty (Fdt, Node, "reg", &TempLen);
+      if ((PropertyPtr == NULL) || (TempLen < (INT32)(2 * sizeof (UINT64)))) {
+        continue;
+      }
+
+      RsvdBase = Fdt64ToCpu (ReadUnaligned64 ((UINT64 *)PropertyPtr->Data));
+      RsvdSize = Fdt64ToCpu (ReadUnaligned64 ((UINT64 *)PropertyPtr->Data + 1));
+      if ((RsvdBase < Top) && (RsvdBase + RsvdSize > Top - Size)) {
+        Top   = RsvdBase;
+        Moved = TRUE;
+      }
+    }
+
+    for (Index = 0; Index < FdtGetNumberOfReserveMapEntries (Fdt); Index++) {
+      if (FdtGetReserveMapEntry (Fdt, Index, &RsvdBase, &RsvdSize) != 0) {
+        continue;
+      }
+
+      if ((RsvdBase < Top) && (RsvdBase + RsvdSize > Top - Size)) {
+        Top   = RsvdBase;
+        Moved = TRUE;
+      }
+    }
+  } while (Moved);
+
+  return Top;
 }
 
 /**
@@ -989,10 +1085,26 @@ ParseDtb (
           NodePtr    = (FDT_NODE_HEADER *)((CONST CHAR8 *)Fdt + ParentNode + Fdt32ToCpu (((FDT_HEADER *)Fdt)->OffsetDtStruct));
           NodeType   = CheckNodeType (NodePtr->Name, Depth);
           if (!IsHobConstructed && (NodeType != ReservedMemory)) {
+            //
+            // Keep the payload memory below 4GB: the page tables built in it are loaded by the APs in 32-bit mode.
+            //
+            if (StartAddress + NumberOfBytes > BASE_4GB) {
+              NumberOfBytes = (StartAddress < BASE_4GB) ? BASE_4GB - StartAddress : 0;
+            }
+
             if (NumberOfBytes > MinimalNeededSize) {
-              MemoryBottom     = StartAddress + NumberOfBytes - MinimalNeededSize;
+              //
+              // The bootloader may have used the top of this range. Stay below
+              // the memory that it reserved.
+              //
+              FreeMemoryTop = FindFreeTopBelow (Fdt, StartAddress, StartAddress + NumberOfBytes, MinimalNeededSize);
+            } else {
+              FreeMemoryTop = 0;
+            }
+
+            if (FreeMemoryTop != 0) {
+              MemoryBottom     = FreeMemoryTop - MinimalNeededSize;
               FreeMemoryBottom = MemoryBottom;
-              FreeMemoryTop    = StartAddress + NumberOfBytes;
               MemoryTop        = FreeMemoryTop;
 
               DEBUG ((DEBUG_INFO, "MemoryBottom :0x%llx\n", MemoryBottom));

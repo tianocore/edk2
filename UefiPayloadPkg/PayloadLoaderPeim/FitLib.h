@@ -7,13 +7,16 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 #pragma once
 
 #include <PiPei.h>
+#include <IndustryStandard/PeImage.h>
+#include <Library/BaseLib.h>
 #include <Library/DebugLib.h>
 #include <Library/FdtLib.h>
 
-typedef struct {
-  UINT64    Offset;
-  UINT64    RelocateType;
-} FIT_RELOCATE_ITEM;
+//
+// Universal Payload relocation types
+//
+#define FIT_RELOC_X86_32  1
+#define FIT_RELOC_X86_64  2
 
 typedef struct {
   EFI_PHYSICAL_ADDRESS    ImageBase;
@@ -25,6 +28,9 @@ typedef struct {
   UINTN                   RelocateTableOffset;
   UINTN                   RelocateTableCount;
   EFI_PHYSICAL_ADDRESS    PayloadLoadAddress;
+  UINT16                  Machine;
+  BOOLEAN                 HasLoadAddress;
+  UINT32                  Align;
 } FIT_IMAGE_CONTEXT;
 
 typedef struct {

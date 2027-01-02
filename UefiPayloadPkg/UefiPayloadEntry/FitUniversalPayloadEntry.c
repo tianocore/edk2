@@ -233,6 +233,7 @@ BuildFitLoadablesFvHob (
   CONST FDT_PROPERTY      *PropertyPtr;
   INT32                   TempLen;
   CONST CHAR8             *Fvname;
+  UINTN                   DataStart;
   UINT32                  DataOffset;
   UINT32                  DataSize;
   UINT32                  *Data32;
@@ -247,13 +248,18 @@ BuildFitLoadablesFvHob (
   }
 
   if (Fdt == NULL) {
+    DEBUG ((DEBUG_ERROR, "No gUniversalPayloadBaseGuid HOB, cannot find the UPL FIT\n"));
     return EFI_UNSUPPORTED;
   }
 
   Status = FdtCheckHeader (Fdt);
   if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_ERROR, "PayloadBase Entry 0x%lx is not a FIT header\n", (UINT64)(UINTN)Fdt));
     return EFI_UNSUPPORTED;
   }
+
+  // Image data-offset is relative to the end of the FIT metadata
+  DataStart = (UINTN)PayloadBase->Entry + ALIGN_VALUE (FdtTotalSize (Fdt), 4);
 
   ConfigNode = FdtSubnodeOffsetNameLen (Fdt, 0, "configurations", (INT32)AsciiStrLen ("configurations"));
   if (ConfigNode <= 0) {
@@ -288,17 +294,17 @@ BuildFitLoadablesFvHob (
     DataSize    = SwapBytes32 (*Data32);
 
     if (AsciiStrCmp (Fvname, "uefi-fv") == 0) {
-      *DxeFv = (EFI_FIRMWARE_VOLUME_HEADER *)((UINTN)PayloadBase->Entry + (UINTN)DataOffset);
+      *DxeFv = (EFI_FIRMWARE_VOLUME_HEADER *)(DataStart + (UINTN)DataOffset);
       ASSERT ((*DxeFv)->FvLength == DataSize);
     } else {
-      BuildFvHob (((UINTN)PayloadBase->Entry + (UINTN)DataOffset), DataSize);
+      BuildFvHob ((DataStart + (UINTN)DataOffset), DataSize);
     }
 
     DEBUG ((
       DEBUG_INFO,
       "UPL Multiple fv[%a], Base=0x%08x, size=0x%08x\n",
       Fvname,
-      ((UINTN)PayloadBase->Entry + (UINTN)DataOffset),
+      (DataStart + (UINTN)DataOffset),
       DataSize
       ));
     Depth  = FdtNodeDepth (Fdt, FvNode);
@@ -356,7 +362,9 @@ CreatNewHobForHoblist (
     FreeMemoryBottom = MemoryBottom;
     FreeMemoryTop    = ResourceHob->PhysicalStart + ResourceHob->ResourceLength;
     MemoryTop        = FreeMemoryTop;
-  } else if (PhitResourceHob->PhysicalStart + PhitResourceHob->ResourceLength - Hob.HandoffInformationTable->EfiMemoryTop >= MinimalNeededSize) {
+  } else if ((PhitResourceHob->PhysicalStart + PhitResourceHob->ResourceLength - Hob.HandoffInformationTable->EfiMemoryTop >= MinimalNeededSize) &&
+             (Hob.HandoffInformationTable->EfiMemoryTop + MinimalNeededSize <= BASE_4GB))
+  {
     //
     // New availiable Memory range in new hob is right above memory top in old hob.
     //
@@ -364,7 +372,9 @@ CreatNewHobForHoblist (
     FreeMemoryBottom = Hob.HandoffInformationTable->EfiMemoryTop;
     FreeMemoryTop    = FreeMemoryBottom + MinimalNeededSize;
     MemoryTop        = FreeMemoryTop;
-  } else if (Hob.HandoffInformationTable->EfiMemoryBottom - PhitResourceHob->PhysicalStart >= MinimalNeededSize) {
+  } else if ((Hob.HandoffInformationTable->EfiMemoryBottom - PhitResourceHob->PhysicalStart >= MinimalNeededSize) &&
+             (Hob.HandoffInformationTable->EfiMemoryTop <= BASE_4GB))
+  {
     //
     // New availiable Memory range in new hob is right below memory bottom in old hob.
     //
@@ -419,6 +429,7 @@ FitBuildHobs (
   OUT EFI_FIRMWARE_VOLUME_HEADER  **DxeFv
   )
 {
+  EFI_STATUS                     Status;
   UINT8                          *GuidHob;
   UINT32                         FdtSize;
   EFI_HOB_FIRMWARE_VOLUME        *FvHob;
@@ -474,7 +485,12 @@ FitBuildHobs (
   //
   BuildFvHob ((EFI_PHYSICAL_ADDRESS)0, 0);
 
-  BuildFitLoadablesFvHob (DxeFv);
+  Status = BuildFitLoadablesFvHob (DxeFv);
+  if (EFI_ERROR (Status) || (*DxeFv == NULL)) {
+    DEBUG ((DEBUG_ERROR, "Failed to locate uefi-fv in the UPL FIT: %r\n", Status));
+    return EFI_ERROR (Status) ? Status : EFI_NOT_FOUND;
+  }
+
   //
   // Update DXE FV information to first fv hob in the hob list, which
   // is the empty FvHob created before.
@@ -543,6 +559,7 @@ FitUplEntryPoint (
 
   // Build HOB based on information from Bootloader
   Status = FitBuildHobs ((UINTN)FdtBaseResvd, &DxeFv);
+  ASSERT_EFI_ERROR (Status);
 
   // Call constructor for all libraries again since hobs were built
   ProcessLibraryConstructorList ();
