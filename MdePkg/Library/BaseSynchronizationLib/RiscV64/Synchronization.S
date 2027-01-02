@@ -27,11 +27,12 @@
 // @param a2 : Exchange value.
 //
 ASM_PFX (InternalSyncCompareExchange32):
+retry32:
     lr.w  a3, (a0)        // Load the value from a0 and make
                           // the reservation of address.
     bne   a3, a1, exit
-    sc.w  a3, a2, (a0)    // Write the value back to the address.
-    mv    a3, a1
+    sc.w  a4, a2, (a0)    // Write the value back to the address.
+    bnez  a4, retry32
 exit:
     mv    a0, a3
     ret
@@ -44,11 +45,12 @@ exit:
 // @param a2 : Exchange value.
 //
 ASM_PFX (InternalSyncCompareExchange64):
+retry64:
     lr.d  a3, (a0)       // Load the value from a0 and make
                          // the reservation of address.
-    bne   a3, a1, exit
-    sc.d  a3, a2, (a0)   // Write the value back to the address.
-    mv    a3, a1
+    bne   a3, a1, exit2
+    sc.d  a4, a2, (a0)   // Write the value back to the address.
+    bnez  a4, retry64
 exit2:
     mv    a0, a3
     ret
