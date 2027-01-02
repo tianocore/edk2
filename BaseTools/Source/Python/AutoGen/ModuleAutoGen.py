@@ -1073,7 +1073,7 @@ class ModuleAutoGen(AutoGen):
             IncludesList = Package.Includes
             if Package._PrivateIncludes:
                 if not self.MetaFile.OriginalPath.Path.startswith(PackageDir):
-                    IncludesList = list(set(Package.Includes).difference(set(Package._PrivateIncludes)))
+                    IncludesList = [Inc for Inc in Package.Includes if Inc not in Package._PrivateIncludes]
             for Inc in IncludesList:
                 if Inc not in RetVal:
                     RetVal.append(str(Inc))
