@@ -64,6 +64,46 @@ this change merges.
 
 **Companion PR**: None required; no edk2-platforms consumer was identified.
 
+##### Breaking Change: Correct misspelled SMBIOS enumerator names
+
+- **Status**: Removed
+- **Tracking Issue**: [tianocore/edk2#13707](https://github.com/tianocore/edk2/issues/13707)
+- **Deprecation Issue**: [tianocore/edk2#13708](https://github.com/tianocore/edk2/issues/13708)
+- **Removal Issue**: [tianocore/edk2#13709](https://github.com/tianocore/edk2/issues/13709)
+- **Pull Request**: [tianocore/edk2#13705](https://github.com/tianocore/edk2/pull/13705)
+- **Type**: Source-Level (Removal) - API removal (public identifier rename)
+
+**What changed**: `OnBoardDeviceExtendedTypeUfs` was added to `ONBOARD_DEVICE_EXTENDED_INFO_TYPE` in
+`MdePkg/Include/IndustryStandard/SmBios.h`. The misspelled `OnBoardDeviceExtendedTypeUfc` is kept as an alias of the
+new name and is deprecated. The other misspelled enumerators listed below were already kept as aliases of correctly
+spelled names by
+[tianocore/edk2#12459](https://github.com/tianocore/edk2/pull/12459) and are now scheduled for removal.
+
+**What is removed**: The deprecated enumerators `OnBoardDeviceExtendedTypeUfc`, `EventLogVariableMutilEvent`,
+`EventLogVariableMutilEventHandle`, `EventLogVariableMutliEventSysManagmentType` and `MemoryErrorSigleBit`.
+
+**Why it changed**: These enumerator names are misspelled. The SMBIOS specification names the onboard device type 10h
+"UFS Controller".
+
+**What replaces it**:
+
+- `OnBoardDeviceExtendedTypeUfc` is replaced by `OnBoardDeviceExtendedTypeUfs`.
+- `EventLogVariableMutilEvent` is replaced by `EventLogVariableMultiEvent`.
+- `EventLogVariableMutilEventHandle` is replaced by `EventLogVariableMultiEventHandle`.
+- `EventLogVariableMutliEventSysManagmentType` is replaced by `EventLogVariableMultiEventSysManagementType`.
+- `MemoryErrorSigleBit` is replaced by `MemoryErrorSingleBit`.
+
+Each replacement has the same value as the enumerator it replaces.
+
+**How to migrate**: Replace the deprecated enumerator names with the correctly spelled names listed above.
+
+**Breaking conditions**: After removal, out-of-tree code that still references the deprecated enumerator names fails
+to build. No consumer was found in the current edk2 or edk2-platforms repositories.
+
+**Earliest removal**: edk2-stable202705, if the deprecation merges before the edk2-stable202702 soft freeze.
+
+**Companion PR**: None required; no edk2-platforms consumer was identified.
+
 #### edk2-stable202702: Changes without Removal
 
 None
