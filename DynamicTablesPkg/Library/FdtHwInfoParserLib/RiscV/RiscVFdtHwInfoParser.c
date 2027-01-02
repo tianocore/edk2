@@ -13,6 +13,7 @@
 #include "Intc/RiscVIntcParser.h"
 #include "HartInfo/RiscVTimerDispatcher.h"
 #include "Topology/TopologyParser.h"
+#include "RiscV/Iommu/RiscVIommuParser.h"
 
 /** Ordered table of parsers/dispatchers.
 
@@ -29,7 +30,8 @@ STATIC CONST FDT_HW_INFO_PARSER_FUNC  mHwInfoParserTable[] = {
   TopologyInfoParser,
   RiscVTimerDispatcher,
   PciConfigInfoParser,
-  SerialPortDispatcher
+  SerialPortDispatcher,
+  RiscVIommuParser
 };
 
 /** Main dispatcher: sequentially call the parsers/dispatchers

@@ -66,8 +66,9 @@ TokenMapperAddObject (
   // Point inside the finalized array.
   CmObjDesc->Data = Data;
 
-  // Only EArchCommonObjCmRef CmObj can be added as
-  // arrays (more than 1 elements).
+  // Only EArchCommonObjCmRef, EArmObjIdMappingArray and the RISC-V RIMT ID
+  // mapping / interrupt wire CmObj can be added as arrays (more than 1
+  // elements).
   if ((GET_CM_NAMESPACE_ID (ObjectId) == EObjNameSpaceArchCommon) &&
       (GET_CM_OBJECT_ID (ObjectId) == EArchCommonObjCmRef))
   {
@@ -76,6 +77,14 @@ TokenMapperAddObject (
              (GET_CM_OBJECT_ID (ObjectId) == EArmObjIdMappingArray))
   {
     CmObjDesc->Count = Size / sizeof (CM_ARM_ID_MAPPING);
+  } else if ((GET_CM_NAMESPACE_ID (ObjectId) == EObjNameSpaceRiscV) &&
+             (GET_CM_OBJECT_ID (ObjectId) == ERiscVObjRimtIdMappingInfo))
+  {
+    CmObjDesc->Count = Size / sizeof (CM_RISCV_RIMT_ID_MAPPING_INFO);
+  } else if ((GET_CM_NAMESPACE_ID (ObjectId) == EObjNameSpaceRiscV) &&
+             (GET_CM_OBJECT_ID (ObjectId) == ERiscVObjRimtInterruptWireInfo))
+  {
+    CmObjDesc->Count = Size / sizeof (CM_RISCV_RIMT_INTERRUPT_WIRE_INFO);
   } else {
     CmObjDesc->Count = 1;
   }

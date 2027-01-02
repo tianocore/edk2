@@ -42,6 +42,40 @@ GET_OBJECT_LIST (
   CM_ARCH_COMMON_CACHE_INFO
   );
 
+/**
+  This macro expands to a function that retrieves the Continuous Performance
+  Control information from the Configuration Manager.
+*/
+GET_OBJECT_LIST (
+  EObjNameSpaceArchCommon,
+  EArchCommonObjCpcInfo,
+  CM_ARCH_COMMON_CPC_INFO
+  );
+
+/**
+  This macro expands to a function that retrieves the CPU interface object
+  a leaf Processor Hierarchy node references through its AcpiIdObjectToken.
+*/
+#if defined (MDE_CPU_AARCH64)
+GET_OBJECT_LIST (
+  EObjNameSpaceArm,
+  EArmObjGicCInfo,
+  CM_ARM_GICC_INFO
+  );
+#elif defined (MDE_CPU_RISCV64)
+GET_OBJECT_LIST (
+  EObjNameSpaceRiscV,
+  ERiscVObjRintcInfo,
+  CM_RISCV_RINTC_INFO
+  );
+#elif defined (MDE_CPU_X64)
+GET_OBJECT_LIST (
+  EObjNameSpaceX64,
+  EX64ObjLocalApicX2ApicInfo,
+  CM_X64_LOCAL_APIC_X2APIC_INFO
+  );
+#endif
+
 #define SMBIOS_TYPE4_MAX_STRINGS  (7)
 
 /**
@@ -132,6 +166,92 @@ FindProcHierarchyInfoFromToken (
   return NULL;
 }
 
+/** Get the speeds of a processor from its Continuous Performance Control
+    information.
+
+  ACPI 6.5 s8.4.6.1.1.7: Lowest Frequency/Performance and Nominal
+  Frequency/Performance anchor a linear mapping of the CPPC performance
+  scale to frequency, extrapolated from Nominal to Highest. The maximum
+  speed is Highest Performance on that mapping. CPPC has no boot-time
+  speed, so the current speed is the Nominal Frequency: the level the
+  platform is expected to maintain continuously (s8.4.6.1.1.2).
+
+  Only the integer forms of Highest Performance, Nominal Performance and
+  Nominal Frequency are used: a register cannot be read here.
+
+  @param [in]  CfgMgrProtocol  Pointer to the Configuration Manager Protocol.
+  @param [in]  Node            A leaf Processor Hierarchy node.
+  @param [out] MaxSpeed        The maximum speed in MHz, 0 if unknown.
+  @param [out] CurrentSpeed    The current speed in MHz, 0 if unknown.
+**/
+STATIC
+VOID
+GetCpcSpeeds (
+  IN  CONST EDKII_CONFIGURATION_MANAGER_PROTOCOL  *CONST  CfgMgrProtocol,
+  IN  CONST CM_ARCH_COMMON_PROC_HIERARCHY_INFO            *Node,
+  OUT       UINT16                                        *MaxSpeed,
+  OUT       UINT16                                        *CurrentSpeed
+  )
+{
+  EFI_STATUS               Status;
+  CM_OBJECT_TOKEN          CpcToken;
+  CM_ARCH_COMMON_CPC_INFO  *CpcInfo;
+  UINT32                   Count;
+  UINT64                   Speed;
+
+ #if defined (MDE_CPU_AARCH64)
+  CM_ARM_GICC_INFO  *CpuInfo;
+ #elif defined (MDE_CPU_RISCV64)
+  CM_RISCV_RINTC_INFO  *CpuInfo;
+ #elif defined (MDE_CPU_X64)
+  CM_X64_LOCAL_APIC_X2APIC_INFO  *CpuInfo;
+ #endif
+
+  *MaxSpeed     = 0;
+  *CurrentSpeed = 0;
+  if (Node->AcpiIdObjectToken == CM_NULL_TOKEN) {
+    return;
+  }
+
+ #if defined (MDE_CPU_AARCH64)
+  Status = GetEArmObjGicCInfo (CfgMgrProtocol, Node->AcpiIdObjectToken, &CpuInfo, &Count);
+ #elif defined (MDE_CPU_RISCV64)
+  Status = GetERiscVObjRintcInfo (CfgMgrProtocol, Node->AcpiIdObjectToken, &CpuInfo, &Count);
+ #elif defined (MDE_CPU_X64)
+  Status = GetEX64ObjLocalApicX2ApicInfo (CfgMgrProtocol, Node->AcpiIdObjectToken, &CpuInfo, &Count);
+ #else
+  Status = EFI_UNSUPPORTED;
+ #endif
+  if (EFI_ERROR (Status) || (Count != 1)) {
+    return;
+  }
+
+ #if defined (MDE_CPU_AARCH64) || defined (MDE_CPU_RISCV64) || defined (MDE_CPU_X64)
+  CpcToken = CpuInfo->CpcToken;
+ #else
+  CpcToken = CM_NULL_TOKEN;
+ #endif
+  if (CpcToken == CM_NULL_TOKEN) {
+    return;
+  }
+
+  Status = GetEArchCommonObjCpcInfo (CfgMgrProtocol, CpcToken, &CpcInfo, &Count);
+  if (EFI_ERROR (Status) || (Count != 1) ||
+      (CpcInfo->NominalFrequencyInteger == 0) ||
+      (CpcInfo->NominalPerformanceInteger == 0) ||
+      (CpcInfo->HighestPerformanceInteger < CpcInfo->NominalPerformanceInteger))
+  {
+    return;
+  }
+
+  *CurrentSpeed = (UINT16)MIN (CpcInfo->NominalFrequencyInteger, MAX_UINT16);
+  Speed         = DivU64x32 (
+                    MultU64x32 (CpcInfo->NominalFrequencyInteger, CpcInfo->HighestPerformanceInteger),
+                    CpcInfo->NominalPerformanceInteger
+                    );
+  *MaxSpeed = (UINT16)MIN (Speed, MAX_UINT16);
+}
+
 /** Construct SMBIOS Type 4 Table describing CPU devices.
 
   If this function allocates any resources then they must be freed
@@ -178,6 +298,10 @@ BuildSmbiosType4TableEx (
   UINTN                           CpuIndex;
   UINTN                           CpuIndex2;
   PROCESSOR_STATUS_DATA           *StatusData;
+  UINT16                          MaxSpeed;
+  UINT16                          CurrentSpeed;
+  UINT16                          CpuMaxSpeed;
+  UINT16                          CpuCurrentSpeed;
   PROCESSOR_CHARACTERISTIC_FLAGS  *CharacteristicFlags;
   CM_OBJECT_TOKEN                 *CmObjectList;
 
@@ -403,8 +527,10 @@ BuildSmbiosType4TableEx (
     SmbiosRecord->Hdr.Type   = EFI_SMBIOS_TYPE_PROCESSOR_INFORMATION;
     SmbiosRecord->Hdr.Length = sizeof (SMBIOS_TABLE_TYPE4);
 
-    CpuCount    = 0;
-    ThreadCount = 0;
+    CpuCount     = 0;
+    ThreadCount  = 0;
+    MaxSpeed     = 0;
+    CurrentSpeed = 0;
 
     SmbiosRecord->L1CacheHandle = FindSmbiosHandleEx (
                                     CREATE_STD_SMBIOS_TABLE_GEN_ID (EStdSmbiosTableIdType07),
@@ -466,6 +592,11 @@ BuildSmbiosType4TableEx (
       }
 
       ThreadCount++;
+
+      // The socket's speeds are those of its fastest processor.
+      GetCpcSpeeds (CfgMgrProtocol, Node, &CpuMaxSpeed, &CpuCurrentSpeed);
+      MaxSpeed     = MAX (MaxSpeed, CpuMaxSpeed);
+      CurrentSpeed = MAX (CurrentSpeed, CpuCurrentSpeed);
     }
 
     if ((CpuCount > MAX_UINT16) || (ThreadCount > MAX_UINT16)) {
@@ -482,8 +613,19 @@ BuildSmbiosType4TableEx (
       goto exitErrorBuildSmbiosType4Table;
     }
 
-    SmbiosRecord->ProcessorType    = CentralProcessor;
-    SmbiosRecord->ProcessorUpgrade = ProcessorUpgradeUnknown;
+    SmbiosRecord->ProcessorType = CentralProcessor;
+    //
+    // A ProcessorUpgrade of 0 means "not provided" (Reserved in SMBIOS):
+    // report Unknown then. External Clock stays 0 (unknown): no CM object
+    // carries a clock frequency.
+    //
+    SmbiosRecord->ProcessorUpgrade = ProcHierarchyNodeList[Index].ProcessorUpgrade;
+    if (SmbiosRecord->ProcessorUpgrade == 0) {
+      SmbiosRecord->ProcessorUpgrade = ProcessorUpgradeUnknown;
+    }
+
+    SmbiosRecord->MaxSpeed     = MaxSpeed;
+    SmbiosRecord->CurrentSpeed = CurrentSpeed;
  #if defined (MDE_CPU_AARCH64)
     SmbiosRecord->ProcessorFamily          = ProcessorFamilyIndicatorFamily2;
     SmbiosRecord->ProcessorFamily2         = ProcessorFamilyARMv8;
@@ -491,12 +633,32 @@ BuildSmbiosType4TableEx (
     SmbiosRecord->ProcessorId.SipId        = (ProcHierarchyNodeList[Index].ProcessorId >> 16) & 0xff;
     SmbiosRecord->ProcessorId.SipBankIndex = (ProcHierarchyNodeList[Index].ProcessorId >> 24) & 0xff;
     SmbiosRecord->ProcessorId.SocRevision  = ProcHierarchyNodeList[Index].ProcessorId >> 32;
+ #elif defined (MDE_CPU_RISCV64)
+    SmbiosRecord->ProcessorFamily  = ProcessorFamilyIndicatorFamily2;
+    SmbiosRecord->ProcessorFamily2 = ProcessorFamilyRiscVRV64;
+    //
+    // RISC-V BRS, SMBIOS Type 04 Processor Information: the first DWORD of
+    // the Processor ID is the JEP-106 code of the package vendor (bits 6:0
+    // the ID without parity, bits 31:7 the number of continuation codes),
+    // the second DWORD the vendor's part version.
+    //
+    CopyMem (
+      &SmbiosRecord->ProcessorId,
+      &ProcHierarchyNodeList[Index].ProcessorId,
+      sizeof (UINT64)
+      );
  #else
     DEBUG ((DEBUG_ERROR, "SmbiosType4Generator needs extending for your CPU\n"));
  #endif
 
     StatusData                       = (PROCESSOR_STATUS_DATA *)&SmbiosRecord->Status;
     StatusData->Bits.SocketPopulated = 1;
+    //
+    // SMBIOS 7.5.3: CPU Status 1h = CPU Enabled. Every structure built here
+    // describes a populated socket whose processors the firmware runs on;
+    // 0h (Unknown) fails the SMBIOS conformance guidelines (ANNEX A 4.4.8).
+    //
+    StatusData->Bits.CpuStatus = 1;
 
     CharacteristicFlags = (PROCESSOR_CHARACTERISTIC_FLAGS *)&SmbiosRecord->ProcessorCharacteristics;
  #if defined (MDE_CPU_AARCH64)
