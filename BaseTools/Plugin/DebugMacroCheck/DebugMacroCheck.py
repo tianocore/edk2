@@ -849,7 +849,7 @@ if __name__ == '__main__':
     # a lower maximum of 100 is enforced to allow a wide range of potential
     # values with a reasonably large maximum.
     try:
-        sys.exit(max(_module_invocation_check_macros_in_directory_wrapper(),
+        sys.exit(min(_module_invocation_check_macros_in_directory_wrapper(),
                  100))
     except KeyboardInterrupt:
         logging.warning("Exiting due to keyboard interrupt.")
