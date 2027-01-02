@@ -8,6 +8,7 @@
 # communication buffer.
 #
 # Copyright (c) 2016, Intel Corporation. All rights reserved.<BR>
+# (c) Copyright 2026 HP Development Company, L.P.
 #
 # SPDX-License-Identifier: BSD-2-Clause-Patent
 #
@@ -44,10 +45,14 @@
   MemoryAllocationLib
   HobLib
   DebugLib
+  PcdLib
 
 [Guids]
   gEdkiiPiSmmCommunicationRegionTableGuid     ## PRODUCES   ## SystemTable
   gMmCommBufferHobGuid                        ## CONSUMES
+
+[Pcd]
+  gEfiMdeModulePkgTokenSpaceGuid.PcdPiSmmCommunicationRegionPages ## CONSUMES
 
 [Depex]
   TRUE
