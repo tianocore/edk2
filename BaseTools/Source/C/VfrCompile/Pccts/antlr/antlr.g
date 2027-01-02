@@ -53,7 +53,9 @@
 #pragma warn -aus  /* unused assignment of 'xxx' */
 #endif
 
+#if defined(__clang__)
 #pragma clang diagnostic ignored "-Wparentheses-equality"
+#endif
 
 #ifdef __USE_PROTOS
 static void chkToken(char *, char *, char *, int);
